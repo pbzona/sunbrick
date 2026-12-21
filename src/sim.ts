@@ -1,35 +1,35 @@
-export const W=8,H=7,MAX=3;
-export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery';
+export const W=12,H=9,MAX=4;
+export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck';
 export type Tool=Kind|'inspect'|'remove';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove';
 export type Pos={x:number,y:number,z:number};
 export type Facing=0|1|2|3;
-export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing};
+export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing,site?:boolean};
 export const FACINGS=[{label:'North',mark:'N',dx:0,dz:-1},{label:'East',mark:'E',dx:1,dz:0},{label:'South',mark:'S',dx:0,dz:1},{label:'West',mark:'W',dx:-1,dz:0}] as const;
 export const orientation=(b:Pick<Block,'kind'|'facing'>):Facing=>b.facing??(b.kind==='stairs'?0:2);
 export const turn=(f:Facing,delta=1)=>((f+delta+4)%4) as Facing;
-export const address=(p:Pos)=>`${'ABCDEFGH'[p.x]}${p.z+1}`;
+export const address=(p:Pos)=>`${'ABCDEFGHIJKL'[p.x]}${p.z+1}`;
 export const TREADS=8, STAIR_EDGE=.5;
 export function landings(p:Pos,facing:Facing=0){
  const {dx,dz}=FACINGS[facing];
  return {low:{x:p.x-dx,y:p.y,z:p.z-dz},high:{x:p.x+dx,y:p.y+1,z:p.z+dz}};
 }
-export const META={room:{name:'Terrace room',cost:4,roof:true},stairs:{name:'Stairs',cost:2,roof:false},awning:{name:'Shade sail',cost:2,roof:false},kiln:{name:'Sun kiln',cost:6,roof:true},nursery:{name:'Nursery',cost:6,roof:true}};
+export const META={room:{name:'Terrace room',cost:4,roof:true},stairs:{name:'Stairs',cost:2,roof:false},awning:{name:'Shade sail',cost:2,roof:false},kiln:{name:'Sun kiln',cost:6,roof:true},nursery:{name:'Nursery',cost:7,roof:true},rack:{name:'Drying rack',cost:3,roof:false},depot:{name:'Storehouse',cost:5,roof:true},farm:{name:'Food plot',cost:2,roof:false},pit:{name:'Clay bank',cost:0,roof:false},brush:{name:'Brushwood grove',cost:0,roof:false},heat:{name:'Sun wall',cost:3,roof:true},deck:{name:'Terrace deck',cost:2,roof:true}};
 export const PHASES=[{label:'Dawn',hour:'07:00',sun:[1,.75,.18]},{label:'Noon',hour:'12:00',sun:[.16,1,.66]},{label:'Afternoon',hour:'16:00',sun:[-1,.64,.10]},{label:'Dusk',hour:'19:00',sun:null}] as const;
 export const key=(p:Pos)=>`${p.x},${p.y},${p.z}`;
 export const up=(p:Pos,n=1)=>({...p,y:p.y+n});
 export const sides=(p:Pos)=>[{...p,x:p.x-1},{...p,x:p.x+1},{...p,z:p.z-1},{...p,z:p.z+1}];
 export const inside=(p:Pos)=>p.x>=0&&p.x<W&&p.z>=0&&p.z<H&&p.y>=0&&p.y<=MAX;
-export const camp={x:4,y:0,z:6};
+export const camp={x:5,y:0,z:8};
 export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:5,y:0,z:3,kind:'kiln',fixed:true}];
 export const lookup=(bs:Block[],p:Pos)=>bs.find(b=>key(b)===key(p));
-export const ground=(bs:Block[],p:Pos)=>p.y===0||!!META[lookup(bs,up(p,-1))?.kind as Kind]?.roof;
+export const ground=(bs:Block[],p:Pos)=>{const below=lookup(bs,up(p,-1));return p.y===0||!!(below&&!below.site&&META[below.kind].roof);};
 export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0){
  const b=lookup(bs,p);
  if(t==='inspect')return '';
  if(p.y>MAX)return `The build limit is level ${MAX}.`;
  if(!inside(p))return 'Choose a tile inside the grid.';
- if(t==='remove')return !b?'Nothing to reclaim.':b.fixed?'This is an original settlement building.':lookup(bs,up(p))?'Reclaim the piece above it first.':'';
+ if(t==='remove')return !b?'Nothing to reclaim.':b.fixed?'This original settlement feature stays in place.':lookup(bs,up(p))?'Reclaim the piece above it first.':'';
  if(b)return 'A building already occupies this tile. Use Surface to build on its roof.';
  if(key(p)===key(camp))return 'Keep the settlement gate clear.';
  if(!ground(bs,p))return 'Needs solid ground or a flat roof directly below.';
@@ -40,14 +40,15 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
 // A stair tile has two ports, one at each end of its run, not four edges on each floor.
 function stairPort(bs:Block[],p:Pos){
  const here=lookup(bs,p), below=lookup(bs,up(p,-1));
- if(here?.kind==='stairs')return {stair:here,top:false};
- if(below?.kind==='stairs')return {stair:below,top:true};
+ if(here?.kind==='stairs'&&!here.site)return {stair:here,top:false};
+ if(below?.kind==='stairs'&&!below.site)return {stair:below,top:true};
  return null;
 }
 export function walkable(bs:Block[],p:Pos){
  if(p.x<0||p.x>=W||p.z<0||p.z>=H||p.y<0||p.y>MAX+1)return false;
- const kind=lookup(bs,p)?.kind;
- return (!kind||kind==='stairs'||kind==='awning')&&(ground(bs,p)||stairPort(bs,p)?.top===true);
+ const block=lookup(bs,p),kind=block?.kind;
+ if(block?.site)return ground(bs,p);
+ return (!kind||kind==='stairs'||kind==='awning'||kind==='deck')&&(ground(bs,p)||stairPort(bs,p)?.top===true);
 }
 function faces(bs:Block[],from:Pos,to:Pos){
  const port=stairPort(bs,from);if(!port)return true;
@@ -91,7 +92,7 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
  const d=PHASES[phase].sun;if(!d)return false;
  const o=[p.x,p.y+sensor,p.z];
  return !bs.some(b=>{
-  if((key(b)===key(p)&&sensor>.1)||b.kind==='stairs')return false;
+  if(b.site||(key(b)===key(p)&&sensor>.1)||['stairs','rack','farm','pit','brush'].includes(b.kind))return false;
   const low=b.kind==='awning'?.68:.02, high=b.kind==='awning'?.79:1, side=b.kind==='awning'?.49:.47;
   return hit(o,d,[b.x-side,b.y+low,b.z-side],[b.x+side,b.y+high,b.z+side]);
  });

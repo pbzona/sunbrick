@@ -1,10 +1,8 @@
 # Sunbrick
 
-**Sunbrick** is a small 3D settlement builder about geckos building a terracotta colony on a canyon shelf. **Colony** is the default open-ended mode: each reachable room provides six beds, each reachable nursery shaded at 16:00 can bring up to two new settlers per day, and each staffed, sunlit kiln fires two bricks at noon and at 16:00. Two settlers staff a kiln automatically, and four base bricks arrive each day. There are no win or loss conditions. **Free Build** gives you unlimited bricks and no victory conditions. **Terrace Challenge** is an optional puzzle with its own settlement and save: shade a nursery without blocking the kiln, then connect a stacked room to the gate. Each challenge day delivers two bricks even if the kiln cannot fire.
+An open-ended 3D settlement builder about geckos building a terracotta town on a canyon shelf. There is one settlement, running continuously with pause and fast-forward. It has no victory checklist or free daily brick grants.
 
-## Run it
-
-Node.js 20+.
+## Run
 
 ```sh
 npm ci
@@ -13,13 +11,17 @@ npm test
 npm run build
 ```
 
-The production build writes `dist/index.html`, a self-contained WebGL build you can open in a browser or serve on any static host. No external assets or service calls. Each mode keeps a separate settlement and saves locally when storage is available. Old saves appear under Terrace Challenge.
+Requires Node 20+. The WebGL build at `dist/index.html` is self-contained and runs locally or on a static host. The redesigned simulation starts a fresh save; previous builds' saves remain untouched.
 
-## Play
+## Economy
 
-- Choose a tool, then click or tap a marked tile. Surface mode targets empty ground or stacks on a flat roof. Ground only stays at elevation zero when targeting. Higher level filters hide buildings above that level.
-- **1–5:** room, stairs, shade sail, kiln, nursery. **V / X:** inspect / reclaim. **R / Shift+R:** turn the piece. To rotate an existing building, inspect it and use the same control. Only stair direction affects where the geckos can walk.
-- Switch the forecast through Dawn, Noon, Afternoon and Dusk. Hover with a build tool to see changes to the forecast. Run or watch a day to see actual production.
-- Drag to orbit, Shift-drag to pan, and scroll to zoom. **Q / E:** orbit; **H:** sun overlay; **Ctrl/Cmd+Z:** undo an edit.
+- Workers gather clay from the clay bank and fuel from the brushwood grove. They bring clay to drying racks, mold batches, and move dried batches to kilns. Direct sun dries faster; shade and night are slower, not hard blocks.
+- A gecko loads four dried bricks and one brushwood into a kiln. Firing takes time and works at night. Fired bricks are hauled to storage or directly to construction plans. No stock is created by the clock.
+- Food plots feed the stored pantry. Geckos consume food at dawn. Reachable housing, food and warmth support population growth. Cold spells reduce stored heat; sun walls beside homes help those homes stay warmer through the night.
+- Building creates a plan, not an instant structure. Plans wait for deliveries, then a builder. Inspect a plan to prioritize it. Reclaim returns delivered bricks from plans and some bricks from completed buildings. The original storehouse and gathering sites remain as anchors.
 
-The simulation uses discrete sun directions, direct-light sampling, and a walkable-surface graph. Geckos show which areas are reachable; individual jobs, needs, and production queues are not implemented.
+## Controls
+
+- Select a tool and click or tap an empty ground tile or flat rooftop. The preview shows the intended piece. Under **Surface**, ground and rooftops are picked automatically; **Ground only** and level filters target a specific elevation.
+- **1–9 / 0:** build tools. **V / X:** inspect or reclaim. **R / Shift+R:** turn the selected piece (also works on an inspected building). **Space:** pause/resume; speed controls also offer 2× and 4×.
+- Drag to orbit, Shift-drag to pan, and scroll to zoom. **Q / E:** orbit; **H:** toggle the sun map. The Sun Map preview never changes the simulation clock.

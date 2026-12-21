@@ -28,7 +28,7 @@ test('validate costs, stacking, original structures, and gate',()=>{
  assert.equal(validation(initial,west,'room',6),'');
  assert.match(validation(initial,west,'room',2),/brick/);
  assert.match(validation(initial,{...west,x:0},'room',6),/flat roof/);
- assert.match(validation(initial,{x:4,y:0,z:6},'room',6),/gate/);
+ assert.match(validation(initial,{x:5,y:0,z:8},'room',6),/gate/);
  assert.match(validation(initial,initial[0],'remove',6),/original/);
  assert.match(validation([...initial,west,{...west,y:2}],west,'remove',6),/above/);
 });
