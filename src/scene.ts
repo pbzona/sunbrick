@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
+import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { inBounds,landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
@@ -17,7 +17,7 @@ const weatherLight={
  heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
-export const height=(kind:Block['kind'])=>(({shaft:.48,mill:.82,pump:.92,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
+export const height=(kind:Block['kind'])=>(({shaft:.48,mill:.82,pump:.92,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,orchard:.77,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,charcoal:0x2c2f33,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
@@ -440,6 +440,7 @@ function model(kind:Block['kind']){
   return g;
  }
  if(kind==='farm')return farmPlot().group;
+ if(kind==='orchard')return orchardPlot().group;
  if(kind==='pit'||kind==='brush'){
   slab(g,0,.035,0,.88,.07,.88,kind==='pit'?0xb5725d:0xac925e);
   for(let i=0;i<6;i++){
@@ -569,7 +570,56 @@ function farmPlot(){
  slab(group,0,.04,0,.89,.08,.89,0x946046);
  leaves.position.y=tips.position.y=.098;
  group.add(soil,leaves,tips);
- return {group,soil,leaves,tips};
+ return {group,update(wet:boolean,growth:number){
+  soil.material=wet?beds.material:dryPlot.soil;
+  leaves.material=wet?greens.material:dryPlot.leaves;
+  tips.material=wet?shoots.material:dryPlot.tips;
+  leaves.scale.y=(wet?1:.65)*(.15+.85*growth);
+  tips.scale.y=(wet?1:.55)*(.35+.65*growth);
+  leaves.visible=growth>.12;
+ }};
+}
+// Bake the grove once, with a single root plane for trunks, foliage and fruit.
+// Each tile gets its own transforms and materials, not its own geometry.
+function orchardLayers(){
+ const border=new T.Group(),trees=new T.Group();
+ slab(border,0,.035,0,.94,.07,.94,0x996044);
+ for(const side of [-1,1])for(let i=-1;i<=1;i++){
+  const tone=i===0?0xe0b084:0xc68d68;
+  slab(border,i*.298,.093,side*.408,.289,.067,.085,tone);
+  slab(border,side*.408,.11,i*.244,.085,.101,.235,tone);
+ }
+ const leaf=0x55713e,tip=0x91af5c,fig=0xffaf2e;
+ for(const [x,z,size,turn] of [[-.194,-.171,.92,.48],[.193,-.123,1.06,-.38],[-.018,.193,.82,2.3]]){
+  const tree=new T.Group();tree.position.set(x,0,z);tree.scale.setScalar(size);tree.rotation.y=turn;trees.add(tree);
+  part(tree,cyl,-.014,.093,0,.048,.201,.044,0x78442c).rotation.z=.18;
+  part(tree,cyl,.014,.242,0,.038,.197,.039,0x78442c).rotation.z=-.51;
+  part(tree,cyl,-.074,.256,-.012,.027,.198,.028,0x935637).rotation.z=.69;
+  part(tree,rock,-.076,.365,-.018,.149,.123,.161,leaf);
+  part(tree,rock,.084,.406,.022,.156,.135,.164,leaf);
+  part(tree,rock,.017,.49,-.019,.165,.127,.151,tip);
+  part(tree,rock,-.072,.423,.08,.132,.084,.115,tip);
+  for(const [dx,dy,dz] of [[-.136,.36,.129],[.111,.381,.175],[.174,.433,-.105],[-.078,.488,-.138],[.043,.511,.123]]){
+   oval(tree,dx,dy,dz,.034,.043,.034,fig,0x391500);
+  }
+ }
+ batch(border);batch(trees);
+ return {border,trees,leaf:mat(leaf),tip:mat(tip),fig:mat(fig,0x391500)};
+}
+const grove=orchardLayers();
+function orchardPlot(){
+ const group=grove.border.clone(),trees=grove.trees.clone();
+ const soil=slab(group,0,.093,0,.745,.051,.745,0x59382c),moistSoil=soil.material;
+ trees.position.y=.118;group.add(trees);
+ const layer=(m:T.Material)=>trees.children.find(o=>o instanceof T.Mesh&&o.material===m) as T.Mesh;
+ const leaves=layer(grove.leaf),tips=layer(grove.tip),fruit=layer(grove.fig);
+ return {group,update(wet:boolean,growth:number){
+  soil.material=wet?moistSoil:dryPlot.soil;
+  leaves.material=wet?grove.leaf:dryPlot.leaves;
+  tips.material=wet?grove.tip:dryPlot.tips;
+  trees.scale.y=.63+.37*growth;
+  fruit.visible=growth>=.85;
+ }};
 }
 function tileOverlay(group:T.Group,tiles:Pos[],color=0x098c93,rimColor=0x87f8dd,opacity=.51){
  if(!tiles.length)return;
@@ -864,7 +914,7 @@ export class Scene{
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   if(this.firstView){this.firstView=false;this.home();}
   for(const b of bs){
-   const plot=!b.site&&b.kind==='farm'?farmPlot():undefined;
+   const plot=b.site?undefined:b.kind==='farm'?farmPlot():b.kind==='orchard'?orchardPlot():undefined;
    const m=b.site?new T.Group():plot?.group??this.building(b.kind).clone();
    if(b.site){
     // Build the frame in local coordinates; the parent rotates around the anchor.
@@ -955,9 +1005,9 @@ export class Scene{
       const below={...c,y:c.y-1};
       tile(c.x,c.y,c.z,.006,lit(bs,below,phase)?0:1);
      }
-    }else if(b.kind==='cistern'||b.kind==='farm'||b.kind==='rack'){
+    }else if(b.kind==='cistern'||isCrop(b.kind)||b.kind==='rack'){
      // Sample at the working surface, but draw above the whole model.
-     const sensor=b.kind==='cistern'?CISTERN_SUN_SENSOR:b.kind==='farm'?.19:.28;
+     const sensor=b.kind==='cistern'?CISTERN_SUN_SENSOR:isCrop(b.kind)?.19:.28;
      tile(b.x,b.y,b.z,height(b.kind)+.02,lit(bs,b,phase,sensor)?0:1);
     }
    }
@@ -979,7 +1029,7 @@ export class Scene{
    if(level!==SURFACE&&(y<base||lookup(bs,p)||(!bridge&&!ground(bs,p))))continue;
    const why=validation(bs,p,tool,bricks,facing);
    if(bridge&&y>base&&!ground(bs,p))(why?unsupported:supported).push(p);
-   if(tool==='farm'&&!why&&isIrrigatedTile(bs,p))irrigated.push(p);
+   if(isCrop(tool)&&!why&&isIrrigatedTile(bs,p))irrigated.push(p);
    const tone=tones[why?2:bridge||y>base?1:0], d=.445, k=bridge?.19:.115, h=y+.024;
    for(const dx of [-1,1])for(const dz of [-1,1]){
     const a=x+dx*d,b=z+dz*d;tone.push(a,h,b,a-dx*k,h,b,a,h,b,a,h,b-dz*k);
@@ -1213,13 +1263,7 @@ export class Scene{
   if(moving)this.stream.current.value=t;
   for(const [id,work] of this.industry){const f=world.facilities[id];if(!f)continue;
    if(work.plot){
-    const {soil,leaves,tips}=work.plot,wet=(f.moisture??0)>0,growth=T.MathUtils.clamp(f.growth??0,0,1);
-    soil.material=wet?beds.material:dryPlot.soil;
-    leaves.material=wet?greens.material:dryPlot.leaves;
-    tips.material=wet?shoots.material:dryPlot.tips;
-    leaves.scale.y=(wet?1:.65)*(.15+.85*growth);
-    tips.scale.y=(wet?1:.55)*(.35+.65*growth);
-    leaves.visible=growth>.12;
+    work.plot.update((f.moisture??0)>0,T.MathUtils.clamp(f.growth??0,0,1));
     continue;
    }
    if(work.basin&&work.outlets){
@@ -1230,7 +1274,7 @@ export class Scene{
     const flowing=work.outlets.some(dst=>{
      const target=world.facilities[key(dst)];
      if(!target)return false;
-     if(dst.kind==='farm')return (target.moisture??0)<.95;
+     if(isCrop(dst.kind))return (target.moisture??0)<.95;
      return target.stock.water<(dst.kind==='cistern'?CISTERN_CAPACITY:AQUEDUCT_CAPACITY);
     });
     work.items.forEach((glint,i)=>{

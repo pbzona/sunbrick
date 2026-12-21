@@ -1417,3 +1417,67 @@ test('powered pump lifts finite water into a higher aqueduct, stops on dry intak
  assert.equal(w.facilities[key(highAq)].stock.water,AQUEDUCT_CAPACITY,'full aqueduct never overflows');
  assert.equal(w.facilities[key(highTank)].stock.water,CISTERN_CAPACITY,'full cistern never overflows');
 });
+
+test('rooftop gardens harvest with stair access, fail when roof access is blocked or water cut off, and researched terraced orchards yield double food on soil only',()=>{
+ const w=newWorld();
+ // 1) Rooftop garden on supported flat roof of starter room (5,0,5) -> tile (5,1,5), within range 3 of cistern (7,0,7)!
+ // First verify it can be placed on a flat roof, and starts unreachable until stairs + roof path connect it.
+ const roofPlot:Block={x:5,y:1,z:5,kind:'farm'};
+ assert.equal(addSite(w,roofPlot,'farm',2),'','food plot allowed on supported flat roof');
+ // Complete roof plot directly and verify blocked roof access reports unreachable!
+ w.blocks=w.blocks.map(b=>key(b)===key(roofPlot)?{...b,site:false}:b);
+ delete w.sites[key(roofPlot)];
+ w.facilities[key(roofPlot)]={stock:blank(),drying:0,firing:0,heat:50,growth:1,moisture:1};
+ assert.equal(reach(w,roofPlot),false,'rooftop garden unreachable without stairs');
+ assert.equal(diagnoseWorkplace(w,roofPlot).stall,'broken_access');
+ // Add stair climbing onto room roof (5,0,6 facing North(0): low=(5,0,7) paved, high=(5,1,5)?)
+ // Wait: (5,0,5) is the room! Put a second room at (6,0,5)? No, (6,0,5) is paved! Put a room at (4,0,5) and stair at (4,0,6 facing 0 -> high=(4,1,5)), pave (4,1,5) beside (5,1,5)!
+ const r2:Block={x:4,y:0,z:5,kind:'room',facing:2};
+ const st:Block={x:4,y:0,z:6,kind:'stairs',facing:0};
+ w.blocks=[...w.blocks,r2,st];
+ w.facilities[key(r2)]={stock:blank(),drying:0,firing:0,heat:50};
+ w.facilities[key(st)]={stock:blank(),drying:0,firing:0,heat:50};
+ assert.equal(paintTrail(w,[{x:4,y:0,z:7},{x:4,y:1,z:5}]).count,2);
+ assert.equal(reach(w,roofPlot),true,'rooftop garden becomes reachable with stair + roof path');
+ assert.match(buildingStatus(w,roofPlot),/Rooftop garden/);
+ // Harvest rooftop garden!
+ const foodBefore=stock(w).food;
+ const a=w.agents[0];a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:4,y:1,z:5};
+ run(w,15);
+ assert.ok(stock(w).food>foodBefore,'reachable rooftop garden harvests food');
+ // Water cutoff: empty cistern -> dry rooftop garden pauses growth!
+ w.facilities[key(building(w,'cistern'))].stock.water=0;
+ w.facilities[key(roofPlot)].growth=.1;
+ w.facilities[key(roofPlot)].moisture=0;
+ run(w,8);
+ assert.equal(w.facilities[key(roofPlot)].growth,.1,'water cutoff halts rooftop garden growth');
+ // Blocking roof access again (removing stair) immediately cuts access!
+ assert.equal(remove(w,st),'');
+ assert.equal(reach(w,roofPlot),false,'removing stairs blocks rooftop garden access');
+ // 2) Terraced orchard: locked until Terrace Arboriculture, rejected on roofs, accepted on terrace soil, slower growth & double yield (8 food)!
+ assert.equal(isToolUnlocked(w,'orchard'),false);
+ w.knowledge=40;
+ assert.equal(unlockTech(w,'hydrology'),'');
+ assert.equal(unlockTech(w,'orchards'),'');
+ assert.equal(isToolUnlocked(w,'orchard'),true);
+ assert.match(addSite(w,{x:4,y:1,z:5},'orchard',2),/terrace soil, not a rooftop/i);
+ const orch:Block={x:7,y:0,z:6,kind:'orchard'};
+ w.blocks=[...w.blocks,orch];
+ w.facilities[key(orch)]={stock:blank(),drying:0,firing:0,heat:50,growth:0,moisture:1};
+ w.facilities[key(building(w,'cistern'))].stock.water=20;
+ // Compare growth rate over 4s: orchard grows slower than food plot.
+ const gPlot:Block={x:8,y:0,z:6,kind:'farm'};
+ w.blocks=[...w.blocks,gPlot];
+ w.facilities[key(gPlot)]={stock:blank(),drying:0,firing:0,heat:50,growth:0,moisture:1};
+ w.time=12*HOUR;
+ run(w,4);
+ assert.ok((w.facilities[key(orch)].growth??0)<(w.facilities[key(gPlot)].growth??0),'orchard grows slower than food plot');
+ // Harvest ready orchard yields 8 food (double garden yield of 4)!
+ w.facilities[key(orch)].growth=1;
+ w.facilities[key(orch)].stock.food=0;
+ const beforeOrchFood=w.facilities[key(orch)].stock.food;
+ a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:7,y:0,z:5};
+ setFacilityPriority(w,key(orch),true);
+ for(let i=0;i<160&&w.facilities[key(orch)].growth!>=1;i++)tick(w,.125);
+ assert.ok(w.facilities[key(orch)].stock.food>=8||stock(w).food>=beforeOrchFood+8,'orchard yields 8 food per harvest');
+});

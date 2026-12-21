@@ -1,6 +1,6 @@
 import { elevation, inBounds, isStreamBank, landCells, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, W, H } from './land';
 export { elevation, isStreamBank, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, W, H } from './land';
-export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
+export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'orchard'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
@@ -42,6 +42,7 @@ export const META:Record<Kind,MetaEntry>={
  rack:{name:'Drying rack',cost:3,roof:false,materials:{green:3}},
  depot:{name:'Storehouse',cost:5,roof:true,materials:{brick:5}},
  farm:{name:'Food plot',cost:2,roof:false,materials:{green:2}},
+ orchard:{name:'Terraced orchard',cost:4,roof:false,materials:{green:2,brick:2}},
  pit:{name:'Clay bank',cost:0,roof:false,materials:{}},
  brush:{name:'Brushwood grove',cost:0,roof:false,materials:{}},
  heat:{name:'Sun wall',cost:3,roof:true,materials:{brick:3}},
@@ -184,7 +185,7 @@ export function aqueductDownstream(bs:Block[],b:Pick<Block,'x'|'y'|'z'|'kind'|'f
     if(!seen.has(key(t))){seen.add(key(t));targets.push(t);}
     return;
    }
-   if(t.kind==='cistern'||t.kind==='farm'){
+   if(t.kind==='cistern'||t.kind==='farm'||t.kind==='orchard'){
     if(!requireOutward&&!seen.has(key(t))){seen.add(key(t));targets.push(t);}
     return;
    }
@@ -258,6 +259,7 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
   const aqErr=aqueductCheck(bs,p,facing);
   if(aqErr)return aqErr;
  }
+ if(t==='orchard'&&p.y!==elevation(p.x,p.z))return 'Terraced orchards need deep terrace soil, not a rooftop.';
  if(t==='intake'&&!isStreamBank(p.x,p.y,p.z))return 'Place a stream intake on the lowest southern bank overlooking the stream.';
  if(t==='stairs'&&Object.values(landings(p,facing)).some(n=>n.x<0||n.x>=W||n.z<0||n.z>=H))return 'Turn the stairs: a landing would be off the grid.';
  if(bricks<META[t].cost)return `Not enough bricks: ${bricks} available, ${META[t].cost} needed. Reclaim or run the day.`;

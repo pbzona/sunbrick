@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,FACINGS,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,elevation,FACINGS,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','charcoal','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -27,11 +27,12 @@ export const ROLES=['farmer','gatherer','kiln','builder','hauler'] as const;
 export type Role=typeof ROLES[number];
 export type RoleCaps=Record<Role,number>;
 const defaultRoleCaps=():RoleCaps=>({farmer:MAX_POP,gatherer:MAX_POP,kiln:MAX_POP,builder:MAX_POP,hauler:MAX_POP});
-export type TechId='masonry'|'hydrology'|'ceramics'|'solar_heat'|'nursery_craft'|'mechanics';
+export type TechId='masonry'|'hydrology'|'orchards'|'ceramics'|'solar_heat'|'nursery_craft'|'mechanics';
 export type TechDef={id:TechId,name:string,cost:number,requires:readonly TechId[],summary:string,unlocks?:readonly Kind[]};
 export const TECHS:readonly TechDef[]=[
  {id:'masonry',name:'Kiln Masonry',cost:10,requires:[],summary:'Fires kiln batches 20% faster and opens advanced crafts.'},
  {id:'hydrology',name:'Canal Hydrology',cost:10,requires:[],summary:'Cuts daytime cistern evaporation by 25%.'},
+ {id:'orchards',name:'Terrace Arboriculture',cost:14,requires:['hydrology'],summary:'Unlocks Terraced orchards on canyon soil: slower growing, double food yield (8 food).',unlocks:['orchard']},
  {id:'ceramics',name:'Glazed Ceramics',cost:12,requires:['masonry'],summary:'Unlocks the Glaze kiln to fire glazed ceramics from bricks and clay.',unlocks:['glazer']},
  {id:'solar_heat',name:'Solar Optics',cost:14,requires:['ceramics'],summary:'Unlocks the Solar concentrator for zero-fuel daytime kiln firing.',unlocks:['mirror']},
  {id:'nursery_craft',name:'Hatchery Craft',cost:15,requires:['masonry'],summary:'Unlocks the Nursery (built with fired brick and glazed ceramic).',unlocks:['nursery']},
@@ -611,11 +612,12 @@ export function blockPowerInfo(w:World,b:Block){
  if(!net)return {connected:false,supply:0,demand:dem,available:0,shortfall:dem,powered:false,network:null as PowerNetwork|null};
  return {connected:net.supply>0,supply:net.supply,demand:net.demand,available:net.available,shortfall:net.shortfall,powered:net.ok&&(dem===0||!w.facilities[key(b)]?.paused),network:net};
 }
-const canWork=(w:World,b:Block,f:Facility)=>!f.paused&&(f.staffCap??1)>0&&(b.kind==='study'?true:b.kind==='pit'?f.stock.clay<12:b.kind==='brush'?f.stock.fuel<8:b.kind==='intake'?(f.supply??0)>=1&&f.stock.water<8:b.kind==='farm'?(f.growth??0)>=1&&f.stock.food<10:b.kind==='rack'?f.drying===0&&f.stock.clay>=BATCH&&f.stock.green<=8:b.kind==='mill'?f.firing===0&&f.stock.clay>=BATCH&&f.stock.green<=8&&blockPowerInfo(w,b).powered:b.kind==='charburner'?f.firing===0&&f.stock.fuel>=2&&f.stock.charcoal<8:b.kind==='kiln'?f.firing===0&&f.stock.green>=BATCH&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.brick<12:b.kind==='glazer'?f.firing===0&&f.stock.brick>=2&&f.stock.clay>=1&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.glazed<8:false);
-export const isControllableWorkplace=(kind:Block['kind'])=>kind==='kiln'||kind==='glazer'||kind==='charburner'||kind==='rack'||kind==='mill'||kind==='pump'||kind==='farm'||kind==='pit'||kind==='brush'||kind==='intake'||kind==='study';
+export const isCrop=(kind:Kind)=>kind==='farm'||kind==='orchard';
+const canWork=(w:World,b:Block,f:Facility)=>!f.paused&&(f.staffCap??1)>0&&(b.kind==='study'?true:b.kind==='pit'?f.stock.clay<12:b.kind==='brush'?f.stock.fuel<8:b.kind==='intake'?(f.supply??0)>=1&&f.stock.water<8:isCrop(b.kind)?(f.growth??0)>=1&&f.stock.food<(b.kind==='orchard'?16:10):b.kind==='rack'?f.drying===0&&f.stock.clay>=BATCH&&f.stock.green<=8:b.kind==='mill'?f.firing===0&&f.stock.clay>=BATCH&&f.stock.green<=8&&blockPowerInfo(w,b).powered:b.kind==='charburner'?f.firing===0&&f.stock.fuel>=2&&f.stock.charcoal<8:b.kind==='kiln'?f.firing===0&&f.stock.green>=BATCH&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.brick<12:b.kind==='glazer'?f.firing===0&&f.stock.brick>=2&&f.stock.clay>=1&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.glazed<8:false);
+export const isControllableWorkplace=(kind:Block['kind'])=>kind==='kiln'||kind==='glazer'||kind==='charburner'||kind==='rack'||kind==='mill'||kind==='pump'||isCrop(kind)||kind==='pit'||kind==='brush'||kind==='intake'||kind==='study';
 export function roleForBlock(b:Block):Role|null{
  if(b.site)return 'builder';
- if(b.kind==='farm')return 'farmer';
+ if(isCrop(b.kind))return 'farmer';
  if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return 'gatherer';
  if(b.kind==='kiln'||b.kind==='glazer'||b.kind==='charburner'||b.kind==='rack'||b.kind==='mill')return 'kiln';
  return null;
@@ -670,7 +672,7 @@ function releaseFacilityWorkers(w:World,id:string){
 }
 const jobTime=(b:Block)=>b.site?2.6:b.kind==='study'?4.5:b.kind==='brush'?3.6:b.kind==='farm'?5:b.kind==='pit'?3.4:b.kind==='intake'?3.2:2.2;
 const MAX_CARRY:Stock={clay:4,green:4,fuel:2,charcoal:2,brick:4,glazed:2,food:4,water:4};
-const sourceFor:Record<Good,Block['kind'][]>= {clay:['pit'],fuel:['brush'],charcoal:['charburner'],green:['rack','mill'],brick:['kiln'],glazed:['glazer'],food:['farm'],water:['intake']};
+const sourceFor:Record<Good,Block['kind'][]>= {clay:['pit'],fuel:['brush'],charcoal:['charburner'],green:['rack','mill'],brick:['kiln'],glazed:['glazer'],food:['farm','orchard'],water:['intake']};
 function assignRoutine(w:World,a:Agent,n:Nav,mode:'evening'|'sleep'){
  if(a.cargo){
   const good=a.cargo.good;
@@ -763,7 +765,7 @@ function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
   }
   const role=roleForBlock(b);
   if((!dedicated&&(!role||canRole(role)))&&!r.busy.has(id)&&canWork(w,b,f)){
-   const score=(b.kind==='kiln'||b.kind==='glazer'?79:b.kind==='mill'?75:b.kind==='rack'?74:b.kind==='charburner'?71:b.kind==='farm'?(stored(w,'food')<w.agents.length*2?92:55):b.kind==='intake'?(stored(w,'water')<w.agents.length*2?54:34):b.kind==='study'?48:b.kind==='pit'?47:45)+boost;
+   const score=(b.kind==='kiln'||b.kind==='glazer'?79:b.kind==='mill'?75:b.kind==='rack'?74:b.kind==='charburner'?71:isCrop(b.kind)?(stored(w,'food')<w.agents.length*2?92:55):b.kind==='intake'?(stored(w,'water')<w.agents.length*2?54:34):b.kind==='study'?48:b.kind==='pit'?47:45)+boost;
    offers.push({score,first:id,j:{type:'work',at:id,left:jobTime(b)},role:role??'kiln'});
   }
  }
@@ -773,7 +775,7 @@ function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
 }
 function finishWork(w:World,id:string){
  const b=nav(w).byKey.get(id);if(!b)return;
- if(b.site){delete w.sites[id];w.facilities[id]={...facility(),heat:b.kind==='heat'?10:50,growth:b.kind==='farm'?0:undefined,moisture:b.kind==='farm'?0:undefined,supply:b.kind==='intake'?0:undefined};w.blocks=w.blocks.map(x=>x===b?{...x,site:false}:x);pruneTrails(w);w.notice=`${META[b.kind].name} completed.`;return;}
+ if(b.site){delete w.sites[id];w.facilities[id]={...facility(),heat:b.kind==='heat'?10:50,growth:isCrop(b.kind)?0:undefined,moisture:isCrop(b.kind)?0:undefined,supply:b.kind==='intake'?0:undefined};w.blocks=w.blocks.map(x=>x===b?{...x,site:false}:x);pruneTrails(w);w.notice=`${META[b.kind].name} completed.`;return;}
  const f=w.facilities[id];
  if(b.kind==='study'){w.knowledge+=STUDY_KNOWLEDGE;return;}
  if(b.kind==='pit')f.stock.clay+=4;
@@ -783,6 +785,7 @@ function finishWork(w:World,id:string){
   if(drawn>0){f.supply=Math.max(0,(f.supply??0)-drawn);f.stock.water+=drawn;}
  }
  if(b.kind==='farm'){f.stock.food+=4;f.growth=0;}
+ if(b.kind==='orchard'){f.stock.food+=8;f.growth=0;}
  if(b.kind==='rack'&&canWork(w,b,f)){f.stock.clay-=BATCH;f.drying=.001;}
  if(b.kind==='mill'&&canWork(w,b,f)){f.stock.clay-=BATCH;f.firing=3;}
  if(b.kind==='charburner'&&canWork(w,b,f)){f.stock.fuel-=2;f.firing=5;}
@@ -1109,7 +1112,7 @@ function dawn(w:World){
  else w.notice='The colony is fed, hydrated, and warm.';
 }
 export function irrigatePlot(w:World,plot:Block){
- if(plot.kind!=='farm'||plot.site||!reach(w,plot))return false;
+ if(!isCrop(plot.kind)||plot.site||!reach(w,plot))return false;
  const f=w.facilities[key(plot)];if(!f||(f.moisture??0)>0)return false;
  const surplus=waterStored(w,true)-Math.max(0,w.waterReserve);
  if(surplus<IRRIGATION_COST)return false;
@@ -1214,7 +1217,7 @@ export function stepAqueducts(w:World,dt:number){
    }else if(dst.kind==='cistern'){
     const accept=Math.min(share,Math.max(0,CISTERN_CAPACITY-df.stock.water));
     if(accept>1e-9){df.stock.water+=accept;moved+=accept;}
-   }else if(dst.kind==='farm'){
+   }else if(isCrop(dst.kind)){
     const m=df.moisture??0;
     if(m<.95){
      const accept=Math.min(share,1-m);
@@ -1241,12 +1244,13 @@ export function tick(w:World,dt:number){
  const fuelDepots=coldLevel>0&&w.coldFuelBackup?bs.filter(b=>b.kind==='depot'&&reach(w,b)):[];
  for(const b of bs){
   const f=w.facilities[key(b)];if(!f)continue;
-  if(b.kind==='farm'){
+  if(isCrop(b.kind)){
    if((f.growth??0)<1&&(f.moisture??0)<=0)irrigatePlot(w,b);
    if(sun&&(f.moisture??0)>0){
     const direct=lit(bs,b,p,.19);
     if((f.growth??0)<1){
-     f.growth=Math.min(1,(f.growth??0)+dt*(direct?1:.55)*cropScale/11);
+     const baseDays=b.kind==='orchard'?20:11;
+     f.growth=Math.min(1,(f.growth??0)+dt*(direct?1:.55)*cropScale/baseDays);
      f.moisture=Math.max(0,(f.moisture??0)-dt*(direct?1:.6)*FARM_DRY_RATE);
     }
    }
@@ -1397,16 +1401,17 @@ export const buildingStatus=(w:World,b:Block)=>{
   return `${Math.round(f.heat)} warmth · ${occ.length} / ${cap} beds${occ.length?` (${occ.map(a=>a.name).join(', ')})`:''}`;
  }
  if(b.kind==='nursery')return lit(complete(w),b,2)?'Afternoon sun · no growth bonus':'Afternoon shade · supports one extra newcomer per day';
- if(b.kind==='farm'){
-  if(f.stock.food>0)return `${f.stock.food} food ready to haul${pri}`;
-  if((f.growth??0)>=1)return `Ripe · waiting for harvest${pri}`;
+ if(isCrop(b.kind)){
+  const tag=b.kind==='orchard'?'Terraced orchard (8 food) · ':b.y>elevation(b.x,b.z)?'Rooftop garden · ':'';
+  if(f.stock.food>0)return `${tag}${f.stock.food} food ready to haul${pri}`;
+  if((f.growth??0)>=1)return `${tag}Ripe · waiting for harvest${pri}`;
   if((f.moisture??0)<=0){
    const nearby=irrigationSources(complete(w),b).filter(c=>reach(w,c));
-   if(!nearby.length)return `Dry soil · place a cistern within ${IRRIGATION_RANGE} tiles${pri}`;
-   if(waterStored(w,true)>0&&waterStored(w,true)<=w.waterReserve)return `Dry soil · drinking water reserve active${pri}`;
-   return `Dry soil · waiting for water in nearby cistern${pri}`;
+   if(!nearby.length)return `${tag}Dry soil · place a cistern within ${IRRIGATION_RANGE} tiles or feed by aqueduct${pri}`;
+   if(waterStored(w,true)>0&&waterStored(w,true)<=w.waterReserve)return `${tag}Dry soil · drinking water reserve active${pri}`;
+   return `${tag}Dry soil · waiting for water in nearby cistern${pri}`;
   }
-  return `Irrigated (${Math.round((f.moisture??0)*100)}% soil) · Crop growth ${Math.round((f.growth??0)*100)}%${pri}`;
+  return `${tag}Irrigated (${Math.round((f.moisture??0)*100)}% soil) · Crop growth ${Math.round((f.growth??0)*100)}%${pri}`;
  }
  return b.kind==='pit'?`${f.stock.clay} clay ready to haul${pri}`:b.kind==='brush'?`${f.stock.fuel} fuel ready to haul${pri}`:b.kind==='stairs'?'Geckos can climb from the lower end':'Connected to the gate';
 };
@@ -1511,6 +1516,7 @@ export function diagnoseWorkplace(w:World,b:Block):WorkplaceDiagnosis{
     kiln:{g:'brick',sinks:['depot']},
     glazer:{g:'glazed',sinks:['depot']},
     farm:{g:'food',sinks:['depot']},
+  orchard:{g:'food',sinks:['depot']},
     intake:{g:'water',sinks:['cistern']},
    };
    const out=outMap[b.kind];
@@ -1551,7 +1557,7 @@ export function diagnoseWorkplace(w:World,b:Block):WorkplaceDiagnosis{
  if(b.kind==='kiln'&&f.firing===0&&(f.stock.green<BATCH||kilnFuelPlan(w,b,f).source==='none'))return {stall:'no_input',explanation:`No input · waiting for ${f.stock.green<BATCH?'dried bricks':'solar, charcoal, or brushwood'}`,routes};
  if(b.kind==='glazer'&&f.firing===0&&(f.stock.brick<2||f.stock.clay<1||kilnFuelPlan(w,b,f).source==='none'))return {stall:'no_input',explanation:`No input · waiting for ${f.stock.brick<2?'fired bricks':f.stock.clay<1?'clay':'solar, charcoal, or brushwood'}`,routes};
  if(b.kind==='intake'&&(f.supply??0)<1)return {stall:'no_input',explanation:'No input · stream basin is dry',routes};
- if(b.kind==='farm'&&(f.growth??0)<1&&(f.moisture??0)<=0)return {stall:'no_input',explanation:'No input · dry soil needs nearby cistern water',routes};
+ if(isCrop(b.kind)&&(f.growth??0)<1&&(f.moisture??0)<=0)return {stall:'no_input',explanation:'No input · dry soil needs nearby cistern water or aqueduct',routes};
  const role=roleForBlock(b);
  if(canWork(w,b,f)&&!reserves(w).busy.has(id)){
   if((f.staffCap??1)===0)return {stall:'no_labor',explanation:'No labor · site staffing set to 0',routes};
