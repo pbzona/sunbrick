@@ -3,7 +3,7 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
 import { W,H,MIN,MAX,SURFACE,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,IRRIGATION_RANGE,isIrrigatedTile, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
-import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,inspectGecko,buildingStatus,intakeSummary,cisternSummary,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type Role,type TechId } from './economy';
+import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,inspectGecko,buildingStatus,intakeSummary,cisternSummary,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
@@ -73,7 +73,7 @@ $('app').innerHTML=`
   <section id="colony-lost" class="colony-lost plate" role="alertdialog" aria-labelledby="colony-lost-title" hidden><span class="kicker">SETTLEMENT FALLEN</span><h2 id="colony-lost-title">No settlers remain</h2><p id="colony-lost-detail"></p><button id="restart-colony" class="soft-button" type="button">${icon('reset')} Start a fresh colony</button></section>
  </div>
 </main>`;
-const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v13';
+const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v14';
 let world=newWorld();
 if(!test){const saved=deserializeWorld(localStorage.getItem(STORE));if(saved)world=saved;}
 let speed=test?0:1, beforePause=1, tool:Tool='inspect',facing:Facing=2,floor=SURFACE,previewPhase=-1,overlay=false;
@@ -221,10 +221,13 @@ function updateHUD(){
  const beds=world.blocks.filter(b=>b.kind==='room'&&!b.site&&reach(world,b)).length*6;$('housing').textContent=`${world.agents.length} / ${beds} beds`;
  const roleLabels:Record<Role,string>={farmer:'Farmers',gatherer:'Gatherers',kiln:'Kiln & racks',builder:'Builders',hauler:'Haulers'};
  const activeRoles=roleCounts(world);
- const roleMarkup=ROLES.map(role=>{
-  const cap=world.roleCaps[role],capText=cap>=MAX_POP?'Max':String(cap);
-  return `<div class="role-row"><span>${roleLabels[role]}</span><div class="role-stepper"><button type="button" class="square small" data-role="${role}" data-delta="-1" aria-label="Decrease ${roleLabels[role]} cap">−</button><b>${activeRoles[role]} / ${capText}</b><button type="button" class="square small" data-role="${role}" data-delta="1" aria-label="Increase ${roleLabels[role]} cap">+</button></div></div>`;
- }).join('');
+ const roleMarkup=[
+  `<div class="role-row dedicated"><span>Dedicated haulers</span><div class="role-stepper"><button type="button" class="square small" data-dedicated="-1" aria-label="Decrease dedicated haulers">−</button><b>${world.dedicatedHaulers}</b><button type="button" class="square small" data-dedicated="1" aria-label="Increase dedicated haulers">+</button></div></div>`,
+  ...ROLES.map(role=>{
+   const cap=world.roleCaps[role],capText=cap>=MAX_POP?'Max':String(cap);
+   return `<div class="role-row"><span>${roleLabels[role]}</span><div class="role-stepper"><button type="button" class="square small" data-role="${role}" data-delta="-1" aria-label="Decrease ${roleLabels[role]} cap">−</button><b>${activeRoles[role]} / ${capText}</b><button type="button" class="square small" data-role="${role}" data-delta="1" aria-label="Increase ${roleLabels[role]} cap">+</button></div></div>`;
+  }),
+ ].join('');
  const rList=$('role-controls');if(rList.dataset.content!==roleMarkup){rList.innerHTML=roleMarkup;rList.dataset.content=roleMarkup;}
  $('research-knowledge').textContent=`${Math.floor(world.knowledge)} knowledge`;
  const techMarkup=TECHS.map(tech=>{
@@ -280,7 +283,8 @@ function updateHUD(){
     const titleIcon=chosen.kind==='pit'?'clay':chosen.kind==='brush'?'wood':chosen.kind;
     const entries=f?Object.entries(f.stock).filter(([,n])=>n>0).map(([g,n])=>`${fmtQty(n)} ${nameGood[g as Good].toLowerCase()}`).join(' · '):'';
     const extra=chosen.kind==='intake'&&f&&!reach(world,chosen)?intakeSummary(world,f):chosen.kind==='cistern'&&f?(!reach(world,chosen)?`${cisternSummary(world,f)} (isolated)`:world.waterReserve>0?`Drinking reserve: ${world.waterReserve} water protected from irrigation`:''):'';
-    content=`<div class="inspect-title">${icon(titleIcon)}<h2>${META[chosen.kind].name}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
+    const depotFilter=chosen.kind==='depot'&&!chosen.site&&f?`<div class="depot-filters">${DEPOT_GOODS.map(g=>{const on=depotAccepts(f,g),tgt=depotTarget(f,g);return `<div class="filter-row"><label><input type="checkbox" data-depot-filter="${g}" ${on?'checked':''}/> ${nameGood[g]}</label><div class="filter-stepper"><button type="button" class="square small" data-depot-target="${g}" data-delta="-4" aria-label="Decrease ${nameGood[g]} target">−</button><b>${tgt}</b><button type="button" class="square small" data-depot-target="${g}" data-delta="4" aria-label="Increase ${nameGood[g]} target">+</button></div></div>`;}).join('')}</div>`:'';
+    content=`<div class="inspect-title">${icon(titleIcon)}<h2>${META[chosen.kind].name}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${depotFilter}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
    }else if(trail)content=`<div class="inspect-title">${icon('path')}<h2>Settlement path</h2></div><p>Geckos travel faster along connected path tiles.</p>`;
   }
   const inspector=$('inspector');if(inspector.dataset.content!==content){inspector.innerHTML=content;inspector.dataset.content=content;}
@@ -383,7 +387,27 @@ function zoom(f:number){if(!scene)return;scene.zoom=Math.min(2.8,Math.max(.46,sc
 $('priority').onclick=()=>{if(!selected)return;const s=world.sites[key(selected)];if(!s)return;s.priority=!s.priority;save();rebuildPins();updateHUD();};
 $('facility-pause').onclick=()=>{if(!selected)return;const id=key(selected),f=world.facilities[id];if(!f)return;setFacilityPaused(world,id,!f.paused);save();updateHUD();};
 $('facility-priority').onclick=()=>{if(!selected)return;const id=key(selected),f=world.facilities[id];if(!f)return;setFacilityPriority(world,id,!f.priority);save();updateHUD();};
+$('inspector').onclick=e=>{
+ if(!selected)return;
+ const id=key(selected),f=world.facilities[id];if(!f)return;
+ const btn=(e.target as HTMLElement).closest<HTMLButtonElement>('button[data-depot-target]');
+ if(btn){
+  const g=btn.dataset.depotTarget as DepotGood,delta=Number(btn.dataset.delta);
+  setDepotTarget(world,id,g,depotTarget(f,g)+delta);save();updateHUD();
+ }
+};
+$('inspector').onchange=e=>{
+ if(!selected)return;
+ const cb=(e.target as HTMLElement).closest<HTMLInputElement>('input[data-depot-filter]');
+ if(!cb)return;
+ setDepotFilter(world,key(selected),cb.dataset.depotFilter as DepotGood,cb.checked);save();updateHUD();
+};
 $('role-controls').onclick=e=>{
+ const ded=(e.target as HTMLElement).closest<HTMLButtonElement>('button[data-dedicated]');
+ if(ded){
+  setDedicatedHaulers(world,Math.min(world.agents.length,Math.max(0,world.dedicatedHaulers+Number(ded.dataset.dedicated))));
+  save();updateHUD();return;
+ }
  const btn=(e.target as HTMLElement).closest<HTMLButtonElement>('button[data-role]');
  if(!btn)return;
  const role=btn.dataset.role as Role,delta=Number(btn.dataset.delta);

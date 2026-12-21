@@ -223,12 +223,14 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 .ledger-label:has(#morale-avg) {position:sticky;top:-12px;background:var(--face);padding:7px 0;margin:7px 0 0;border-bottom:1px solid var(--line)}
 .role-list {border-top:1px solid var(--line)}
 .role-row {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;font-size:12px;font-weight:550}
-.role-row+.role-row {border-top:1px solid var(--line)}
-.role-stepper {display:grid;grid-template-columns:auto 64px auto;align-items:center;text-align:center}
-.role-stepper b {font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
-.role-stepper .square {width:30px;height:30px;background:var(--well);border-color:var(--line);color:var(--active);font-size:18px;line-height:1}
-.role-stepper .square:hover {background:var(--hover);border-color:var(--active)}
-.role-stepper .square:active {background:var(--active);color:var(--face)}
+.role-row+.role-row,.filter-row+.filter-row {border-top:1px solid var(--line)}
+.role-row.dedicated {--stepper-face:var(--face);background:#e6efe6;color:var(--active);font-weight:650;margin-inline:-6px;padding:6px 6px 6px 3px;border-left:3px solid var(--active)}
+.role-stepper,.filter-stepper {display:grid;grid-template-columns:auto 64px auto;align-items:center;text-align:center}
+.filter-stepper {grid-template-columns:auto 34px auto}
+.role-stepper b,.filter-stepper b {font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+:is(.role-stepper,.filter-stepper) .square {width:30px;height:30px;background:var(--stepper-face,var(--well));border-color:var(--line);color:var(--active);font-size:18px;line-height:1}
+:is(.role-stepper,.filter-stepper) .square:hover {background:var(--hover);border-color:var(--active)}
+:is(.role-stepper,.filter-stepper) .square:active {background:var(--active);color:var(--face)}
 .gecko-list {list-style:none;margin:0;padding:0}
 .gecko-row {padding:7px 5px;margin-inline:-5px;cursor:pointer}
 .gecko-row:hover {background:var(--well)}
@@ -323,6 +325,12 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 #inspector progress::-webkit-progress-bar {background:var(--line)}
 #inspector progress::-webkit-progress-value {background:var(--water)}
 #inspector progress::-moz-progress-bar {background:var(--water)}
+.depot-filters {margin:8px 0;border-block:1px solid var(--line)}
+.filter-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;padding:3px 0;font-size:12px}
+.filter-row label {display:flex;align-items:center;gap:6px;align-self:stretch;cursor:pointer;font-weight:550}
+.filter-row label:has(input:not(:checked)) {color:var(--muted)}
+.filter-row input {flex:none;width:15px;height:15px;margin:0;accent-color:var(--active);cursor:pointer}
+.filter-row input:focus-visible {outline:2px solid var(--water);outline-offset:2px}
 .gecko-meta {margin:6px 0 9px;padding:4px 0;border-block:1px solid var(--line);font-size:12px}
 .gecko-meta>div {display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;padding:2px 0;align-items:baseline}
 .gecko-meta dt {color:var(--muted)}
@@ -336,7 +344,7 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 #gecko-follow:has(~ #gecko-home:not([hidden]) + #gecko-dest:not([hidden])) {flex-basis:100%}
 #gecko-follow[aria-pressed="true"],#facility-priority[aria-pressed="true"] {color:var(--face);background:var(--active);border-color:var(--active)}
 @media(max-width:800px),(pointer:coarse){
- .role-stepper .square {width:36px;height:36px}
+ :is(.role-stepper,.filter-stepper) .square {width:36px;height:36px}
  .inspect-actions .soft-button {min-height:38px}
 }
 .inspect-leader {position:absolute;inset:0;z-index:3;pointer-events:none;overflow:visible}
@@ -370,7 +378,7 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 }
 @media(max-width:800px),(max-height:535px){
  .inspect-card {top:auto!important;left:var(--left)!important;bottom:calc(var(--bottom) + 70px);width:min(244px,calc(100% - var(--left) - var(--right)));z-index:6}
- .inspect-card:has(.gecko-meta) {max-height:calc(100% - var(--top) - var(--bottom) - 70px);overflow:auto;touch-action:pan-y;z-index:7}
+ .inspect-card:has(.gecko-meta,.depot-filters) {max-height:calc(100% - var(--top) - var(--bottom) - 70px);overflow:auto;touch-action:pan-y;z-index:7}
  .inspect-leader {display:none}
 }
 @media(max-width:800px){
@@ -404,6 +412,9 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
  .tool-icon svg {width:15px;height:15px}
 }
 @media(max-width:520px) and (orientation:portrait){
+ .inspect-card:has(.depot-filters) {width:calc(100% - var(--left) - var(--right));max-height:max(150px,calc(100% - var(--top) - var(--bottom) - 235px))}
+ .filter-row {padding-block:2px}
+ .filter-stepper .square {width:32px;height:32px}
  /* Keep the followed gecko visible at screen center on short portrait screens. */
  .inspect-card:has(.gecko-meta) {
   display:grid;grid-template-columns:1fr auto;width:calc(100% - var(--left) - var(--right));

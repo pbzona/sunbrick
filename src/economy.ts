@@ -13,7 +13,11 @@ export const DRINK_RATION=1, DRINK_RESTORE=52, THIRST_SEEK_THRESHOLD=48;
 export const FATAL_THIRST_SECONDS=96, FATAL_HUNGER_SECONDS=144, FATAL_EXPOSURE_SECONDS=72;
 export const IRRIGATION_COST=1, FARM_DRY_RATE=1/18;
 const BINS=32;
-export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, moisture?:number, supply?:number, paused?:boolean, priority?:boolean, staffCap?:number};
+export const DEPOT_GOODS=['brick','food','clay','fuel','green'] as const;
+export type DepotGood=typeof DEPOT_GOODS[number];
+export const DEPOT_CAPACITY=80;
+export const DEFAULT_DEPOT_TARGETS:Record<DepotGood,number>={brick:32,food:28,clay:8,fuel:6,green:8};
+export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, moisture?:number, supply?:number, paused?:boolean, priority?:boolean, staffCap?:number, accepts?:Partial<Record<DepotGood,boolean>>, targets?:Partial<Record<DepotGood,number>>, capacity?:number};
 export type Site={delivered:number,progress:number,priority:boolean};
 export const ROOM_BEDS=6, DEFAULT_SHIFT_HOURS=14;
 export const ROLES=['farmer','gatherer','kiln','builder','hauler'] as const;
@@ -39,7 +43,7 @@ export type ShortageStage='ok'|'warning'|'impaired'|'critical';
 export type ShortageAlert={agentId:number,name:string,cause:ShortageCause,stage:ShortageStage,hoursLeft:number};
 export type DeathRecord={id:number,name:string,cause:ShortageCause,day:number};
 export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,trailVersion?:number,homeKey?:string,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds,crisis:GeckoCrisis};
-export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,shiftHours:number,roleCaps:RoleCaps,knowledge:number,unlockedTechs:TechId[],streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
+export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,shiftHours:number,roleCaps:RoleCaps,dedicatedHaulers:number,knowledge:number,unlockedTechs:TechId[],streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
 const GECKO_NAMES=['Taro','Sora','Bram','Kipa','Nori','Pebble','Milo','Tessa','Roko','Luma','Cinder','Oren','Kestrel','Piko','Sable','Bina','Dune','Kova','Yarrow','Mica','Tala','Flint'] as const;
 export const geckoNameForId=(id:number)=>{
  const base=GECKO_NAMES[id%GECKO_NAMES.length],cycle=Math.floor(id/GECKO_NAMES.length);
@@ -141,7 +145,7 @@ export function newWorld():World{
   pos(1,-1,11),pos(3,-2,11),
  ];
  const starterPos=[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]];
- const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z))),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
+ const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z))),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
  for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
  assignHomes(w);
  return w;
@@ -155,7 +159,7 @@ export function deserializeWorld(raw:string|null):World|null{
   for(const role of ROLES)if(!Number.isFinite(saved.roleCaps[role]))return null;
   const validTechIds=new Set<string>(TECHS.map(t=>t.id));
   if(saved.unlockedTechs.some(t=>!validTechIds.has(t)))return null;
-  if(!Number.isFinite(saved.time)||!Number.isFinite(saved.shiftHours)||!Number.isFinite(saved.knowledge)||!Number.isFinite(saved.streamFlow)||!Number.isFinite(saved.waterReserve)||!Number.isFinite(saved.waterDrunk)||!Number.isFinite(saved.waterEvaporated)||!Number.isFinite(saved.fuelBurnedForHeat)||typeof saved.coldFuelBackup!=='boolean'||!Number.isFinite(saved.nextAgentId))return null;
+  if(!Number.isFinite(saved.time)||!Number.isFinite(saved.shiftHours)||!Number.isFinite(saved.dedicatedHaulers)||!Number.isFinite(saved.knowledge)||!Number.isFinite(saved.streamFlow)||!Number.isFinite(saved.waterReserve)||!Number.isFinite(saved.waterDrunk)||!Number.isFinite(saved.waterEvaporated)||!Number.isFinite(saved.fuelBurnedForHeat)||typeof saved.coldFuelBackup!=='boolean'||!Number.isFinite(saved.nextAgentId))return null;
   if(!saved.blocks.some(b=>b.kind==='depot'&&b.fixed))return null;
   for(const a of saved.agents){
    if(!Number.isFinite(a?.id)||typeof a.name!=='string'||!a.needs||!a.crisis)return null;
@@ -436,6 +440,45 @@ function pruneTrails(w:World){
 function route(w:World,n:Nav,from:Pos,to:string){
  return fastestRoute(n.edges,trailsOf(w),from,new Set(n.door.get(to)?.map(key)??[]));
 }
+function routeCostActual(w:World,n:Nav,from:Pos,to:string){
+ const r=route(w,n,from,to);
+ if(!r)return Infinity;
+ const tr=trailsOf(w);let cost=0;
+ for(let i=0;i<r.length-1;i++)cost+=travelCost(tr,r[i],r[i+1]);
+ return cost;
+}
+export const depotUsed=(f:Facility)=>DEPOT_GOODS.reduce((n,g)=>n+f.stock[g],0);
+export const depotCapacity=(f:Facility)=>f.capacity??DEPOT_CAPACITY;
+export const depotSpace=(f:Facility)=>Math.max(0,depotCapacity(f)-depotUsed(f));
+export const depotAccepts=(f:Facility,g:Good)=>g!=='water'&&(f.accepts?.[g as DepotGood]??true);
+export const depotTarget=(f:Facility,g:DepotGood)=>Math.max(0,f.targets?.[g]??DEFAULT_DEPOT_TARGETS[g]);
+export function setDepotFilter(w:World,id:string,good:DepotGood,allowed:boolean){
+ const f=w.facilities[id];if(!f)return;
+ f.accepts={...f.accepts,[good]:allowed};
+ if(allowed)return;
+ // Safely redirect or release any in-flight haulers targeting this now-rejected good without stock loss.
+ for(const a of w.agents){
+  const j=a.job;
+  if(j?.type==='haul'&&j.to===id&&j.good===good){
+   a.job=undefined;a.route=[];a.step=0;
+  }
+ }
+}
+export function setDepotTarget(w:World,id:string,good:DepotGood,target:number){
+ const f=w.facilities[id];if(!f)return;
+ f.targets={...f.targets,[good]:Math.max(0,Math.min(depotCapacity(f),Math.floor(target)))};
+}
+export function setDedicatedHaulers(w:World,count:number){
+ const clamped=Math.max(0,Math.min(MAX_POP,Math.floor(count)));
+ w.dedicatedHaulers=clamped;
+ if(w.roleCaps.hauler<clamped)w.roleCaps.hauler=clamped;
+ // Release non-haul work for newly dedicated haulers so they immediately switch to hauling.
+ for(let i=0;i<Math.min(clamped,w.agents.length);i++){
+  const a=w.agents[i];
+  if(a.job?.type==='work'){a.job=undefined;a.route=[];a.step=0;}
+ }
+}
+export const isDedicatedHauler=(w:World,a:Agent)=>w.agents.indexOf(a)>=0&&w.agents.indexOf(a)<w.dedicatedHaulers;
 const primaryDepot=(w:World)=>w.blocks.find(b=>b.kind==='depot'&&b.fixed)!;
 function storeAtCamp(w:World,c:Stock){const s=w.facilities[key(primaryDepot(w))].stock;for(const good of GOODS)s[good]+=c[good];}
 export function remove(w:World,p:Pos){
@@ -527,7 +570,10 @@ const MAX_CARRY:Stock={clay:4,green:4,fuel:2,brick:4,food:4,water:4};
 const sourceFor:Record<Good,Block['kind'][]>= {clay:['pit'],fuel:['brush'],green:['rack'],brick:['kiln'],food:['farm'],water:['intake']};
 function assignRoutine(w:World,a:Agent,n:Nav,mode:'evening'|'sleep'){
  if(a.cargo){
-  const targets=a.cargo.good==='water'?cisterns(w,true).filter(b=>(w.facilities[key(b)]?.stock.water??0)<CISTERN_CAPACITY):complete(w).filter(b=>b.kind==='depot'&&reach(w,b));
+  const good=a.cargo.good;
+  const targets=good==='water'
+   ? cisterns(w,true).filter(b=>(w.facilities[key(b)]?.stock.water??0)<CISTERN_CAPACITY)
+   : complete(w).filter(b=>b.kind==='depot'&&reach(w,b)&&depotAccepts(w.facilities[key(b)],good)&&depotSpace(w.facilities[key(b)])>0);
   const d=targets.find(b=>assignPath(w,a,n,key(b)));
   if(d){a.job={type:'haul',from:'',to:key(d),...a.cargo,picked:true};return true;}
  }
@@ -551,25 +597,39 @@ function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
  if(mode!=='work'){assignRoutine(w,a,n,mode);return;}
  const depots=complete(w).filter(b=>b.kind==='depot'&&reach(w,b));
  if(a.cargo){
-  const targets=a.cargo.good==='water'?cisterns(w,true).filter(b=>(w.facilities[key(b)]?.stock.water??0)<CISTERN_CAPACITY):depots;
-  const d=targets.find(b=>assignPath(w,a,n,key(b)));if(d){a.job={type:'haul',from:'',to:key(d),...a.cargo,picked:true};return;}
+  const good=a.cargo.good;
+  const targets=good==='water'
+   ? cisterns(w,true).filter(b=>(w.facilities[key(b)]?.stock.water??0)<CISTERN_CAPACITY)
+   : depots.filter(b=>{const f=w.facilities[key(b)];return !!f&&depotAccepts(f,good)&&depotSpace(f)>0;});
+  const ranked=targets.map(b=>({b,cost:routeCostActual(w,n,a.pos,key(b))})).filter(x=>Number.isFinite(x.cost)).sort((x,y)=>x.cost-y.cost);
+  for(const {b} of ranked)if(assignPath(w,a,n,key(b))){a.job={type:'haul',from:'',to:key(b),...a.cargo,picked:true};return;}
   return;
  }
  type Offer={score:number,first:string,j:Job,role:Role};const offers:Offer[]=[];
  const activeRoles=roleCounts(w);
- const canRole=(role:Role)=>activeRoles[role]<(w.roleCaps[role]??MAX_POP);
+ const dedicated=isDedicatedHauler(w,a);
+ const canRole=(role:Role)=>(!dedicated||role==='hauler')&&activeRoles[role]<(w.roleCaps[role]??MAX_POP);
  const bs=w.blocks.filter(b=>reach(w,b));
  const sourcePool=(g:Good)=>bs.filter(b=>!b.site&&(b.kind==='depot'||sourceFor[g].includes(b.kind)));
+ const reservedToBlock=(id:string)=>GOODS.reduce((sum,g)=>sum+(r.to[`${id}/${g}`]??0),0);
  const demand=(b:Block,g:Good,goal:number,score:number,depot=false)=>{
   if(!canRole('hauler'))return;
-  const id=key(b),s=w.facilities[id]?.stock[g]??w.sites[id]?.delivered??0;
-  const missing=goal-s-(r.to[`${id}/${g}`]??0);if(missing<=0)return;
+  const id=key(b),f=w.facilities[id],s=f?.stock[g]??w.sites[id]?.delivered??0;
+  let missing=goal-s-(r.to[`${id}/${g}`]??0);
+  if(depot&&f&&b.kind==='depot'){
+   if(!depotAccepts(f,g))return;
+   const free=Math.max(0,depotSpace(f)-reservedToBlock(id));
+   missing=Math.min(missing,free);
+  }
+  if(missing<=0)return;
   for(const src of sourcePool(g)){
    const from=key(src);if(from===id||depot&&src.kind==='depot')continue;
    const have=(w.facilities[from]?.stock[g]??0)-(r.from[`${from}/${g}`]??0);
    const amount=Math.min(MAX_CARRY[g],missing,have);if(amount<=0)continue;
-   const routeCost=Math.abs(src.x-b.x)+Math.abs(src.z-b.z)+Math.abs(src.y-b.y)*2;
-   offers.push({score:score-routeCost*.12,first:from,j:{type:'haul',from,to:id,good:g,amount,picked:false},role:'hauler'});
+   const srcDoor=n.door.get(from)?.[0]??src;
+   const leg2=routeCostActual(w,n,srcDoor,id);
+   if(!Number.isFinite(leg2))continue;
+   offers.push({score:score-leg2*1.25,first:from,j:{type:'haul',from,to:id,good:g,amount,picked:false},role:'hauler'});
   }
  };
  for(const b of bs){const id=key(b),f=w.facilities[id],site=w.sites[id];
@@ -585,9 +645,16 @@ function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
    if(b.kind==='kiln'){demand(b,'green',8,76+boost);demand(b,'fuel',3,72+boost);}
   }
   if(b.kind==='cistern')demand(b,'water',CISTERN_CAPACITY,waterStored(w,true)<waterDemandPerDay(w)*2?68:44,true);
-  if(b.kind==='depot'){demand(b,'food',28,w.hungry?105:stored(w,'food')<w.agents.length*2?91:62,true);demand(b,'brick',BINS,56,true);demand(b,'clay',8,30,true);demand(b,'fuel',6,29,true);}
+  if(b.kind==='depot'&&f){
+   const foodPri=w.hungry?105:stored(w,'food')<w.agents.length*2?91:62;
+   demand(b,'food',depotTarget(f,'food'),foodPri+boost,true);
+   demand(b,'brick',depotTarget(f,'brick'),56+boost,true);
+   demand(b,'clay',depotTarget(f,'clay'),30+boost,true);
+   demand(b,'fuel',depotTarget(f,'fuel'),29+boost,true);
+   if(f.targets?.green&&f.targets.green>0)demand(b,'green',depotTarget(f,'green'),28+boost,true);
+  }
   const role=roleForBlock(b);
-  if((!role||canRole(role))&&!r.busy.has(id)&&canWork(b,f)){
+  if((!dedicated&&(!role||canRole(role)))&&!r.busy.has(id)&&canWork(b,f)){
    const score=(b.kind==='kiln'?79:b.kind==='rack'?74:b.kind==='farm'?(stored(w,'food')<w.agents.length*2?92:55):b.kind==='intake'?(stored(w,'water')<w.agents.length*2?54:34):b.kind==='study'?48:b.kind==='pit'?47:45)+boost;
    offers.push({score,first:id,j:{type:'work',at:id,left:jobTime(b)},role:role??'kiln'});
   }
@@ -697,12 +764,16 @@ function advance(w:World,a:Agent,dt:number,n:Nav){
   const site=w.sites[j.to],b=n.byKey.get(j.to)!,needed=Math.max(0,META[b.kind].cost-site.delivered),amount=Math.min(needed,item.amount);
   site.delivered+=amount;w.delivered+=amount;if(amount<item.amount){item.amount-=amount;a.job=undefined;return;}
  }else if(w.facilities[j.to]){
-  const target=n.byKey.get(j.to);
+  const target=n.byKey.get(j.to),tf=w.facilities[j.to];
   if(target?.kind==='cistern'&&item.good==='water'){
-   const space=Math.max(0,CISTERN_CAPACITY-w.facilities[j.to].stock.water),accepted=Math.min(space,item.amount);
-   w.facilities[j.to].stock.water+=accepted;
+   const space=Math.max(0,CISTERN_CAPACITY-tf.stock.water),accepted=Math.min(space,item.amount);
+   tf.stock.water+=accepted;
    if(accepted<item.amount){item.amount-=accepted;a.job=undefined;return;}
-  }else w.facilities[j.to].stock[item.good]+=item.amount;
+  }else if(target?.kind==='depot'){
+   const accepted=depotAccepts(tf,item.good)?Math.min(depotSpace(tf),item.amount):0;
+   tf.stock[item.good]+=accepted;
+   if(accepted<item.amount){item.amount-=accepted;a.job=undefined;return;}
+  }else tf.stock[item.good]+=item.amount;
  }else {a.job=undefined;return;}
  a.cargo=undefined;a.job=undefined;
 }
@@ -1005,7 +1076,7 @@ export const buildingStatus=(w:World,b:Block)=>{
  if(b.kind==='study')return `Staffed research · +${STUDY_KNOWLEDGE} knowledge per study (${Math.floor(w.knowledge)} total)${pri}`;
  if(b.kind==='rack')return (f.drying?`Drying batch · ${Math.min(99,Math.round(f.drying/11*100))}%`:f.stock.green>=BATCH?`${f.stock.green} ready for the kiln`:f.stock.clay<BATCH?'Waiting for clay':'Waiting for a worker to mold clay')+pri;
  if(b.kind==='kiln')return (f.firing?`Firing · ${Math.round((7-f.firing)/7*100)}%`:f.stock.green<BATCH?'Waiting for dried bricks':f.stock.fuel<1?'Waiting for brushwood':'Waiting for a worker to load the kiln')+pri;
- if(b.kind==='depot')return `${f.stock.brick} bricks · ${f.stock.food} food in store`;
+ if(b.kind==='depot')return `${depotUsed(f)} / ${depotCapacity(f)} capacity · ${f.stock.brick} bricks · ${f.stock.food} food in store`;
  if(b.kind==='cistern'){
   const tanks=cisterns(w,true),evapDay=cisternDailyEvap(w,b),shaded=phase(w)!==3&&!lit(complete(w),b,phase(w),CISTERN_SUN_SENSOR);
   const exposure=phase(w)===3?`~${fmtQty(evapDay)}/day evap`:shaded?`Shaded (~${fmtQty(evapDay)}/day evap)`:`In sun (~${fmtQty(evapDay)}/day evap)`;

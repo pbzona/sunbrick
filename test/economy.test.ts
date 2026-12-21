@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -951,4 +951,58 @@ test('staffed survey study earns knowledge, enforces costs/prerequisites/one-tim
  assert.equal(hasTech(reloaded,'nursery_craft'),true);
  assert.equal(isToolUnlocked(reloaded,'nursery'),true);
  assert.equal(TECHS.length,4);
+});
+
+test('storehouse filters, capacity limits, mid-delivery filter redirects, nearby routing, and dedicated haulers preserve all stock',()=>{
+ const w=newWorld(),depotA=building(w,'depot'),idA=key(depotA);
+ // Add a second storehouse right beside the clay pit at (3,0,4) -> let's put depotB at (2,0,6) facing South (door (2,0,7), paved via (3,0,6)->(2,0,6)? No, (2,0,7) -> connect (3,0,8)->(2,0,8)->(2,0,7)!).
+ const depotB:Block={x:2,y:0,z:6,kind:'depot',facing:2};
+ w.blocks=[...w.blocks,depotB];
+ const idB=key(depotB);
+ w.facilities[idB]={stock:blank(),drying:0,firing:0,heat:50};
+ paintTrail(w,[{x:2,y:0,z:7}]);
+ assert.equal(reach(w,depotB),true);
+ // 1) Nearby storehouse (depotB at (2,0,6)) beats distant storehouse (depotA at (6,0,7)) for clay from pit (2,0,5)!
+ const pit=building(w,'pit'),pitId=key(pit);
+ w.facilities[pitId].stock.clay=8;
+ w.facilities[key(building(w,'rack'))].paused=true;
+ setDepotTarget(w,idA,'clay',12);setDepotTarget(w,idB,'clay',12);
+ // Restrict to 1 dedicated hauler right beside the clay pit.
+ w.agents=[w.agents[0]];
+ w.agents[0].pos={x:3,y:0,z:5};w.agents[0].job=undefined;w.agents[0].route=[];
+ setDedicatedHaulers(w,1);
+ assert.equal(isDedicatedHauler(w,w.agents[0]),true);
+ run(w,20);
+ assert.ok(w.facilities[idB].stock.clay>0,'nearby storehouse receives clay ahead of distant alternative');
+ assert.equal(w.facilities[idA].stock.clay,0,'distant storehouse was beaten by closer storehouse');
+ // 2) Changing filter mid-delivery redirects picked-up cargo to another accepting storehouse without stock loss!
+ const hauler=w.agents[0];
+ hauler.pos={x:4,y:0,z:6};
+ hauler.cargo={good:'brick',amount:4};
+ hauler.job={type:'haul',from:key(building(w,'kiln')),to:idA,good:'brick',amount:4,picked:true};
+ const totalBricksBefore=stock(w).brick+4;
+ setDepotFilter(w,idA,'brick',false);
+ assert.equal(depotAccepts(w.facilities[idA],'brick'),false);
+ assert.equal(hauler.cargo?.amount,4,'filter change mid-delivery preserves cargo');
+ run(w,20);
+ assert.equal(hauler.cargo,undefined,'redirected hauler delivered cargo to accepting depotB');
+ assert.equal(w.facilities[idB].stock.brick,4,'depotB received the redirected bricks');
+ assert.equal(stock(w).brick,totalBricksBefore,'zero bricks lost during mid-delivery filter change');
+ // 3) Full storehouse refuses overflow beyond capacity.
+ w.facilities[idB].capacity=10;
+ w.facilities[idB].stock={...blank(),brick:10};
+ assert.equal(depotUsed(w.facilities[idB]),10);
+ assert.equal(depotSpace(w.facilities[idB]),0);
+ hauler.pos={x:2,y:0,z:7};
+ hauler.cargo={good:'brick',amount:4};
+ hauler.job={type:'haul',from:'',to:idB,good:'brick',amount:4,picked:true};
+ tick(w,.125);
+ assert.equal(depotUsed(w.facilities[idB]),depotCapacity(w.facilities[idB]),'full storehouse never overflows capacity');
+ assert.equal(hauler.cargo?.amount,4,'rejected overflow remains safely in cargo');
+ // 4) Dedicated hauler does not take non-haul work even when workplaces need workers.
+ hauler.cargo=undefined;hauler.job=undefined;hauler.route=[];
+ setDepotFilter(w,idA,'brick',false);setDepotFilter(w,idB,'brick',false);
+ w.facilities[pitId].stock.clay=0;
+ run(w,5);
+ assert.notEqual(hauler.job?.type,'work','dedicated hauler stays reserved for hauling');
 });
