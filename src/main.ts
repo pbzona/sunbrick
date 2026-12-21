@@ -1,5 +1,6 @@
 import './style.css';
 import { Scene,height } from './scene';
+import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
 import { W,H,MAX,PHASES,META,FACINGS,address,key,up,isBuild,lookup,orientation,turn,landings,lit,walkable, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
 import { newWorld,addSite,remove,rotateAt,unsupported,tick,day,phase,clock,stock,nextCold,isCold,buildingStatus,reach,foodDays,paintTrail,trailsOf,type World,type Good } from './economy';
@@ -25,7 +26,7 @@ $('app').innerHTML=`
   <div class="viewopts"><button id="overlay" title="Toggle sun map (H)">${icon('eye')} Sun map</button><div class="layer">${icon('layers')}<select id="floor" aria-label="Build level"><option value="-1">Surface</option>${Array.from({length:MAX+1},(_,i)=>`<option value="${i}">${i===0?'Ground only':'Level '+i}</option>`).join('')}</select></div></div>
   <div id="tile-legend" class="tile-legend" hidden><i></i> Open ground <i></i> Roof <i></i> Blocked</div>
  </div>
- <div class="bottomline"><span><b>VIEW</b> Drag to orbit <i>·</i> Scroll to zoom</span><span><b>SETTLERS</b> <span id="settler-count">6 geckos</span></span></div>
+ <div class="bottomline"><span><b>VIEW</b> <span class="keyboard-hint">WASD pan <i>·</i> </span>Drag to orbit <i>·</i> Scroll to zoom</span><span><b>SETTLERS</b> <span id="settler-count">6 geckos</span></span></div>
  </section><aside class="panel">
  <div class="panel-head"><span class="eyebrow">COLONY LOG / OCHRE SHELF</span><h1>From clay<br>to town</h1><p id="notice" role="status"></p></div>
  <div class="panel-body">
@@ -155,7 +156,16 @@ $('floor').onchange=e=>{floor=Number((e.target as HTMLSelectElement).value);hove
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(el=>el.onclick=()=>setSpeed(Number(el.dataset.speed)));
 document.querySelectorAll<HTMLButtonElement>('.phases [data-phase]').forEach(el=>el.onclick=()=>{previewPhase=Number(el.dataset.phase);redraw(true);updateHUD();placement();});
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(el=>el.onclick=()=>choose(el.dataset.tool as Tool));
-window.addEventListener('keydown',e=>{if((e.target as HTMLElement)?.matches('input,textarea,select')||e.altKey||e.ctrlKey||e.metaKey)return;const k=e.key.toUpperCase();
+const heldPan=new Set<string>();let pointerHeld=false;
+const textControl=(target:EventTarget|null)=>target instanceof HTMLElement&&!!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]');
+window.addEventListener('keyup',e=>heldPan.delete(e.code));
+window.addEventListener('blur',()=>heldPan.clear());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)heldPan.clear();});
+document.addEventListener('focusin',e=>{if(textControl(e.target))heldPan.clear();});
+window.addEventListener('keydown',e=>{
+ if(textControl(e.target)||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(isPanKey(e.code)){e.preventDefault();heldPan.add(e.code);return;}
+ const k=e.key.toUpperCase();
  if(k===' '){e.preventDefault();setSpeed(speed?0:beforePause);return;}
  if(e.repeat)return;const t=tools.find(t=>keys[t]===k);if(t)choose(t);
  if(k==='R')changeFacing(e.shiftKey?-1:1);if(k==='Q')orbit(-Math.PI/4);if(k==='E')orbit(Math.PI/4);if(k==='H')$('overlay').click();if(k==='ESCAPE')choose('inspect');});
@@ -167,7 +177,7 @@ if(scene){
  canvas.addEventListener('pointerdown',e=>{
   if(drag||e.button>2)return;
   const pan=e.shiftKey||e.button===1,paint=tool==='path'&&e.button===0&&!pan;
-  drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,move:false,pan,click:e.button===0,paint};canvas.setPointerCapture(e.pointerId);sample(e.clientX,e.clientY);
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,move:false,pan,click:e.button===0,paint};pointerHeld=true;canvas.setPointerCapture(e.pointerId);sample(e.clientX,e.clientY);
   if(paint){stroke=new Map();strokeLast=null;if(hover)extendPath(hover);}
  });
  canvas.addEventListener('pointermove',e=>{const x=e.clientX,y=e.clientY;if(!drag){sample(x,y);return;}if(drag.id!==e.pointerId)return;
@@ -182,7 +192,7 @@ if(scene){
  });
  const finish=(e:PointerEvent,cancel=false)=>{
   if(!drag||drag.id!==e.pointerId)return;
-  const click=!drag.move&&drag.click&&!drag.pan&&!cancel,paint=drag.paint;drag=null;
+  const click=!drag.move&&drag.click&&!drag.pan&&!cancel,paint=drag.paint;drag=null;pointerHeld=false;
   if(paint){
    if(!cancel&&stroke){const p=scene!.pick(e.clientX,e.clientY,world.blocks,'path',strokeLast?.y??floor);if(p)extendPath(p);}
    const tiles=stroke?[...stroke.values()]:[];stroke=null;strokeLast=null;
@@ -190,7 +200,7 @@ if(scene){
   }
   if(click){sample(e.clientX,e.clientY);if(hover)apply(hover);else if(isBuild(tool))flash('Choose a marked tile inside the grid.',true);}
  };
- canvas.addEventListener('pointerup',e=>finish(e));canvas.addEventListener('pointercancel',e=>finish(e,true));canvas.addEventListener('pointerleave',()=>{if(!drag){cursor=undefined;hover=null;placement();}});
+ canvas.addEventListener('pointerup',e=>finish(e));canvas.addEventListener('pointercancel',e=>finish(e,true));canvas.addEventListener('lostpointercapture',e=>finish(e,true));canvas.addEventListener('pointerleave',()=>{if(!drag){cursor=undefined;hover=null;placement();}});
  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0011));},{passive:false});
 }
 redraw(true);choose('inspect');
@@ -198,6 +208,15 @@ let previous=0,lastDraw=0,acc=0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function loop(t:number){
  const dt=previous?Math.min(.1,(t-previous)/1000):0;previous=t;
+ if(scene&&heldPan.size&&!pointerHeld){
+  const delta=keyboardPan(heldPan,scene.az,scene.zoom,dt);
+  if(delta){
+   scene.target.x+=delta.x;scene.target.z+=delta.z;scene.cameraUpdate();
+   if(cursor){const next=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);
+    if((next?key(next):'')!==(hover?key(hover):'')){hover=next;placement();}
+   }
+  }
+ }
  if(speed){acc+=dt*speed;let n=0;while(acc>=.125&&n++<6){tick(world,.125);acc-=.125;}}
  if(shownBlocks!==world.blocks||shownPhase!==visualPhase()){if(cursor&&scene&&!stroke)hover=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);redraw();placement();}
  if(t-refreshAt>220){updateHUD();refreshAt=t;}
@@ -206,4 +225,4 @@ function loop(t:number){
  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-if(test)Object.assign(window,{sunbrick:{state:()=>({world,tool,facing,speed,selected}),advance:(seconds:number)=>{for(let i=0;i<Math.round(seconds*8);i++)tick(world,.125);redraw(true);updateHUD();placement();},tile:(x:number,y:number,z:number)=>{const r=stage.getBoundingClientRect(),p=scene!.project(x,y,z);return {x:Math.round(r.x+p.x),y:Math.round(r.y+p.y)};}}});
+if(test)Object.assign(window,{sunbrick:{state:()=>({world,tool,facing,speed,selected}),camera:()=>scene?{x:scene.target.x,z:scene.target.z,az:scene.az,zoom:scene.zoom}:null,advance:(seconds:number)=>{for(let i=0;i<Math.round(seconds*8);i++)tick(world,.125);redraw(true);updateHUD();placement();},tile:(x:number,y:number,z:number)=>{const r=stage.getBoundingClientRect(),p=scene!.project(x,y,z);return {x:Math.round(r.x+p.x),y:Math.round(r.y+p.y)};}}});
