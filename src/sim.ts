@@ -1,7 +1,7 @@
 import { elevation, inBounds, isStreamBank, landCells, MIN, SURFACE, W, H } from './land';
 export { elevation, isStreamBank, W, H, MIN, SURFACE } from './land';
 export const MAX=4;
-export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
+export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
@@ -35,6 +35,9 @@ export const META:Record<Kind,MetaEntry>={
  glazer:{name:'Glaze kiln',cost:6,roof:true,materials:{green:2,brick:4}},
  charburner:{name:'Charcoal clamp',cost:4,roof:false,materials:{green:2,brick:2}},
  mirror:{name:'Solar concentrator',cost:6,roof:false,materials:{brick:4,glazed:2}},
+ windmill:{name:'Windmill',cost:6,roof:false,levels:2,materials:{brick:4,glazed:2}},
+ shaft:{name:'Drive shaft',cost:1,roof:false,materials:{brick:1}},
+ mill:{name:'Brick press',cost:5,roof:false,materials:{brick:4,glazed:1}},
  nursery:{name:'Nursery',cost:6,roof:true,materials:{brick:4,glazed:2}},
  rack:{name:'Drying rack',cost:3,roof:false,materials:{green:3}},
  depot:{name:'Storehouse',cost:5,roof:true,materials:{brick:5}},
@@ -328,7 +331,7 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
  if(terrainInShade(o,d))return false;
  const self=lookup(bs,p);
  return !bs.some(b=>{
-  if(b.site||(self===b&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','intake','aqueduct'].includes(b.kind))return false;
+  if(b.site||(self===b&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','intake','aqueduct','shaft'].includes(b.kind))return false;
   const {minX,maxX,minY,maxY,minZ,maxZ}=blockBounds(b);
   const low=b.kind==='awning'?minY+.68:minY+.02, high=b.kind==='awning'?minY+.79:maxY, side=b.kind==='awning'?.49:.47;
   return hit(o,d,[minX-side,low,minZ-side],[maxX+side,high,maxZ+side]);

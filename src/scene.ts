@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
+import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { inBounds,landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
@@ -14,7 +14,7 @@ const weatherLight={
  heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
-export const height=(kind:Block['kind'])=>(({charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
+export const height=(kind:Block['kind'])=>(({shaft:.48,mill:.82,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,charcoal:0x2c2f33,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
@@ -228,8 +228,96 @@ function solarMirror(g:T.Group){
   face.material.roughness=.22;face.material.metalness=.32;
  }
 }
+const timber=0x71432d,brass=0xdfa552,bronze=0x925733;
+// Bake moving parts about their own axle before placing them on the housing.
+function rotor(g:T.Group,parts:T.Group,x:number,y:number,z:number,speed:number){
+ batch(parts);parts.position.set(x,y,z);parts.userData.spin=speed;g.add(parts);
+}
+function spur(g:T.Group,x:number,y:number,z:number,r:number,teeth:number){
+ part(g,cyl,x,y,z,r,.058,r,bronze).rotation.x=Math.PI/2;
+ for(let i=0;i<teeth;i++){
+  const a=i*Math.PI*2/teeth;
+  slab(g,x+r*Math.cos(a),y+r*Math.sin(a),z,.054,.04,.063,brass).rotation.z=a;
+ }
+ for(const dz of [-.031,.031]){
+  part(g,cyl,x,y,z+dz,r*.77,.012,r*.77,brass).rotation.x=Math.PI/2;
+  part(g,cyl,x,y,z+dz*1.2,r*.35,.02,r*.35,palette.dark).rotation.x=Math.PI/2;
+ }
+}
+function windmill(g:T.Group){
+ part(g,cyl,0,.072,0,.47,.144,.47,palette.brick);
+ part(g,cyl,0,.163,0,.439,.052,.439,palette.cream);
+ part(g,new T.CylinderGeometry(.26,.414,1.46,12),0,.91,0,1,1,1,palette.clay);
+ const entry=new T.Group();entry.position.z=.058;entry.scale.z=.89;g.add(entry);
+ arch(entry,palette.cream,0);
+ slab(g,0,.148,.46,.348,.148,.026,palette.dark);
+ for(const [y,r] of [[.77,.371],[1.48,.292]])part(g,cyl,0,y,0,r,.056,r,palette.cream);
+ for(let i=0;i<6;i++){
+  const wall=new T.Group();wall.rotation.y=(i+.5)*Math.PI/3;g.add(wall);
+  slab(wall,0,1.115,.321,.086,.244,.024,palette.dark).rotation.x=-.105;
+  slab(wall,0,.991,.342,.133,.038,.043,palette.grout);
+ }
+ part(g,cyl,0,1.56,0,.306,.112,.306,0x30776e);
+ part(g,cyl,0,1.647,0,.365,.073,.365,timber);
+ part(g,new T.CylinderGeometry(.095,.371,.23,12),0,1.795,0,1,1,1,0xa35a39);
+ part(g,cyl,0,1.93,0,.091,.04,.091,brass);
+ part(g,cyl,0,1.34,.335,.065,.216,.065,timber).rotation.x=Math.PI/2;
+ const sails=new T.Group();
+ for(let i=0;i<4;i++){
+  const blade=new T.Group();blade.rotation.z=Math.PI*(i*.5+.2);sails.add(blade);
+  slab(blade,0,.32,0,.036,.64,.038,timber);
+  for(let j=0;j<4;j++){
+   const width=.094+j*.03;
+   slab(blade,width/2,.222+j*.112,0,width,.108,.016,j===3?0xe6ac63:0xffe2ac);
+   slab(blade,width/2,.275+j*.112,.009,width+.028,.014,.021,bronze);
+  }
+ }
+ part(sails,cyl,0,0,.01,.102,.071,.102,brass).rotation.x=Math.PI/2;
+ part(sails,cyl,0,0,.053,.047,.022,.047,palette.dark).rotation.x=Math.PI/2;
+ rotor(g,sails,0,1.34,.425,-.72);
+}
+function driveShaft(g:T.Group){
+ const axle=new T.Group();
+ part(axle,cyl,0,0,0,.065,.99,.065,timber).rotation.x=Math.PI/2;
+ for(const side of [-1,1]){
+  const z=side*.316;
+  slab(g,0,.052,z,.54,.104,.216,palette.clay);
+  slab(g,0,.161,z,.334,.154,.146,timber);
+  part(g,cyl,0,.278,z,.124,.144,.124,bronze).rotation.x=Math.PI/2;
+  part(g,cyl,0,.278,z,.091,.162,.091,brass).rotation.x=Math.PI/2;
+  spur(axle,0,0,side*.118,.164,12);
+ }
+ rotor(g,axle,0,.278,0,1.35);
+}
+function brickPress(g:T.Group){
+ slab(g,0,.064,0,.83,.128,.8,palette.brick);
+ for(const x of [-.255,.255]){
+  slab(g,x,.37,-.084,.12,.53,.45,palette.clay);
+  for(const y of [.206,.524])slab(g,x,y,-.084,.14,.047,.48,palette.roof);
+ }
+ slab(g,0,.637,-.084,.706,.112,.51,timber);
+ slab(g,0,.485,.104,.108,.276,.122,bronze);
+ slab(g,0,.347,.108,.38,.068,.278,brass);
+ // A clay-filled hopper above the ram and two molds on the delivery chute.
+ part(g,new T.CylinderGeometry(.3,.18,.156,4),0,.741,-.1,1,1,1,palette.roof).rotation.y=Math.PI/4;
+ slab(g,0,.819,-.1,.353,.004,.353,0x974a38);
+ slab(g,0,.156,.259,.482,.062,.46,timber).rotation.x=.12;
+ for(const x of [-.105,.105])slab(g,x,.206,.302,.17,.061,.281,loads.green).rotation.x=.12;
+ for(const side of [-1,1]){
+  const wheel=new T.Group();
+  part(wheel,new T.TorusGeometry(.22,.036,6,24),0,0,0,1,1,1,timber);
+  for(let i=0;i<3;i++)slab(wheel,0,0,0,.422,.033,.041,0xb47b49).rotation.z=i*Math.PI/3;
+  spur(wheel,0,0,0,.111,10);
+  rotor(g,wheel,side*.39,.397,-.076,.92*side);wheel.rotation.y=side*Math.PI/2;
+  const pinion=new T.Group();spur(pinion,0,0,0,.074,7);
+  rotor(g,pinion,side*.406,.251,-.222,-.92*side*10/7);pinion.rotation.y=side*Math.PI/2;
+ }
+}
 function model(kind:Block['kind']){
  const g=new T.Group();
+ if(kind==='windmill'){windmill(g);return g;}
+ if(kind==='shaft'){driveShaft(g);return g;}
+ if(kind==='mill'){brickPress(g);return g;}
  if(kind==='hall'){terraceHall(g);return g;}
  if(kind==='charburner'){charcoalClamp(g);return g;}
  if(kind==='mirror'){solarMirror(g);return g;}
@@ -473,6 +561,8 @@ export class Scene{
  stream=canyonStream();
  routeOverlay=new T.Group();
  private surfaceCache?:{blocks:Block[];tops:number[];spans:Map<number,Pos>};
+ private machines=new Map<string,{kind:Block['kind'];rotors:T.Object3D[]}>();
+ private lastSpinTime=0;
  private routeSignature='';
  private cutHeight=new T.Uniform(Infinity);
  private canopy=new T.MeshStandardMaterial({color:0x96d2bf,transparent:true,opacity:.14,depthWrite:false});
@@ -688,6 +778,7 @@ export class Scene{
     mesh.material.clippingPlanes=planes;mesh.material.clipShadows=true;
    }
   }
+  const previous=this.machines;this.machines=new Map();
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   for(const b of bs){
    const plot=!b.site&&b.kind==='farm'?farmPlot():undefined;
@@ -701,6 +792,11 @@ export class Scene{
     for(let i=0;i<3;i++)slab(m,-.17+i*.15,.026,.075,.128,.05,.33,0xb78661);
    }
    if(!b.site){
+    if(isPowerNode(b.kind)){
+     const id=key(b),old=previous.get(id),rotors=m.children.filter(o=>o.userData.spin);
+     if(old?.kind===b.kind)rotors.forEach((o,i)=>o.rotation.z=old.rotors[i].rotation.z);
+     this.machines.set(id,{kind:b.kind,rotors});
+    }
     if(b.kind==='mirror'&&phase!==3&&lit(bs,b,phase,.6)){
      const head=mirrorHead(m);
      for(const angle of [0,Math.PI/2]){
@@ -903,7 +999,17 @@ export class Scene{
   }
  }
  building(kind:Block['kind']){
-  let source=this.buildingCache.get(kind);if(!source){source=model(kind);batch(source);this.buildingCache.set(kind,source);}return source;
+  let source=this.buildingCache.get(kind);
+  if(!source){
+   source=model(kind);
+   // Rotors are already batched in axle space; keep their pivots in previews too.
+   const rotors=source.children.filter(o=>o.userData.spin);
+   for(const r of rotors)source.remove(r);
+   batch(source);
+   for(const r of rotors)source.add(r);
+   this.buildingCache.set(kind,source);
+  }
+  return source;
  }
  private previewFlow(p:Pos,facing:Facing,valid:boolean){
   const flow=previewAqueductFlow(this.blocks,p,facing);
@@ -1005,6 +1111,17 @@ export class Scene{
    const next=activeWeather(world);
    if(next?.kind!==this.weather?.kind||next?.severity!==this.weather?.severity){
     this.weather=next;this.setPhase(this.phase);
+   }
+  }
+  // Use the same network snapshot as blockPowerInfo, once per frame rather
+  // than recomputing every network for each gear. Never catch up paused time.
+  const dt=T.MathUtils.clamp(t-this.lastSpinTime,0,.1);this.lastSpinTime=t;
+  if(moving&&this.machines.size)for(const network of powerNetworks(world)){
+   if(!network.supply)continue;
+   for(const id of network.keys){
+    const machine=this.machines.get(id);if(!machine)continue;
+    if(machine.kind==='mill'&&(!network.ok||world.facilities[id]?.paused))continue;
+    for(const r of machine.rotors)r.rotation.z+=r.userData.spin*dt;
    }
   }
   const workers=world.agents;

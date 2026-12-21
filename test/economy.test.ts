@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -1310,4 +1310,56 @@ test('charcoal conversion and researched solar concentrator advance kiln fuel wi
  for(let i=0;i<80&&kf.firing===0;i++)tick(w,.125);
  assert.ok(kf.firing>0,'nighttime kiln falls back cleanly to brushwood');
  assert.equal(kf.stock.fuel,1,'brushwood fallback consumes exactly 1 fuel');
+});
+
+test('windmills and connected drive shafts power machinery, detect disconnected loads and shared shortfalls, and restore operation on reconnect',()=>{
+ const w=newWorld();
+ // Locked until Wind Mechanics (requires Kiln Masonry + Canal Hydrology).
+ assert.equal(isToolUnlocked(w,'windmill'),false);
+ assert.equal(isToolUnlocked(w,'mill'),false);
+ w.knowledge=60;
+ assert.equal(unlockTech(w,'masonry'),'');
+ assert.equal(unlockTech(w,'hydrology'),'');
+ assert.equal(unlockTech(w,'mechanics'),'');
+ assert.equal(isToolUnlocked(w,'windmill'),true);
+ // Place Windmill (6 torque at y=0) at (7,0,2), Drive shaft at (7,0,3), and Brick press (4 torque demand) at (7,0,4) right beside paved (7,0,5)!
+ const wm:Block={x:7,y:0,z:2,kind:'windmill',facing:2};
+ const sh:Block={x:7,y:0,z:3,kind:'shaft',facing:2};
+ const mill1:Block={x:7,y:0,z:4,kind:'mill',facing:2};
+ // 1) Disconnected mill without drive shaft cannot operate.
+ w.blocks=[...w.blocks,wm,mill1];
+ w.facilities[key(wm)]={stock:blank(),drying:0,firing:0,heat:50};
+ w.facilities[key(mill1)]={stock:{...blank(),clay:4},drying:0,firing:0,heat:50};
+ assert.equal(blockPowerInfo(w,mill1).powered,false,'disconnected mill is unpowered');
+ assert.match(buildingStatus(w,mill1),/Unpowered/);
+ // 2) Connect drive shaft -> mill receives 6 supply / 4 demand (2 spare), operates, and produces 4 mudbricks!
+ w.blocks=[...w.blocks,sh];
+ w.facilities[key(sh)]={stock:blank(),drying:0,firing:0,heat:50};
+ const p1=blockPowerInfo(w,mill1);
+ assert.equal(p1.powered,true);
+ assert.equal(p1.supply,windmillOutput(w,wm));
+ assert.equal(p1.demand,4);
+ assert.equal(p1.available,2);
+ setFacilityPaused(w,key(building(w,'kiln')),true);
+ const a=w.agents[0];a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:7,y:0,z:5};
+ run(w,15);
+ assert.ok(w.facilities[key(mill1)].stock.green>=4||stock(w).green>=4,'connected powered mill presses mudbricks');
+ // 3) Shared demand shortfall: add a second Brick press at (8,0,3) (total demand 8 > supply 6 -> shortfall 2!).
+ const mill2:Block={x:8,y:0,z:3,kind:'mill',facing:2};
+ w.blocks=[...w.blocks,mill2];
+ w.facilities[key(mill2)]={stock:{...blank(),clay:4},drying:0,firing:0,heat:50};
+ const pShort=blockPowerInfo(w,mill1);
+ assert.equal(pShort.powered,false,'shared demand exceeding windmill supply causes shortfall');
+ assert.equal(pShort.shortfall,2);
+ assert.match(buildingStatus(w,mill1),/shortfall/i);
+ // Pausing mill2 drops demand back to 4 -> mill1 regains power immediately!
+ setFacilityPaused(w,key(mill2),true);
+ assert.equal(blockPowerInfo(w,mill1).powered,true,'pausing excess load restores power to remaining machinery');
+ // 4) Disconnecting drive shaft drops power, and reconnecting restores operation!
+ assert.equal(remove(w,sh),'');
+ assert.equal(blockPowerInfo(w,mill1).powered,false,'removing drive shaft cuts power');
+ w.blocks=[...w.blocks,sh];
+ w.facilities[key(sh)]={stock:blank(),drying:0,firing:0,heat:50};
+ assert.equal(blockPowerInfo(w,mill1).powered,true,'reconnecting drive shaft restores power and operation');
+ assert.ok(powerNetworks(w).some(n=>n.ok&&n.nodes.length>=3));
 });
