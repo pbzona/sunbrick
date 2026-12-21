@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CISTERN_CAPACITY,INTAKE_CAPACITY,effectiveStreamFlow,type Agent,type Good,type World } from './economy';
+import { CISTERN_CAPACITY,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
@@ -271,7 +271,28 @@ export class Scene{
   for(let i=0;i<7;i++){const f=slab(g,camp.x-.27+i*.09,.426-i%2*.027,camp.z+.41,.068,.087,.012,i%2?0xca9861:0x588779);f.rotation.z=(i-3)*.032;}
 
  }
- setPhase(p:number){this.phase=p;const s=PHASES[p].sun??[-.65,.52,-.3];this.sun.target.position.set(CX,0,CZ);this.sun.position.set(CX+s[0]*11,s[1]*11,CZ+s[2]*11);this.sun.intensity=[2.25,2.55,2.7,.55][p];this.sun.color.setHex([0xffc48e,0xffe9cb,0xffbf81,0xa7b7f9][p]);this.hemi.color.setHex(p===3?0xabb6ee:0xffe3c3);this.hemi.intensity=p===3?1.6:2.08;this.scene.fog?.color.setHex([0xc69a80,0xd7af89,0xcf9677,0x6b6884][p]);}
+ private weatherDay=0;
+ private weather:WeatherEvent|null=null;
+ setPhase(p:number){
+  this.phase=p;
+  const s=PHASES[p].sun??[-.65,.52,-.3];
+  this.sun.target.position.set(CX,0,CZ);this.sun.position.set(CX+s[0]*11,s[1]*11,CZ+s[2]*11);
+  // Start from the phase palette every time so switching previews never stacks tints.
+  this.sun.intensity=[2.25,2.55,2.7,.55][p];
+  this.sun.color.setHex([0xffc48e,0xffe9cb,0xffbf81,0xa7b7f9][p]);
+  this.hemi.color.setHex(p===3?0xabb6ee:0xffe3c3);this.hemi.intensity=p===3?1.6:2.08;
+  this.scene.fog?.color.setHex([0xc69a80,0xd7af89,0xcf9677,0x6b6884][p]);
+  if(!this.weather)return;
+  const cold=this.weather.kind==='cold',night=p===3,strength=.18+.14*this.weather.severity;
+  const sun=cold?(night?0x91bcff:0xbad9ff):(night?0xe1b7a2:0xffcc72);
+  const sky=cold?(night?0x829fd3:0xa5c6ef):(night?0xc59e96:0xffc184);
+  const haze=cold?[0x9caec1,0xb2c9dd,0xacb5c4,0x455d80]:[0xd59569,0xefbc78,0xe28c52,0x915e56];
+  this.sun.color.lerp(new T.Color(sun),strength);
+  this.hemi.color.lerp(new T.Color(sky),strength);
+  this.scene.fog?.color.lerp(new T.Color(haze[p]),strength);
+  this.sun.intensity*=1+strength*(cold?-.09:.18);
+  this.hemi.intensity*=1+strength*(cold?.04:-.06);
+ }
  population(settlers:number){
   this.settlers=Math.min(18,settlers);
   while(this.agents.length<this.settlers){const a=gecko([0xa8a968,0xd7ab62,0x88a087,0xc09861,0xbab87a,0x85a077][this.agents.length%6]);this.agents.push(a);this.scene.add(a.g);}
@@ -478,6 +499,15 @@ export class Scene{
  }
  orient(delta:number){this.az+=delta;this.cameraUpdate();}
  draw(t:number,world:World,fraction:number,moving:boolean){
+  // Weather follows the live day even when the sun map holds a preview phase.
+  const today=day(world);
+  if(today!==this.weatherDay){
+   this.weatherDay=today;
+   const next=activeWeather(world);
+   if(next?.kind!==this.weather?.kind||next?.severity!==this.weather?.severity){
+    this.weather=next;this.setPhase(this.phase);
+   }
+  }
   const workers=world.agents;
   this.stream.visible=effectiveStreamFlow(world)>0;
   if(moving)this.stream.current.value=t;

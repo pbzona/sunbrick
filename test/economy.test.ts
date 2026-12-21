@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -600,4 +600,30 @@ test('final population loss freezes the fallen colony until deliberate restart',
  assert.equal(isColonyLost(fresh),false);
  assert.equal(fresh.agents.length,6);
  assert.equal(fresh.deaths.length,0);
+});
+
+test('ambient temperature reflects time of day, escalating cold snaps, and hot droughts',()=>{
+ const w=newWorld();
+ // Temperate dawn vs afternoon
+ w.time=5*HOUR;
+ const tempDawn=ambientTemp(w);
+ w.time=16*HOUR;
+ const tempAfternoon=ambientTemp(w);
+ assert.ok(tempAfternoon>tempDawn+8,'temperate afternoons are warmer than pre-dawn');
+ assert.equal(tempBand(tempAfternoon),'warm');
+ // Cycle 1 mild cold vs Cycle 5 severe cold at the same hour
+ const sched=weatherSchedule(5);
+ w.time=((sched[0].startDay-1)*24+5)*HOUR;
+ const mildCold=ambientTemp(w);
+ w.time=((sched[4].startDay-1)*24+5)*HOUR;
+ const severeCold=ambientTemp(w);
+ assert.ok(mildCold<tempDawn,'mild cold snap is colder than temperate dawn');
+ assert.ok(severeCold<mildCold,'severe cold snap is colder than mild cold snap');
+ assert.equal(tempBand(severeCold),'cold');
+ // Cycle 2 drought afternoon is hotter than temperate afternoon
+ w.time=((sched[1].startDay-1)*24+16)*HOUR;
+ const droughtAfternoon=ambientTemp(w);
+ assert.ok(droughtAfternoon>tempAfternoon);
+ assert.deepEqual(weatherTempRange('cold',3),{low:-2,high:12});
+ assert.deepEqual(weatherTempRange('drought',2),{low:22,high:36});
 });

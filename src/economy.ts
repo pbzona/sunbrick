@@ -178,6 +178,18 @@ export function weatherForecast(w:World,count=3){
 }
 export const weatherKindLabel=(k:WeatherKind)=>k==='cold'?'Cold snap':k==='drought'?'Drought':'Temperate';
 export const weatherSeverityLabel=(s:WeatherSeverity)=>s===1?'Mild':s===2?'Moderate':'Severe';
+export type TempBand='cold'|'cool'|'mild'|'warm'|'hot';
+const weatherTempOffset=(kind:WeatherKind,severity:WeatherSeverity=1)=>kind==='cold'?-(5+severity*4):kind==='drought'?(1+severity*3):0;
+export function ambientTemp(w:World){
+ const h=hour(w),ev=activeWeather(w);
+ const base=22-7*Math.cos(((h-4)/24)*Math.PI*2);
+ return Math.round(base+(ev?weatherTempOffset(ev.kind,ev.severity):0));
+}
+export function weatherTempRange(kind:WeatherKind,severity:WeatherSeverity=1){
+ const offset=weatherTempOffset(kind,severity);
+ return {low:15+offset,high:29+offset};
+}
+export const tempBand=(c:number):TempBand=>c<=10?'cold':c<=16?'cool':c<=28?'mild':c<=33?'warm':'hot';
 export const isCold=(w:World)=>activeWeather(w)?.kind==='cold';
 export const isDrought=(w:World)=>activeWeather(w)?.kind==='drought';
 export const effectiveStreamFlow=(w:World)=>isDrought(w)?0:Math.max(0,w.streamFlow);
