@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -1005,4 +1005,63 @@ test('storehouse filters, capacity limits, mid-delivery filter redirects, nearby
  w.facilities[pitId].stock.clay=0;
  run(w,5);
  assert.notEqual(hauler.job?.type,'work','dedicated hauler stays reserved for hauling');
+});
+
+test('diagnoseWorkplace highlights gate/supply/delivery routes, distinguishes all stall causes, and reflects shorter paved routes improving timed deliveries',()=>{
+ const w=newWorld(),kiln=building(w,'kiln'),kilnId=key(kiln),rack=building(w,'rack'),rackId=key(rack);
+ // 1) No input
+ const noInput=diagnoseWorkplace(w,kiln);
+ assert.equal(noInput.stall,'no_input');
+ assert.ok(noInput.routes.some(r=>r.kind==='gate'),'includes path to gate');
+ assert.ok(noInput.routes.some(r=>r.kind==='input'),'includes supply input route');
+ assert.ok(noInput.routes.some(r=>r.kind==='output'),'includes delivery output route');
+ // 2) Full storage
+ w.facilities[kilnId].stock.brick=12;
+ assert.equal(diagnoseWorkplace(w,kiln).stall,'full_storage');
+ // 3) No labor (ready to work, role cap 0)
+ w.facilities[kilnId].stock.brick=0;w.facilities[kilnId].stock.green=4;w.facilities[kilnId].stock.fuel=2;
+ setRoleCap(w,'kiln',0);
+ assert.equal(diagnoseWorkplace(w,kiln).stall,'no_labor');
+ setRoleCap(w,'kiln',18);
+ // 4) Broken access (erase doorway path)
+ paintTrail(w,[{x:6,y:0,z:5}],true);
+ assert.equal(diagnoseWorkplace(w,kiln).stall,'broken_access');
+ paintTrail(w,[{x:6,y:0,z:5}]);
+ // 5) Shorter paved route updates the supply route overlay AND improves actual timed deliveries!
+ const slow=newWorld(),fast=newWorld();
+ const prep=(world:World)=>{
+  world.agents=[world.agents[0]];
+  const a=world.agents[0];
+  a.pos={x:3,y:0,z:5};a.job=undefined;a.route=[];
+  setDedicatedHaulers(world,1);
+  const kId=key(building(world,'kiln')),rId=key(building(world,'rack'));
+  world.facilities[rId].stock.green=4;
+  world.facilities[kId].stock.green=0;
+  // Clear all other competing stocks so hauler only delivers green bricks rack -> kiln.
+  for(const b of world.blocks)if(b.kind==='farm'||b.kind==='pit'||b.kind==='brush'||b.kind==='intake')world.facilities[key(b)].stock=blank();
+  world.facilities[key(building(world,'intake'))].supply=0;
+ };
+ prep(slow);prep(fast);
+ // On slow, erase the paved shortcut (4,0,6)-(5,0,6)-(6,0,6) and pave a longer southern detour via (3,0,7)-(3,0,8)-(4,0,8)-(5,0,8)-(5,0,7)-(6,0,6)-(6,0,5);
+ // also add a room at (4,0,5) on slow so the southern paved detour is taken instead of cutting through (4,0,5).
+ // On fast, keep the shorter paved center route (3,0,5)->(3,0,6)->(4,0,6)->(5,0,6)->(6,0,6)->(6,0,5)!
+ paintTrail(slow,[{x:4,y:0,z:6},{x:5,y:0,z:6}],true);
+ const blocker:Block={x:4,y:0,z:6,kind:'room',facing:2};
+ slow.blocks=[...slow.blocks,blocker];
+ slow.facilities[key(blocker)]={stock:blank(),drying:0,firing:0,heat:50};
+ paintTrail(slow,[{x:3,y:0,z:7},{x:4,y:0,z:7},{x:5,y:0,z:6}]);
+ const slowRoute=diagnoseWorkplace(slow,building(slow,'kiln')).routes.find(r=>r.kind==='input'&&r.good==='green')!;
+ const fastRoute=diagnoseWorkplace(fast,building(fast,'kiln')).routes.find(r=>r.kind==='input'&&r.good==='green')!;
+ assert.ok(slowRoute&&fastRoute);
+ assert.match(fastRoute.label,/Drying rack/);
+ assert.ok(fastRoute.cost<slowRoute.cost,'shorter paved route lowers diagnosed supply route cost');
+ assert.notDeepEqual(fastRoute.points,slowRoute.points,'shorter paved route changes highlighted overlay path');
+ // Measure exact delivery ticks on both worlds.
+ const deliveryTicks=(world:World)=>{
+  const kId=key(building(world,'kiln'));
+  for(let i=1;i<=400;i++){tick(world,.125);if(world.facilities[kId].stock.green>=4)return i;}
+  return 999;
+ };
+ const tFast=deliveryTicks(fast),tSlow=deliveryTicks(slow);
+ assert.ok(tFast<tSlow,`shorter paved route completes delivery faster (${tFast} ticks vs ${tSlow} ticks)`);
 });

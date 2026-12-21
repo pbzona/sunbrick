@@ -325,6 +325,19 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 #inspector progress::-webkit-progress-bar {background:var(--line)}
 #inspector progress::-webkit-progress-value {background:var(--water)}
 #inspector progress::-moz-progress-bar {background:var(--water)}
+.inspect-card:has(.route-summary,.stall-badge) {max-height:calc(100% - 210px);overflow:auto;touch-action:pan-y}
+.stall-badge {margin:7px 0;padding:5px 7px;border-left:3px solid currentColor;border-radius:0 3px 3px 0;font-size:12px;line-height:1.35;font-weight:600;text-wrap:pretty}
+.stall-badge[data-stall="broken_access"] {color:#8e3221;background:#f9dfd4}
+.stall-badge[data-stall="no_labor"] {color:#815112;background:#f7e9c8}
+.stall-badge[data-stall="no_input"] {color:#145e68;background:#dcefed}
+.stall-badge[data-stall="full_storage"] {color:#385d38;background:#e0ecd7}
+.stall-badge[data-stall="paused"] {color:#4c5360;background:#e9e8e4}
+.route-summary {display:grid;gap:3px;margin:8px 0}
+.route-chip {display:flex;gap:7px;align-items:center;font-size:11px;font-weight:550;line-height:1.35;overflow-wrap:anywhere}
+.route-chip::before {content:"";flex:none;width:7px;height:7px;border:2px solid var(--route);border-radius:50%}
+.route-chip.gate {--route:#d89f48;color:#805113}
+.route-chip.input {--route:#1b8d9a;color:#14616b}
+.route-chip.output {--route:#5e9a69;color:#37653d}
 .depot-filters {margin:8px 0;border-block:1px solid var(--line)}
 .filter-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;padding:3px 0;font-size:12px}
 .filter-row label {display:flex;align-items:center;gap:6px;align-self:stretch;cursor:pointer;font-weight:550}
@@ -378,7 +391,7 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 }
 @media(max-width:800px),(max-height:535px){
  .inspect-card {top:auto!important;left:var(--left)!important;bottom:calc(var(--bottom) + 70px);width:min(244px,calc(100% - var(--left) - var(--right)));z-index:6}
- .inspect-card:has(.gecko-meta,.depot-filters) {max-height:calc(100% - var(--top) - var(--bottom) - 70px);overflow:auto;touch-action:pan-y;z-index:7}
+ .inspect-card:has(.gecko-meta,.depot-filters,.route-summary,.stall-badge) {max-height:calc(100% - var(--top) - var(--bottom) - 70px);overflow:auto;touch-action:pan-y;z-index:7}
  .inspect-leader {display:none}
 }
 @media(max-width:800px){
@@ -412,7 +425,12 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
  .tool-icon svg {width:15px;height:15px}
 }
 @media(max-width:520px) and (orientation:portrait){
- .inspect-card:has(.depot-filters) {width:calc(100% - var(--left) - var(--right));max-height:max(150px,calc(100% - var(--top) - var(--bottom) - 235px))}
+ .inspect-card:has(.depot-filters,.route-summary,.stall-badge) {width:calc(100% - var(--left) - var(--right));max-height:max(150px,calc(100% - var(--top) - var(--bottom) - 235px))}
+ .route-summary {grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+ .route-chip {gap:4px;text-wrap:pretty}
+ .inspect-card:has(.route-summary) {max-height:max(150px,calc(50% - var(--bottom) - 98px))}
+ .inspect-card:has(.route-summary) .inspect-meta {margin:0}
+ #inspector:has(.route-summary) p,.stall-badge,.route-summary {margin-block:4px}
  .filter-row {padding-block:2px}
  .filter-stepper .square {width:32px;height:32px}
  /* Keep the followed gecko visible at screen center on short portrait screens. */

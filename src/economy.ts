@@ -1155,4 +1155,98 @@ export function inspectGecko(w:World,agentId:number):GeckoInspection|null{
   unmetNeeds,workFactorPct:Math.round(geckoWorkFactor(a)*100),
  };
 }
+export type StallReason='none'|'broken_access'|'no_labor'|'no_input'|'full_storage'|'paused';
+export type SupplyRoute={kind:'gate'|'input'|'output',label:string,good?:Good,points:Pos[],cost:number};
+export type WorkplaceDiagnosis={stall:StallReason,explanation:string,routes:SupplyRoute[]};
+export function diagnoseWorkplace(w:World,b:Block):WorkplaceDiagnosis{
+ const id=key(b),n=nav(w),f=w.facilities[id],s=w.sites[id],routes:SupplyRoute[]=[];
+ const makeRoute=(kind:SupplyRoute['kind'],label:string,from:Pos,toId:string,good?:Good)=>{
+  const pts=route(w,n,from,toId);
+  if(!pts||pts.length<1)return;
+  const tr=trailsOf(w);let cost=0;
+  for(let i=0;i<pts.length-1;i++)cost+=travelCost(tr,pts[i],pts[i+1]);
+  routes.push({kind,label,good,points:pts,cost});
+ };
+ // 1) Gate route
+ makeRoute('gate','Gate',camp,id);
+ const doors=n.door.get(id)??[];
+ const fromDoor=doors[0];
+ if(fromDoor){
+  const bs=complete(w).filter(x=>reach(w,x));
+  const bestSource=(g:Good)=>{
+   const pool=bs.filter(x=>key(x)!==id&&(sourceFor[g].includes(x.kind)||(x.kind==='depot'&&(w.facilities[key(x)]?.stock[g]??0)>0)));
+   const stocked=pool.filter(x=>(w.facilities[key(x)]?.stock[g]??0)>0);
+   const list=stocked.length?stocked:pool;
+   let best:{b:Block,cost:number}|null=null;
+   for(const src of list){
+    const sd=n.door.get(key(src))?.[0];if(!sd)continue;
+    const c=routeCostActual(w,n,sd,id);
+    if(Number.isFinite(c)&&(!best||c<best.cost))best={b:src,cost:c};
+   }
+   return best;
+  };
+  const bestSink=(g:Good,kinds:Block['kind'][])=>{
+   const pool=bs.filter(x=>key(x)!==id&&kinds.includes(x.kind)&&(x.kind!=='depot'||(depotAccepts(w.facilities[key(x)],g)&&depotSpace(w.facilities[key(x)])>0))&&(x.kind!=='cistern'||(w.facilities[key(x)]?.stock.water??0)<CISTERN_CAPACITY));
+   let best:{b:Block,cost:number}|null=null;
+   for(const dst of pool){
+    const c=routeCostActual(w,n,fromDoor,key(dst));
+    if(Number.isFinite(c)&&(!best||c<best.cost))best={b:dst,cost:c};
+   }
+   return best;
+  };
+  // 2) Input supply routes
+  const inputs:Good[]=b.site?['brick']:b.kind==='rack'?['clay']:b.kind==='kiln'?['green','fuel']:b.kind==='cistern'?['water']:[];
+  for(const g of inputs){
+   const src=bestSource(g);
+   if(src){const sd=n.door.get(key(src.b))?.[0];if(sd)makeRoute('input',`${META[src.b.kind].name} (${g})`,sd,id,g);}
+  }
+  // 3) Output delivery routes
+  if(!b.site){
+   const outMap:Partial<Record<Block['kind'],{g:Good,sinks:Block['kind'][]}>>={
+    pit:{g:'clay',sinks:['rack','depot']},
+    brush:{g:'fuel',sinks:['kiln','depot']},
+    rack:{g:'green',sinks:['kiln','depot']},
+    kiln:{g:'brick',sinks:['depot']},
+    farm:{g:'food',sinks:['depot']},
+    intake:{g:'water',sinks:['cistern']},
+   };
+   const out=outMap[b.kind];
+   if(out){
+    const dst=bestSink(out.g,out.sinks);
+    if(dst)makeRoute('output',`${META[dst.b.kind].name} (${out.g})`,fromDoor,key(dst.b),out.g);
+   }
+  }
+ }
+ // 4) Distinct stall classification
+ if(!doors.length||!reach(w,b)){
+  return {stall:'broken_access',explanation:buildingStatus(w,b),routes};
+ }
+ if(f?.paused)return {stall:'paused',explanation:'Paused · workers released',routes};
+ if(b.site&&s){
+  if(s.delivered<META[b.kind].cost){
+   if(w.roleCaps.hauler===0||!w.agents.length)return {stall:'no_labor',explanation:'No labor · haulers unavailable or capped at 0',routes};
+   if(stock(w).brick<=0&&!w.agents.some(a=>a.cargo?.good==='brick'))return {stall:'no_input',explanation:'No input · no fired bricks available to deliver',routes};
+   return {stall:'none',explanation:'Awaiting brick delivery',routes};
+  }
+  if(!reserves(w).busy.has(id)&&(w.roleCaps.builder===0||!w.agents.length||!isWorkHour(w))){
+   return {stall:'no_labor',explanation:`No labor · ${w.roleCaps.builder===0?'builders capped at 0':!isWorkHour(w)?'off-duty':'no builder available'}`,routes};
+  }
+  return {stall:'none',explanation:'Construction ready',routes};
+ }
+ if(!f)return {stall:'none',explanation:'',routes};
+ const fullAtSite=(b.kind==='pit'&&f.stock.clay>=12)||(b.kind==='brush'&&f.stock.fuel>=8)||(b.kind==='intake'&&f.stock.water>=8)||(b.kind==='farm'&&f.stock.food>=10)||(b.kind==='rack'&&f.stock.green>8)||(b.kind==='kiln'&&f.stock.brick>=12)||(b.kind==='depot'&&depotSpace(f)===0)||(b.kind==='cistern'&&f.stock.water>=CISTERN_CAPACITY);
+ if(fullAtSite)return {stall:'full_storage',explanation:'Full storage · output buffer or storehouse is full',routes};
+ if(b.kind==='rack'&&f.drying===0&&f.stock.clay<BATCH)return {stall:'no_input',explanation:'No input · waiting for clay delivery',routes};
+ if(b.kind==='kiln'&&f.firing===0&&(f.stock.green<BATCH||f.stock.fuel<1))return {stall:'no_input',explanation:`No input · waiting for ${f.stock.green<BATCH?'dried bricks':'brushwood'}`,routes};
+ if(b.kind==='intake'&&(f.supply??0)<1)return {stall:'no_input',explanation:'No input · stream basin is dry',routes};
+ if(b.kind==='farm'&&(f.growth??0)<1&&(f.moisture??0)<=0)return {stall:'no_input',explanation:'No input · dry soil needs nearby cistern water',routes};
+ const role=roleForBlock(b);
+ if(canWork(b,f)&&!reserves(w).busy.has(id)){
+  if((f.staffCap??1)===0)return {stall:'no_labor',explanation:'No labor · site staffing set to 0',routes};
+  if(role&&w.roleCaps[role]===0)return {stall:'no_labor',explanation:`No labor · ${role} role capped at 0`,routes};
+  if(!isWorkHour(w))return {stall:'no_labor',explanation:'No labor · colony is off-duty',routes};
+  if(!w.agents.length)return {stall:'no_labor',explanation:'No labor · no settlers available',routes};
+ }
+ return {stall:'none',explanation:'Operating normally',routes};
+}
 export const foodDays=(w:World)=>w.agents.length?stored(w,'food')/w.agents.length:0;

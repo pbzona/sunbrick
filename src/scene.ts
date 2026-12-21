@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,type WeatherEvent,type Agent,type Good,type World } from './economy';
+import { CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { inBounds,landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
@@ -273,6 +273,8 @@ function gecko(c:number){
 }
 export class Scene{
  stream=canyonStream();
+ routeOverlay=new T.Group();
+ private routeSignature='';
  private cutHeight=new T.Uniform(Infinity);
  private canopy=new T.MeshStandardMaterial({color:0x96d2bf,transparent:true,opacity:.14,depthWrite:false});
  selectedAgentId:number|null=null;
@@ -286,7 +288,7 @@ export class Scene{
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.localClippingEnabled=true;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
-  this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.zone,this.trailMesh,this.trailGhost,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
+  this.scene.add(this.terr,this.objects,this.routeOverlay,this.highlights,this.grid,this.zone,this.trailMesh,this.trailGhost,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
   this.agentRing.rotation.x=-Math.PI/2;this.agentRing.renderOrder=6;this.agentRing.visible=false;
   this.scene.add(this.agentRing);
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
@@ -388,6 +390,7 @@ export class Scene{
  setSelectedAgent(agentId:number|null){
   this.selectedAgentId=agentId;
   if(agentId===null)this.agentRing.visible=false;
+  else this.renderSupplyRoutes([],this.level);
  }
  agentPosition(world:World,agentId:number):Pos|null{
   const i=world.agents.findIndex(a=>a.id===agentId);
@@ -443,7 +446,11 @@ export class Scene{
   return groundTile;
  }
  rebuild(bs:Block[],phase:number,overlay:boolean,floor:number){
-  if(this.blocks!==bs||this.level!==floor)this.previewId=undefined;
+  if(this.blocks!==bs||this.level!==floor){
+   this.previewId=undefined;
+   // A stair can change the walking positions even if the tile keys stay the same.
+   this.renderSupplyRoutes([],floor);
+  }
   if(this.level!==floor){
    this.cutHeight.value=floor===SURFACE?Infinity:floor;
    const planes=floor===SURFACE?[]:[new T.Plane(new T.Vector3(0,-1,0),floor+.99)];
@@ -539,6 +546,47 @@ export class Scene{
    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pts,3));
    const line=new T.LineSegments(g,new T.LineBasicMaterial({color:[0xe3f5c5,0xb1efd2,0x964e47][i],transparent:true,opacity:[.7,.97,.7][i],depthWrite:false}));line.renderOrder=3;this.zone.add(line);
   });
+ }
+ renderSupplyRoutes(routes:SupplyRoute[],level:number){
+  const signature=routes.length?`${level}/${routes.map(r=>r.kind+':'+r.points.map(key).join(';')).join('/')}`:'';
+  if(signature===this.routeSignature)return;
+  freeOverlay(this.routeOverlay);this.routeSignature=signature;
+  const styles={gate:{color:0xd89f48,lift:.14},input:{color:0x1b8d9a,lift:.17},output:{color:0x5e9a69,lift:.20}};
+  let inputLane=0;
+  for(const {kind,points} of routes){
+   const {color,lift}=styles[kind];
+   // Separate lanes in both grid directions, including the kiln's second input.
+   const offset=kind==='gate'?0:kind==='output'?.15:-.15*++inputLane;
+   // Outline every route before drawing its color so intersections stay legible.
+   const mark=(geometry:T.BufferGeometry,outline=false)=>{
+    const material=new T.MeshBasicMaterial({color:outline?0x392f26:color,transparent:true,opacity:outline?.68:1,depthTest:false,depthWrite:false,toneMapped:false});
+    const mesh=new T.Mesh(geometry,material);
+    mesh.renderOrder=outline?5:6;this.routeOverlay.add(mesh);return mesh;
+   };
+   let run:T.Vector3[]=[];
+   const finishRun=()=>{
+    if(run.length>1){
+     const curve=new T.CatmullRomCurve3(run,false,'catmullrom',.2);
+     const segments=(run.length-1)*8;
+     mark(new T.TubeGeometry(curve,segments,.063,8),true);
+     mark(new T.TubeGeometry(curve,segments,.043,8));
+    }
+    run=[];
+   };
+   for(const [i,p] of points.entries()){
+    // Never bridge a hidden upper floor or invent endpoints at the cut.
+    if(!isVisibleAtCutaway(p.y,level)){finishRun();continue;}
+    const {x,y,z}=walkPoint(this.blocks,p);
+    const point=new T.Vector3(x+offset,y+lift,z+offset);
+    run.push(point);
+    if(i===0||i===points.length-1){
+     for(const node of [mark(new T.RingGeometry(.055,.172,24),true),mark(new T.RingGeometry(.075,.15,24))]){
+      node.rotation.x=-Math.PI/2;node.position.copy(point);
+     }
+    }
+   }
+   finishRun();
+  }
  }
  renderTrails(trails:TrailMap,level:number){
   if(trails===this.lastTrails&&this.trailLevel===level&&this.trailBlocks===this.blocks)return;this.lastTrails=trails;this.trailLevel=level;this.trailBlocks=this.blocks;
