@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
-import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
+import {homeCoolingLevel,isCooledTile,key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
 
@@ -1480,4 +1480,67 @@ test('rooftop gardens harvest with stair access, fail when roof access is blocke
  setFacilityPriority(w,key(orch),true);
  for(let i=0;i<160&&w.facilities[key(orch)].growth!>=1;i++)tick(w,.125);
  assert.ok(w.facilities[key(orch)].stock.food>=8||stock(w).food>=beforeOrchFood+8,'orchard yields 8 food per harvest');
+});
+
+test('courtyard homes and windcatchers unlock passive cooling, improve heatwave resident comfort, support stacked access, and respond to cooling removal',()=>{
+ const w=newWorld();
+ // Locked until Courtyard Architecture (requires Kiln Masonry -> Glazed Ceramics -> Courtyard Architecture).
+ assert.equal(isToolUnlocked(w,'courtyard'),false);
+ assert.equal(isToolUnlocked(w,'windcatcher'),false);
+ w.knowledge=60;
+ assert.equal(unlockTech(w,'masonry'),'');
+ assert.equal(unlockTech(w,'ceramics'),'');
+ assert.equal(unlockTech(w,'passive_cooling'),'');
+ assert.equal(isToolUnlocked(w,'courtyard'),true);
+ assert.equal(isToolUnlocked(w,'windcatcher'),true);
+ // Place 2×2 Courtyard home (10 beds, stackable flat roof) at (6,0,1 facing S(2): base cells (6,0,1),(7,0,1),(6,0,2),(7,0,2), doorway at (6,0,3))!
+ assert.equal(paintTrail(w,[{x:7,y:0,z:4},{x:7,y:0,z:3},{x:6,y:0,z:3}]).count,3);
+ const court:Block={x:6,y:0,z:1,kind:'courtyard',facing:2};
+ const wc:Block={x:8,y:0,z:1,kind:'windcatcher',facing:2};
+ const stackedRoom:Block={x:6,y:1,z:1,kind:'room',facing:2};
+ w.blocks=[...w.blocks,court,wc];
+ w.facilities[key(court)]={stock:blank(),drying:0,firing:0,heat:50};
+ w.facilities[key(wc)]={stock:blank(),drying:0,firing:0,heat:50};
+ assert.equal(reach(w,court),true,'courtyard home is reachable via its rotated doorway');
+ assert.equal(isCooledTile(w.blocks,{x:6,y:0,z:1}),true,'windcatcher covers courtyard home');
+ assert.ok(homeCoolingLevel(w.blocks,court)>=2,'courtyard + windcatcher achieves strong passive cooling');
+ assert.match(buildingStatus(w,wc),/1 home cooled|homes cooled/);
+ // Stacked access: room stacked on top of 2×2 courtyard flat roof at (6,1,1) is valid and accessible via stairs!
+ assert.equal(addSite(w,stackedRoom,'room',2),'','courtyard home supports stacked upper-level housing on its flat roof');
+ // Compare resident comfort during a heatwave: resident in cooled courtyard+windcatcher vs resident in uncooled starter room (5,0,5)!
+ const heatEv=weatherSchedule(8,1).find(e=>e.kind==='heatwave')!;
+ const makeHeatTest=(useCooling:boolean)=>{
+  const t=newWorld();
+  t.time=((heatEv.startDay-1)*24+13)*HOUR; // sunny midday during heatwave
+  assert.equal(isHeatwave(t),true);
+  t.agents=t.agents.slice(0,1);
+  const g=t.agents[0];
+  g.needs={hunger:85,thirst:80,rest:80,warmth:80,happiness:75};
+  g.pos={x:5,y:0,z:6};
+  g.job={type:'work',at:key(building(t,'kiln')),left:99};
+  if(useCooling){
+   const c:Block={x:10,y:0,z:6,kind:'courtyard',facing:2};
+   const tower:Block={x:11,y:0,z:6,kind:'windcatcher',facing:2};
+   t.blocks=[...t.blocks,c,tower];
+   t.facilities[key(c)]={stock:blank(),drying:0,firing:0,heat:50};
+   t.facilities[key(tower)]={stock:blank(),drying:0,firing:0,heat:50};
+   g.homeKey=key(c);
+  }else{
+   g.homeKey=key(building(t,'room'));
+  }
+  run(t,6);
+  return {thirst:g.needs.thirst,rest:g.needs.rest,happiness:g.needs.happiness};
+ };
+ const cooled=makeHeatTest(true),uncooled=makeHeatTest(false);
+ assert.ok(cooled.happiness>uncooled.happiness+5,'cooled courtyard resident stays noticeably happier during heatwave');
+ assert.ok(cooled.thirst>uncooled.thirst,'passive cooling reduces heatwave thirst drain');
+ assert.ok(cooled.rest>uncooled.rest,'passive cooling reduces heatwave fatigue');
+ // Removal of Windcatcher immediately drops cooling level on ordinary room & courtyard!
+ const plainRoom=building(w,'room');
+ const roomWc:Block={x:4,y:0,z:5,kind:'windcatcher',facing:2};
+ w.blocks=[...w.blocks,roomWc];
+ w.facilities[key(roomWc)]={stock:blank(),drying:0,firing:0,heat:50};
+ assert.equal(homeCoolingLevel(w.blocks,plainRoom),1,'windcatcher cools nearby ordinary room');
+ assert.equal(remove(w,roomWc),'');
+ assert.equal(homeCoolingLevel(w.blocks,plainRoom),0,'removing windcatcher immediately removes cooling coverage');
 });

@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,elevation,FACINGS,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,homeCoolingLevel,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','charcoal','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -20,20 +20,21 @@ export const DEPOT_CAPACITY=80;
 export const DEFAULT_DEPOT_TARGETS:Record<DepotGood,number>={brick:32,glazed:12,food:28,clay:8,fuel:6,charcoal:8,green:8};
 export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, moisture?:number, supply?:number, paused?:boolean, priority?:boolean, staffCap?:number, accepts?:Partial<Record<DepotGood,boolean>>, targets?:Partial<Record<DepotGood,number>>, capacity?:number};
 export type Site={delivered:number,deliveredByGood:Partial<Record<BuildMaterial,number>>,progress:number,priority:boolean};
-export const ROOM_BEDS=6, HALL_BEDS=14, DEFAULT_SHIFT_HOURS=14;
-export const isHousing=(kind:Kind)=>kind==='room'||kind==='hall';
-export const bedsForBlock=(b:Pick<Block,'kind'>)=>b.kind==='hall'?HALL_BEDS:b.kind==='room'?ROOM_BEDS:0;
+export const ROOM_BEDS=6, COURTYARD_BEDS=10, HALL_BEDS=14, DEFAULT_SHIFT_HOURS=14;
+export const isHousing=(kind:Kind)=>kind==='room'||kind==='hall'||kind==='courtyard';
+export const bedsForBlock=(b:Pick<Block,'kind'>)=>b.kind==='hall'?HALL_BEDS:b.kind==='courtyard'?COURTYARD_BEDS:b.kind==='room'?ROOM_BEDS:0;
 export const ROLES=['farmer','gatherer','kiln','builder','hauler'] as const;
 export type Role=typeof ROLES[number];
 export type RoleCaps=Record<Role,number>;
 const defaultRoleCaps=():RoleCaps=>({farmer:MAX_POP,gatherer:MAX_POP,kiln:MAX_POP,builder:MAX_POP,hauler:MAX_POP});
-export type TechId='masonry'|'hydrology'|'orchards'|'ceramics'|'solar_heat'|'nursery_craft'|'mechanics';
+export type TechId='masonry'|'hydrology'|'orchards'|'ceramics'|'passive_cooling'|'solar_heat'|'nursery_craft'|'mechanics';
 export type TechDef={id:TechId,name:string,cost:number,requires:readonly TechId[],summary:string,unlocks?:readonly Kind[]};
 export const TECHS:readonly TechDef[]=[
  {id:'masonry',name:'Kiln Masonry',cost:10,requires:[],summary:'Fires kiln batches 20% faster and opens advanced crafts.'},
  {id:'hydrology',name:'Canal Hydrology',cost:10,requires:[],summary:'Cuts daytime cistern evaporation by 25%.'},
  {id:'orchards',name:'Terrace Arboriculture',cost:14,requires:['hydrology'],summary:'Unlocks Terraced orchards on canyon soil: slower growing, double food yield (8 food).',unlocks:['orchard']},
  {id:'ceramics',name:'Glazed Ceramics',cost:12,requires:['masonry'],summary:'Unlocks the Glaze kiln to fire glazed ceramics from bricks and clay.',unlocks:['glazer']},
+ {id:'passive_cooling',name:'Courtyard Architecture',cost:16,requires:['ceramics'],summary:'Unlocks 10-bed Courtyard homes and Windcatcher cooling towers for heatwave comfort.',unlocks:['courtyard','windcatcher']},
  {id:'solar_heat',name:'Solar Optics',cost:14,requires:['ceramics'],summary:'Unlocks the Solar concentrator for zero-fuel daytime kiln firing.',unlocks:['mirror']},
  {id:'nursery_craft',name:'Hatchery Craft',cost:15,requires:['masonry'],summary:'Unlocks the Nursery (built with fired brick and glazed ceramic).',unlocks:['nursery']},
  {id:'mechanics',name:'Wind Mechanics',cost:20,requires:['masonry','hydrology'],summary:'Unlocks Windmills, Drive shafts, Brick presses, and powered Water pumps (+12% walking speed).',unlocks:['windmill','shaft','mill','pump']},
@@ -434,7 +435,7 @@ export const reach=(w:World,b:Block)=>{
  if(!doors.length)return false;
  if(b.site)return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_CONSTRUCTION_RANGE);
  if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_GATHER_RANGE);
- if(b.kind==='stairs'||b.kind==='deck'||b.kind==='pillar'||b.kind==='bridge'||b.kind==='aqueduct'||b.kind==='windmill'||b.kind==='shaft'||b.kind==='pump'||b.kind==='awning'||b.kind==='heat')return true;
+ if(b.kind==='stairs'||b.kind==='deck'||b.kind==='pillar'||b.kind==='bridge'||b.kind==='aqueduct'||b.kind==='windmill'||b.kind==='shaft'||b.kind==='pump'||b.kind==='windcatcher'||b.kind==='awning'||b.kind==='heat')return true;
  return doors.some(p=>n.paved.has(key(p)));
 };
 const emptyTrails:TrailMap={};
@@ -1031,17 +1032,19 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel
    }
   }
   if(needs.hunger<40)hungryCount++;
-  // Individual thirst: drains ~48/day (~1 water/gecko/day); heatwaves raise thirst unless shaded.
+  // Individual thirst: drains ~48/day (~1 water/gecko/day); heatwaves raise thirst unless shaded or passively cooled at home.
+  const home=a.homeKey?n.byKey.get(a.homeKey):undefined;
+  const hasAnyRoom=!!home&&!home.site&&isHousing(home.kind);
+  const cooling=hasAnyRoom?homeCoolingLevel(bs,home!):0;
+  const coolRelief=cooling>=2?.35:cooling===1?.6:1;
   const underAwning=n.byKey.get(key(a.pos))?.kind==='awning'&&!n.byKey.get(key(a.pos))?.site;
   const inShade=!sun||underAwning||!lit(bs,a.pos,p,.08);
-  const heatRelief=inShade?.35:1;
+  const heatRelief=Math.min(inShade?.35:1,coolRelief);
   const thirstMult=heatLevel>0&&sun?1+.35*heatLevel*heatRelief:1;
   needs.thirst=clamp100(needs.thirst-.5*childScale*thirstMult*dt);
   if(needs.thirst<=THIRST_SEEK_THRESHOLD&&a.job?.type!=='drink')assignDrink(w,a,n);
   // Individual warmth: depends on whether THIS gecko's assigned home is warm.
-  const home=a.homeKey?n.byKey.get(a.homeKey):undefined;
-  const hasWarmBed=!!home&&!home.site&&isHousing(home.kind)&&(w.facilities[a.homeKey!]?.heat??0)>=warmThreshold;
-  const hasAnyRoom=!!home&&!home.site&&isHousing(home.kind);
+  const hasWarmBed=hasAnyRoom&&(w.facilities[a.homeKey!]?.heat??0)>=warmThreshold;
   if(hasWarmBed)warmCount++;
   const warmDelta=hasWarmBed
    ? (sun?1.2:.9)
@@ -1056,8 +1059,9 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel
   const overtimeMult=overtime?2.2:1;
   const restDelta=sleepingAtHome?3.0:working?-.32*fatigueMult*overtimeMult:mode==='sleep'?(hasAnyRoom?2.1:.8):(hasAnyRoom?1.2:.7);
   needs.rest=clamp100(needs.rest+restDelta*dt);
-  // Individual happiness: smoothly follows this gecko's personal needs.
-  const targetHappy=clamp100(needs.hunger*.3+needs.thirst*.25+needs.warmth*.25+needs.rest*.2);
+  // Individual happiness: smoothly follows personal needs + passive cooling comfort during heatwaves.
+  const heatComfort=heatLevel>0?(cooling>=2?14:cooling===1?8:-8*heatLevel):(cooling>=1?4:0);
+  const targetHappy=clamp100(needs.hunger*.3+needs.thirst*.25+needs.warmth*.25+needs.rest*.2+heatComfort);
   needs.happiness=clamp100(needs.happiness+(targetHappy-needs.happiness)*Math.min(1,dt*.25));
   // Staged fatal countdowns at zero; recovering the need reverses the crisis cleanly.
   crisis.thirst=needs.thirst<=0?crisis.thirst+dt:Math.max(0,crisis.thirst-dt*3);
@@ -1396,9 +1400,17 @@ export const buildingStatus=(w:World,b:Block)=>{
   const buf=homeNearby?(f.heat>=16?'buffering adjacent home':'too cool to buffer home'):'place beside a room to buffer nights';
   return `${Math.round(f.heat)} / 130 warmth · ${state} · ${buf}`;
  }
+ if(b.kind==='windcatcher'){
+  const bs=complete(w);
+  const cooledHomes=bs.filter(h=>isHousing(h.kind)&&baseCells(h).some(c=>Math.abs(b.x-c.x)+Math.abs(b.z-c.z)<=COOLING_RANGE&&Math.abs(b.y-c.y)<=2));
+  return `Passive cooling tower · covers ${COOLING_RANGE}-tile radius (${cooledHomes.length} ${cooledHomes.length===1?'home':'homes'} cooled)`;
+ }
  if(isHousing(b.kind)){
-  const occ=roomOccupants(w,b),cap=bedsForBlock(b);
-  return `${Math.round(f.heat)} warmth · ${occ.length} / ${cap} beds${occ.length?` (${occ.map(a=>a.name).join(', ')})`:''}`;
+  const occ=roomOccupants(w,b),cap=bedsForBlock(b),bs=complete(w);
+  const cool=homeCoolingLevel(bs,b);
+  const hasTower=baseCells(b).some(c=>coolingSources(bs,c).length>0);
+  const coolDesc=cool>=2?'Passively cooled (strong heatwave comfort)':cool===1?(hasTower?'Cooled by Windcatcher':'Shaded courtyard cooling'):'Uncooled (warm in heatwaves)';
+  return `${Math.round(f.heat)} warmth · ${occ.length} / ${cap} beds · ${coolDesc}${occ.length?` (${occ.map(a=>a.name).join(', ')})`:''}`;
  }
  if(b.kind==='nursery')return lit(complete(w),b,2)?'Afternoon sun · no growth bonus':'Afternoon shade · supports one extra newcomer per day';
  if(isCrop(b.kind)){

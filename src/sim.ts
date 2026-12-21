@@ -1,6 +1,6 @@
 import { elevation, inBounds, isStreamBank, landCells, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, W, H } from './land';
 export { elevation, isStreamBank, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, W, H } from './land';
-export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'orchard'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
+export type Kind='room'|'hall'|'courtyard'|'windcatcher'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'orchard'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
@@ -9,13 +9,14 @@ export type Facing=0|1|2|3;
 export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing,site?:boolean};
 export const FACINGS=[{label:'North',mark:'N',dx:0,dz:-1},{label:'East',mark:'E',dx:1,dz:0},{label:'South',mark:'S',dx:0,dz:1},{label:'West',mark:'W',dx:-1,dz:0}] as const;
 export const orientation=(b:Pick<Block,'kind'|'facing'>):Facing=>b.facing??(b.kind==='stairs'?0:2);
-export const hasDirectionalEntrance=(kind:Kind)=>kind==='room'||kind==='hall'||kind==='kiln'||kind==='glazer'||kind==='depot'||kind==='nursery'||kind==='study';
+export const hasDirectionalEntrance=(kind:Kind)=>kind==='room'||kind==='hall'||kind==='courtyard'||kind==='kiln'||kind==='glazer'||kind==='depot'||kind==='nursery'||kind==='study';
 export function rotateOffset(lx:number,lz:number,facing:Facing):[number,number]{
  return facing===2?[lx,lz]:facing===1?[lz,-lx]:facing===0?[-lx,-lz]:[-lz,lx];
 }
 export function entranceTile(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos{
  const {dx,dz}=FACINGS[orientation(b)];
- return {x:b.x+dx,y:b.y,z:b.z+dz};
+ const depth=META[b.kind]?.size?.[1]??1;
+ return {x:b.x+dx*depth,y:b.y,z:b.z+dz*depth};
 }
 export const turn=(f:Facing,delta=1)=>((f+delta+4)%4) as Facing;
 export const address=(p:Pos)=>`${String.fromCharCode(65+p.x)}${p.z+1}`;
@@ -28,6 +29,8 @@ type MetaEntry={name:string,cost:number,roof:boolean,size?:readonly [number,numb
 export const META:Record<Kind,MetaEntry>={
  room:{name:'Terrace room',cost:4,roof:true,materials:{brick:4}},
  hall:{name:'Terrace hall',cost:10,roof:true,size:[2,1],levels:2,materials:{brick:8,green:2}},
+ courtyard:{name:'Courtyard home',cost:10,roof:true,size:[2,2],levels:1,materials:{brick:8,glazed:2}},
+ windcatcher:{name:'Windcatcher',cost:5,roof:false,levels:2,materials:{brick:3,glazed:2}},
  stairs:{name:'Stairs',cost:2,roof:false,materials:{brick:2}},
  awning:{name:'Shade sail',cost:2,roof:false,materials:{green:2}},
  kiln:{name:'Sun kiln',cost:6,roof:true,materials:{green:6}},
@@ -100,8 +103,19 @@ export const cutawayPickable=(p:Pos,level:number)=>level===SURFACE?inBounds(p.x,
 export const camp={x:5,y:0,z:8};
 export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:5,y:0,z:3,kind:'kiln',fixed:true}];
 export const IRRIGATION_RANGE=3;
-export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&b.y===p.y&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=IRRIGATION_RANGE);
+export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&Math.abs(b.y-p.y)<=1&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=IRRIGATION_RANGE);
 export const isIrrigatedTile=(bs:Block[],p:Pos)=>irrigationSources(bs,p).length>0;
+export const COOLING_RANGE=3;
+export const coolingSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='windcatcher'&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=COOLING_RANGE&&Math.abs(b.y-p.y)<=2);
+export const isCooledTile=(bs:Block[],p:Pos)=>coolingSources(bs,p).length>0;
+export function homeCoolingLevel(bs:Block[],home:Block):number{
+ if(home.site)return 0;
+ const cells=baseCells(home);
+ const hasTower=cells.some(c=>coolingSources(bs,c).length>0);
+ const isCourt=home.kind==='courtyard';
+ const shadedCourt=isCourt&&cells.some(c=>!lit(bs,c,2,.6));
+ return (isCourt?1:0)+(hasTower?1:0)+(shadedCourt?1:0);
+}
 export const lookup=(bs:Block[],p:Pos)=>bs.find(b=>{
  if(b.x===p.x&&b.y===p.y&&b.z===p.z)return true;
  const [w,h,d]=blockSize(b.kind);

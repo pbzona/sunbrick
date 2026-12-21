@@ -1,10 +1,10 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
+import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isHousing,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { inBounds,landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 // Keep the same haze at the orbit target while clearing the opposite cliff
 // even when the camera is panned beyond the edge of the map.
@@ -17,7 +17,7 @@ const weatherLight={
  heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
-export const height=(kind:Block['kind'])=>(({shaft:.48,mill:.82,pump:.92,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,orchard:.77,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
+export const height=(kind:Block['kind'])=>(({windcatcher:2.1,shaft:.48,mill:.82,pump:.92,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,orchard:.77,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,charcoal:0x2c2f33,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
@@ -353,6 +353,73 @@ function waterPump(g:T.Group){
  part(g,cyl,.323,.818,.462,.102,.058,.102,lip).rotation.x=Math.PI/2;
  part(g,cyl,.323,.818,.493,.067,.006,.067,0x174844).rotation.x=Math.PI/2;
 }
+function courtyardHome(g:T.Group){
+ const stone=palette.cream,glaze=0x347e78;
+ slab(g,.5,.041,.5,1.94,.082,1.94,palette.brick);
+ slab(g,.5,.45,.5,1.77,.782,1.77,palette.clay);
+ // The doorway belongs to the anchor column, one bay farther forward.
+ const entry=new T.Group();entry.position.z=.988;g.add(entry);arch(entry,stone,0);
+ for(let i=0;i<4;i++){
+  const wall=new T.Group();wall.position.set(.5,0,.5);wall.rotation.y=i*Math.PI/2;g.add(wall);
+  for(const x of [-.86,0,.86]){
+   slab(wall,x,.465,.887,.112,.77,.105,0xda9869);
+   slab(wall,x,.157,.887,.154,.153,.131,stone);
+  }
+  for(const x of [-.63,-.365,.365,.63]){
+   if(i===0&&x<0)continue;
+   slab(wall,x,.47,.895,.171,.279,.028,palette.dark);
+   slab(wall,x,.47,.913,.039,.277,.024,glaze);
+   slab(wall,x,.314,.918,.217,.047,.083,stone);
+   slab(wall,x,.625,.926,.221,.047,.101,timber);
+  }
+  slab(wall,0,.752,.905,1.81,.052,.066,glaze);
+  slab(wall,0,.817,.912,1.842,.073,.092,stone);
+  // Four strips wrap the recessed garden. Their parapets finish flush
+  // with the paving, so paths and buildings can cross every cell seam.
+  slab(wall,-.32,.913,.646,1.28,.148,.652,palette.brick);
+  slab(wall,-.045,.959,.937,1.87,.082,.086,stone);
+  for(let j=0;j<4;j++)for(let k=0;k<2;k++){
+   const x=-.7425+j*.3;
+   slab(wall,x,.991,.469+k*.286,.289,.018,.274,(j+k)%3?palette.roof:0xd69366);
+  }
+ }
+ // A flat glazed skylight keeps the basin visible below the walking plane.
+ slab(g,.5,.852,.5,.64,.024,.64,0x764a3b);
+ part(g,cyl,.5,.887,.5,.203,.059,.203,stone);
+ part(g,cyl,.5,.919,.5,.168,.012,.168,0x22bac3,0x095358);
+ part(g,cyl,.5,.94,.5,.047,.042,.047,glaze);
+ oval(g,.5,.967,.5,.031,.026,.031,0x95efdf);
+ for(const x of [.226,.774])slab(g,x,.976,.5,.032,.033,.646,timber);
+ slab(g,.5,.9,.254,.424,.08,.111,palette.clay);
+ for(const x of [.341,.5,.659])plant(g,x,.912,.252,.131);
+ const glass=new T.Mesh(box,new T.MeshStandardMaterial({color:0xc1f3eb,transparent:true,opacity:.1,depthWrite:false}));
+ glass.position.set(.5,.997,.5);glass.scale.set(.64,.006,.64);g.add(glass);
+}
+function windcatcher(g:T.Group){
+ const stone=palette.cream,glaze=0x237c79;
+ slab(g,0,.063,0,.934,.126,.934,palette.brick);
+ slab(g,0,.171,0,.849,.092,.849,stone);
+ slab(g,0,.274,0,.706,.118,.706,0xd98a5d);
+ slab(g,0,.783,0,.604,.951,.604,palette.clay);
+ slab(g,0,1.238,0,.745,.103,.745,stone);
+ slab(g,0,1.314,0,.691,.054,.691,glaze);
+ slab(g,0,1.616,0,.538,.573,.538,0x392b2b);
+ for(let i=0;i<4;i++){
+  const face=new T.Group();face.rotation.y=i*Math.PI/2;g.add(face);
+  for(const x of [-.256,.256])slab(face,x,.756,.305,.083,.861,.07,0xe4a576);
+  for(const sign of [-1,1])slab(face,0,.763,.322,.042,.78,.041,timber).rotation.z=sign*.54;
+  slab(face,-.29,1.612,.29,.094,.57,.094,stone);
+  for(const x of [-.085,.085])slab(face,x,1.61,.307,.047,.56,.07,0xda9362);
+  for(const y of [1.463,1.598,1.733])slab(face,0,y,.28,.506,.028,.055,timber).rotation.x=.32;
+  slab(face,0,1.882,.33,.739,.052,.07,timber);
+ }
+ slab(g,0,1.932,0,.788,.065,.788,glaze);
+ // The sloped glazed hood opens toward local +Z, even in rotated previews.
+ slab(g,0,1.992,.211,.572,.081,.128,palette.dark);
+ for(const x of [-.311,.311])slab(g,x,1.975,.187,.063,.089,.32,stone).rotation.x=-.16;
+ slab(g,0,2.009,.025,.776,.049,.807,0x449e91).rotation.x=-.16;
+ slab(g,0,2.066,.417,.806,.068,.063,glaze);
+}
 function model(kind:Block['kind']){
  const g=new T.Group();
  if(kind==='windmill'){windmill(g);return g;}
@@ -360,6 +427,8 @@ function model(kind:Block['kind']){
  if(kind==='mill'){brickPress(g);return g;}
  if(kind==='pump'){waterPump(g);return g;}
  if(kind==='hall'){terraceHall(g);return g;}
+ if(kind==='courtyard'){courtyardHome(g);return g;}
+ if(kind==='windcatcher'){windcatcher(g);return g;}
  if(kind==='charburner'){charcoalClamp(g);return g;}
  if(kind==='mirror'){solarMirror(g);return g;}
  if(kind==='stairs'){
@@ -621,6 +690,7 @@ function orchardPlot(){
   fruit.visible=growth>=.85;
  }};
 }
+const coolingTint=0x5ec2d4,coolingRim=0xb2f6ff;
 function tileOverlay(group:T.Group,tiles:Pos[],color=0x098c93,rimColor=0x87f8dd,opacity=.51){
  if(!tiles.length)return;
  const faces:number[]=[],edges:number[]=[];
@@ -631,8 +701,9 @@ function tileOverlay(group:T.Group,tiles:Pos[],color=0x098c93,rimColor=0x87f8dd,
   edges.push(...a,...b,...b,...c,...c,...e,...e,...a);
  }
  const geometry=(points:number[])=>new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points,3));
- const fill=new T.Mesh(geometry(faces),new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false}));
- const rim=new T.LineSegments(geometry(edges),new T.LineBasicMaterial({color:rimColor,transparent:true,opacity:.89,depthWrite:false}));
+ const toneMapped=color!==coolingTint;
+ const fill=new T.Mesh(geometry(faces),new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,toneMapped}));
+ const rim=new T.LineSegments(geometry(edges),new T.LineBasicMaterial({color:rimColor,transparent:true,opacity:.89,depthWrite:false,toneMapped}));
  fill.renderOrder=1;rim.renderOrder=2;group.add(fill,rim);
 }
 function freeOverlay(group:T.Group){
@@ -1018,7 +1089,7 @@ export class Scene{
  placementGrid(bs:Block[],tool:Tool,bricks:number,level:number,facing:Facing){
   const id=`${bs.map(b=>key(b)+b.kind+orientation(b)+(b.site?'plan':'')).join(';')}/${tool}/${bricks}/${level}/${facing}`;
   if(id===this.zoneId)return;this.zoneId=id;freeOverlay(this.zone);if(!isBuild(tool))return;
-  const tones=[[],[],[]] as number[][],irrigated:Pos[]=[];
+  const tones=[[],[],[]] as number[][],irrigated:Pos[]=[],cooled:Pos[]=[];
   const bridge=tool==='bridge',supported:Pos[]=[],unsupported:Pos[]=[];
   const {tops,spans}=this.surfaces(bs);
   for(const {x,z,y:base} of landCells){
@@ -1030,12 +1101,14 @@ export class Scene{
    const why=validation(bs,p,tool,bricks,facing);
    if(bridge&&y>base&&!ground(bs,p))(why?unsupported:supported).push(p);
    if(isCrop(tool)&&!why&&isIrrigatedTile(bs,p))irrigated.push(p);
+   if(isHousing(tool)&&!why&&isCooledTile(bs,p))cooled.push(p);
    const tone=tones[why?2:bridge||y>base?1:0], d=.445, k=bridge?.19:.115, h=y+.024;
    for(const dx of [-1,1])for(const dz of [-1,1]){
     const a=x+dx*d,b=z+dz*d;tone.push(a,h,b,a-dx*k,h,b,a,h,b,a,h,b-dz*k);
    }
   }
   tileOverlay(this.zone,irrigated);
+  tileOverlay(this.zone,cooled,coolingTint,coolingRim,.23);
   tileOverlay(this.zone,supported,0x309c7e,0x93f2ca,.24);
   tileOverlay(this.zone,unsupported,0xcc513f,0xff7766,.085);
   tones.forEach((pts,i)=>{
@@ -1196,6 +1269,27 @@ export class Scene{
   };
   if(tool==='aqueduct')this.previewFlow(p,facing,valid);
   if(door&&inBounds(door.x,door.z))floor(door.x,door.y+.03,door.z,.68,doorColor,true);
+  if(tool==='windcatcher'){
+   const source:Block[]=[{...p,kind:tool}],reach:Pos[]=[];
+   const {tops}=this.surfaces(this.blocks);
+   for(let dx=-COOLING_RANGE;dx<=COOLING_RANGE;dx++){
+    const span=COOLING_RANGE-Math.abs(dx);
+    for(let dz=-span;dz<=span;dz++){
+     const x=p.x+dx,z=p.z+dz;if(!inBounds(x,z))continue;
+     // Highlight existing homes at their roofs, but evaluate cooling at
+     // their foundations. Empty terraces and roofs use their build level.
+     const top=tops[z*W+x],y=this.level===SURFACE?top:Math.min(top,this.level+1);
+     const below=lookup(this.blocks,{x,y:y-1,z});
+     if(below&&isHousing(below.kind)&&!below.site){
+      if(isCooledTile(source,{x,y:below.y,z}))reach.push({x,y:below.y+height(below.kind),z});
+     }else{
+      const tile={x,y,z};
+      if(isVisibleAtCutaway(y,this.level)&&ground(this.blocks,tile)&&isCooledTile(source,tile))reach.push(tile);
+     }
+    }
+   }
+   tileOverlay(this.ghost,reach,coolingTint,coolingRim,.46);
+  }
   if(tool==='cistern'){
    const reach:Pos[]=[];
    for(let dx=-IRRIGATION_RANGE;dx<=IRRIGATION_RANGE;dx++){
@@ -1210,7 +1304,7 @@ export class Scene{
   if(!isBuild(tool)){
    const owner=lookup(this.blocks,p);if(!owner)return;
    const {minX,maxX,minY,maxY,minZ,maxZ}=blockBounds(owner);
-   const h=owner.site?.3:maxY-minY;
+   const h=owner.site?.3:Math.max(maxY-minY,height(owner.kind));
    for(const c of baseCells(owner))floor(c.x,minY+h+.027,c.z,.96,color);
    const box=new T.EdgesGeometry(new T.BoxGeometry(maxX-minX+.98,h,maxZ-minZ+.98));
    const edge=new T.LineSegments(box,new T.LineBasicMaterial({color:tool==='remove'?0xfea18a:color,transparent:true,opacity:.88}));
@@ -1219,7 +1313,7 @@ export class Scene{
   for(const c of baseCells({...p,kind:tool,facing}))floor(c.x,c.y+.038,c.z,.96,color);
   const build=this.building(tool).clone();build.position.set(p.x,p.y+.018,p.z);build.rotation.y=this.angle(tool,facing);
   build.traverse(o=>{if(!(o instanceof T.Mesh)||Array.isArray(o.material))return;const old=o.material as T.MeshStandardMaterial;const c=old.color.clone().lerp(new T.Color(color),valid?.26:.74);
-    o.material=new T.MeshStandardMaterial({color:c,roughness:.9,transparent:true,opacity:valid?.79:.37,depthWrite:valid});o.castShadow=false;o.receiveShadow=false;});
+    o.material=new T.MeshStandardMaterial({color:c,roughness:.9,transparent:true,opacity:old.opacity*(valid?.79:.37),depthWrite:valid&&old.depthWrite});o.castShadow=false;o.receiveShadow=false;});
   this.shell.add(build);
   if(tool==='stairs'){
    const {low,high}=landings(p,facing);
@@ -1227,13 +1321,14 @@ export class Scene{
    if(high.x>=0&&high.x<W&&high.z>=0&&high.z<H)floor(high.x,high.y+.025,high.z,.72,status?.high?0xbcf2ce:0xff8977);
   }
   const {dx,dz}=FACINGS[facing];
-  // Keep the arrow over the anchor bay, even for wider buildings.
+  // Point out from the entry bay, even on a deep or rotated footprint.
+  const offset=door?blockSize(tool)[2]-1:0;
   const shape=new T.Shape();shape.moveTo(-.083,-.34);shape.lineTo(.083,-.34);shape.lineTo(.083,.14);shape.lineTo(.23,.14);shape.lineTo(0,.46);shape.lineTo(-.23,.14);shape.lineTo(-.083,.14);shape.closePath();
   const arrowColor=tool==='aqueduct'?(valid?0x76eedb:0xff8977):door?doorColor:tool==='stairs'&&!status?.high?0xffdbb0:0xc7f4d1;
   for(const edge of [true,false]){
    const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:edge?0x302a24:arrowColor,toneMapped:!door,side:T.DoubleSide,transparent:true,opacity:1,depthTest:false,depthWrite:false}));
    m.rotation.x=-Math.PI/2;m.rotateZ(-facing*Math.PI/2);if(edge)m.scale.setScalar(1.15);
-   m.position.set(p.x+dx*.06,p.y+height(tool)+.17,p.z+dz*.06);m.renderOrder=edge?6:7;this.ghost.add(m);
+   m.position.set(p.x+dx*(offset+.06),p.y+height(tool)+.17,p.z+dz*(offset+.06));m.renderOrder=edge?6:7;this.ghost.add(m);
   }
  }
  orient(delta:number){this.az+=delta;this.cameraUpdate();}
