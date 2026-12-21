@@ -1,13 +1,13 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { Agent,Good,World } from './economy';
+import { INTAKE_CAPACITY,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
 import { W,H,MIN,SURFACE,elevation,ground,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
-export const height=(kind:Block['kind'])=>(({rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
-const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,food:0xa0b967};
+export const height=(kind:Block['kind'])=>(({intake:.82,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
+const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
 const box=new T.BoxGeometry(1,1,1), sphere=new T.SphereGeometry(1,12,8), cyl=new T.CylinderGeometry(1,1,1,12), rock=new T.DodecahedronGeometry(1,0);
@@ -69,6 +69,33 @@ function model(kind:Block['kind']){
  if(kind==='rack'){
   for(const x of [-.36,.36])for(const z of [-.36,.36])slab(g,x,.139,z,.07,.278,.07,0x775042);
   slab(g,0,.27,0,.87,.064,.83,0xa67751);
+  return g;
+ }
+ if(kind==='intake'){
+  // Recessed stone trough, with a lower landing on the west side for pots.
+  slab(g,0,.035,0,.94,.095,.94,0x99583f);
+  slab(g,.11,.091,0,.68,.04,.86,0x754838);
+  for(const x of [-.185,.405]){
+   slab(g,x,.18,0,.09,.20,.86,palette.clay);
+   for(let i=-1;i<=1;i++)slab(g,x,.29,i*.28,.105,.055,.272,i?palette.cream:palette.grout);
+  }
+  for(const z of [-.38,.38]){
+   slab(g,.11,.18,z,.50,.2,.10,palette.brick);
+   for(const x of [-.015,.235])slab(g,x,.29,z,.24,.055,.105,palette.cream);
+  }
+  for(let i=0;i<4;i++)slab(g,-.345,.115,(i-1.5)*.22,.226,.07,.214,i%2?palette.grout:palette.roof);
+  // A counterweighted lift pivots over the south (+Z) lip.
+  for(const x of [.305,.445]){
+   slab(g,x,.42,.36,.055,.61,.07,0x694432);
+   slab(g,x,.606,.36,.064,.042,.079,palette.teal);
+  }
+  part(g,cyl,.375,.69,.36,.037,.25,.037,palette.cream).rotation.z=Math.PI/2;
+  slab(g,.375,.67,.28,.07,.072,.94,0x895539).rotation.x=-.22;
+  part(g,rock,.375,.55,-.105,.098,.097,.118,0xbb8560);
+  part(g,cyl,.375,.44,.7,.012,.65,.012,0xe1ba80);
+  part(g,cyl,.375,.057,.7,.089,.148,.089,palette.brick);
+  part(g,cyl,.375,.123,.7,.099,.032,.099,palette.teal);
+  part(g,cyl,.375,.14,.7,.073,.009,.073,palette.dark);
   return g;
  }
  if(kind==='farm'){
@@ -154,11 +181,12 @@ function gecko(c:number){
  return {g,feet,cargo};
 }
 export class Scene{
+ stream=canyonStream();
  scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX-.35,-.25,CZ+.68); viewWidth=1; viewHeight=1;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=SURFACE; phase=2; previewId=''; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[]}>(); buildingCache=new Map<Block['kind'],T.Group>();
+ overlay=true; level=SURFACE; phase=2; previewId=''; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group}>(); buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
@@ -171,7 +199,7 @@ export class Scene{
  land(){
   const g=this.terr;
   this.scene.fog=new T.Fog(0xc89a79,32,76);
-  this.scene.add(canyonSurface(),canyonStream(),terraceMesh());
+  this.scene.add(canyonSurface(),this.stream,terraceMesh());
   for(let x=0;x<W;x++)for(let z=0;z<H;z++){
    for(let k=0;k<3;k++){const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;const m=part(g,rock,px,elevation(x,z)-.008,pz,.025+rng()*.052,.009,.018+rng()*.026,k===0?0xb68a63:0xd8af86);m.castShadow=false;}
   }
@@ -258,7 +286,17 @@ export class Scene{
     if(b.kind==='rack')for(let x=0;x<3;x++)for(let z=0;z<3;z++)items.push(slab(m,(x-1)*.26,.333,(z-1)*.235,.19,.072,.15,0xcd8d68));
     if(b.kind==='kiln')for(let i=0;i<3;i++)items.push(oval(m,(i-1)*.05,.194,.454,.034,.072,.027,0xffae55,0xb74814));
     if(b.kind==='depot')for(let i=0;i<4;i++)items.push(slab(m,.32+(i%2)*.115,.036+Math.floor(i/2)*.058,.505,.103,.056,.155,0xc86245));
-    if(items.length)this.industry.set(key(b),{kind:b.kind,items});
+    let basin:T.Group|undefined;
+    if(b.kind==='intake'){
+     basin=new T.Group();m.add(basin);
+     slab(basin,.11,0,0,.502,.012,.662,0x36a4ac,0x07333e).castShadow=false;
+     for(const z of [-.13,.12])slab(basin,.11,.008,z,.13,.004,.022,0xa2e4d8).castShadow=false;
+     for(let i=0;i<4;i++){
+      const jug=new T.Group();jug.position.set(-.345,.15,(1.5-i)*.22);m.add(jug);
+      jar(jug,0,0,0,.24);part(jug,cyl,0,.155,0,.084,.034,.084,palette.teal);items.push(jug);
+     }
+    }
+    if(items.length)this.industry.set(key(b),{kind:b.kind,items,basin});
    }
    m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));this.objects.add(m);if(floor!==SURFACE&&b.y>floor)m.visible=false;
   }
@@ -376,7 +414,17 @@ export class Scene{
  orient(delta:number){this.az+=delta;this.cameraUpdate();}
  draw(t:number,world:World,fraction:number,moving:boolean){
   const workers=world.agents;
+  this.stream.visible=world.streamFlow>0;
+  if(moving)this.stream.current.value=t;
   for(const [key,work] of this.industry){const f=world.facilities[key];if(!f)continue;
+   if(work.basin){
+    const fill=Math.min(1,Math.max(0,(f.supply??0)/INTAKE_CAPACITY));
+    work.basin.visible=(f.supply??0)>=.25;
+    work.basin.position.y=.115+.18*fill+.003*Math.sin(this.stream.current.value*2);
+    for(let i=1;i<work.basin.children.length;i++)work.basin.children[i].position.x=.11+.09*Math.sin(this.stream.current.value*1.6+i*3);
+    work.items.forEach((jug,i)=>jug.visible=f.stock.water>2*i);
+    continue;
+   }
    const count=work.kind==='rack'?(f.drying?5:0)+Math.min(4,f.stock.green):work.kind==='kiln'?(f.firing?3:0):Math.min(4,Math.ceil(f.stock.brick/4));
    work.items.forEach((item,i)=>{item.visible=i<count;if(work.kind==='kiln'&&item.visible)item.scale.y=.062+Math.sin(t*8+i)*.015;});
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,tick,addSite,remove,stock,stored,phase,phaseAt,day,nextCold,isCold,buildingStatus,reach,HOUR,type World} from '../src/economy';
+import {newWorld,tick,addSite,remove,stock,stored,phase,phaseAt,day,nextCold,isCold,buildingStatus,intakeSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -42,7 +42,7 @@ test('with an empty store and no kiln, time cannot mint bricks',()=>{
 test('solar exposure accelerates a batch, but shade still dries it',()=>{
  const sun=newWorld(),shade=newWorld();sun.time=shade.time=15*HOUR;
  const rack=building(shade,'rack'),block:Block={...rack,x:rack.x-1,y:0,kind:'room'};
- shade.blocks=[...shade.blocks,block];shade.facilities[key(block)]={stock:{clay:0,fuel:0,green:0,food:0,brick:0},heat:50,drying:0,firing:0};
+ shade.blocks=[...shade.blocks,block];shade.facilities[key(block)]={stock:blank(),heat:50,drying:0,firing:0};
  assert.equal(lit(sun.blocks,building(sun,'rack'),2,.28),true);
  assert.equal(lit(shade.blocks,rack,2,.28),false);
  for(const w of [sun,shade])w.facilities[key(building(w,'rack'))].drying=.001;
@@ -56,7 +56,7 @@ test('forecast and cold spell follow the colony clock; a warm wall buffers a hom
  a.time=b.time=(3*24+20)*HOUR;
  assert.equal(day(a),4);assert.equal(isCold(a),true);
  const home=building(a,'room');const wall:Block={...home,x:home.x-1,kind:'heat'};
- b.blocks=[...b.blocks,wall];b.facilities[key(wall)]={stock:{clay:0,fuel:0,green:0,brick:0,food:0},drying:0,firing:0,heat:70};
+ b.blocks=[...b.blocks,wall];b.facilities[key(wall)]={stock:blank(),drying:0,firing:0,heat:70};
  run(a,10);run(b,10);
  assert.ok(b.facilities[key(home)].heat>a.facilities[key(home)].heat);
 });
@@ -71,4 +71,85 @@ test('cancelling a supplied plan returns its bricks without increasing lifetime 
  for(let i=0;i<240&&!w.sites[key(p)].delivered;i++)tick(w,.125);
  const fed=w.sites[key(p)].delivered;assert.ok(fed>0);
  const before=stock(w).brick,produced=w.produced;assert.equal(remove(w,p),'');assert.equal(stock(w).brick,before+fed);assert.equal(w.produced,produced);
+});
+
+const totalWater=(w:World)=>stock(w).water+w.agents.reduce((n,a)=>n+(a.cargo?.good==='water'?a.cargo.amount:0),0);
+
+test('bank intake is reachable, draws finite water, hauls it to storage, and reports supply and refill',()=>{
+ const w=newWorld(),intake=building(w,'intake');
+ assert.equal(reach(w,intake),true);
+ assert.equal(w.facilities[key(intake)].supply,INTAKE_START_SUPPLY);
+ assert.match(buildingStatus(w,intake),/12 \/ 16 basin supply/);
+ assert.match(buildingStatus(w,intake),/Refill \+2\/hr/);
+ let sawWaterCargo=false;
+ for(let i=0;i<700;i++){
+  tick(w,.125);
+  sawWaterCargo ||= w.agents.some(a=>a.cargo?.good==='water');
+  const supply=w.facilities[key(intake)].supply??0;
+  assert.ok(supply>=0&&supply<=INTAKE_CAPACITY);
+ }
+ assert.ok(sawWaterCargo);
+ assert.ok(stored(w,'water')>=4);
+ assert.match(buildingStatus(w,building(w,'depot')),/water in store/);
+});
+
+test('zero stream flow stops refill and caps total water drawn to existing finite basin supply',()=>{
+ const w=newWorld(),intake=building(w,'intake'),id=key(intake);
+ w.streamFlow=0;
+ w.facilities[id].supply=6;
+ assert.match(buildingStatus(w,intake),/6 \/ 16 basin supply/);
+ assert.match(buildingStatus(w,intake),/Refill 0\/hr \(stream dry\)/);
+ run(w,120);
+ const remaining=w.facilities[id].supply??0;
+ assert.equal(remaining,0);
+ assert.equal(totalWater(w),6);
+ assert.equal(stored(w,'water'),6);
+ // Additional time under zero flow never mints water.
+ run(w,60);
+ assert.equal(w.facilities[id].supply,0);
+ assert.equal(totalWater(w),6);
+});
+
+test('disconnecting the bank intake stops access and prevents further water drawing',()=>{
+ const w=newWorld(),intake=building(w,'intake'),id=key(intake);
+ assert.equal(remove(w,{x:2,y:-2,z:11}),'');
+ assert.equal(reach(w,intake),false);
+ assert.match(buildingStatus(w,intake),/No walking route/);
+ assert.match(intakeSummary(w,w.facilities[id]),/basin supply/);
+ w.streamFlow=0;
+ const beforeSupply=w.facilities[id].supply??0;
+ run(w,90);
+ assert.equal(w.facilities[id].supply,beforeSupply);
+ assert.equal(totalWater(w),0);
+});
+
+test('save and reload mid-haul preserves water stock, cargo, and basin supply without duplication',()=>{
+ const w=newWorld(),intake=building(w,'intake'),id=key(intake);
+ w.streamFlow=0;
+ w.facilities[id].supply=12;
+ let midHaul=false;
+ for(let i=0;i<600;i++){
+  tick(w,.125);
+  if(w.agents.some(a=>a.cargo?.good==='water')){midHaul=true;break;}
+ }
+ assert.ok(midHaul,'expected a worker carrying water cargo');
+ const beforeTotal=totalWater(w)+(w.facilities[id].supply??0);
+ const beforeDepot=stored(w,'water');
+ const beforeCargo=w.agents.reduce((n,a)=>n+(a.cargo?.good==='water'?a.cargo.amount:0),0);
+ const reloaded=deserializeWorld(serializeWorld(w));
+ assert.ok(reloaded);
+ assert.equal(stored(reloaded,'water'),beforeDepot);
+ assert.equal(reloaded.agents.reduce((n,a)=>n+(a.cargo?.good==='water'?a.cargo.amount:0),0),beforeCargo);
+ assert.equal(totalWater(reloaded)+(reloaded.facilities[id].supply??0),beforeTotal);
+ // Continue running after reload and verify strict conservation (no duplicated stock).
+ run(reloaded,120);
+ assert.equal(totalWater(reloaded)+(reloaded.facilities[id].supply??0),12);
+ assert.equal(stored(reloaded,'water'),12);
+});
+
+test('stream intakes can only be placed on the lowest southern bank',()=>{
+ const w=newWorld();
+ assert.match(addSite(w,{x:5,y:0,z:6},'intake',2),/southern bank/);
+ assert.match(addSite(w,{x:5,y:-1,z:9},'intake',2),/southern bank/);
+ assert.equal(addSite(w,{x:6,y:-2,z:12},'intake',2),'');
 });

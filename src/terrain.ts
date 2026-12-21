@@ -135,15 +135,16 @@ function earthMaterial(){
 
 /** A narrow, shallow ribbon rather than a flat plane covering the valley. */
 export function canyonStream(){
- const p:number[]=[], rgb:number[]=[], indices:number[]=[];
- const deep=new T.Color(0x4e7973), shallow=new T.Color(0x87a081), c=new T.Color();
+ const p:number[]=[], rgb:number[]=[], uv:number[]=[], indices:number[]=[];
+ const deep=new T.Color(0x347f88), shallow=new T.Color(0x81b7a2), c=new T.Color();
  const rows=208, across=6;
  for(let i=0;i<=rows;i++){
   const x=(W-1)/2-57+i*114/rows;
   const middle=channel(x)+.16*Math.sin(x*.7), width=.88+.18*Math.sin(x*.48)+.08*Math.cos(x*1.8);
   for(let j=0;j<=across;j++){
    const f=2*j/across-1;
-   p.push(x,-5.762,middle+f*width);
+   uv.push(x,f);
+   p.push(x,-5.72,middle+f*width);
    c.copy(deep).lerp(shallow,Math.abs(f)**2*.82+.08*(1+Math.sin(x*4.3+f))*0.5).toArray(rgb,rgb.length);
    if(i<rows&&j<across){const a=i*(across+1)+j;indices.push(a,a+1,a+across+1,a+1,a+across+2,a+across+1);}
   }
@@ -151,5 +152,22 @@ export function canyonStream(){
  const geo=new T.BufferGeometry();
  geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
  geo.setIndex(indices);geo.computeVertexNormals();
- return new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.56,metalness:.04}));
+ // Use along-channel coordinates so the glints follow bends without moving the banks.
+ geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+ const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.56,metalness:.04});
+ const current=new T.Uniform(0);
+ material.onBeforeCompile=shader=>{
+  shader.uniforms.current=current;
+  shader.vertexShader=shader.vertexShader.replace('#include <common>',`#include <common>
+   varying vec2 vFlow;`).replace('#include <begin_vertex>',`#include <begin_vertex>
+   vFlow=uv;`);
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>',`#include <common>
+   varying vec2 vFlow;
+   uniform float current;`).replace('#include <color_fragment>',`#include <color_fragment>
+   float x=vFlow.x-current*0.52;
+   float z=vFlow.y+0.04*sin(x*2.6+current);
+   float streak=sin(z*29.0+x)+cos(x*4.2-z*7.0)+0.45*sin(x*9.0+z*8.0);
+   diffuseColor.rgb+=vec3(0.23,0.34,0.29)*smoothstep(1.85,2.42,streak);`);
+ };
+ return Object.assign(new T.Mesh(geo,material),{current});
 }

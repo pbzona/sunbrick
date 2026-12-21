@@ -15,3 +15,4 @@ export function elevation(x:number,z:number):number{
  return z>=lowStarts[x]?-2:-1;
 }
 export const landCells=Array.from({length:W*H},(_,i)=>{const x=i%W,z=step(i/W);return {x,z,y:elevation(x,z)};});
+export const isStreamBank=(x:number,y:number,z:number)=>inBounds(x,z)&&z===H-1&&y===MIN&&elevation(x,z)===MIN;

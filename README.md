@@ -26,7 +26,7 @@ Select **Path** (**P**) and click or drag to mark a connected strip of ground or
 
 ## Workshop HUD
 
-Ochre Shelf has five buildable sandstone levels, from the lower benches at −2 to the eastern crest at +2. The original settlement is on level 0. Buildings and paths sit on actual terrain heights; cliff faces cast shade and stop walking routes. Place a stair on the lower side with its arrow pointing to the next ledge. Geckos can build a descending stair from its upper landing. The stream and far bank are scenery. Use **Routes**, **Homes**, **Works**, or **Food** in the build dock to open that category, or use a build shortcut directly. **Inspect** opens a card at the selected building, path, or plan. The top-right buttons open the **Colony ledger** and **Camera & controls**; the sun button opens the forecast without changing the simulation. Resource counts are always visible at the top.
+The canyon terrace has five buildable sandstone levels, from the lower benches at −2 to the eastern crest at +2. The original settlement is on level 0, with stairs descending to a stream intake on the lower southern bank. Buildings and paths sit on actual terrain heights; cliff faces cast shade and stop walking routes. Place a stair on the lower side with its arrow pointing to the next ledge. Geckos can build a descending stair from its upper landing. Use **Routes**, **Homes**, **Works**, or **Supply** in the build dock to open that category, or use a build shortcut directly. **Inspect** opens a card at the selected building, path, or plan. The top-right buttons open the **Colony ledger** and **Camera & controls**; the sun button opens the forecast without changing the simulation. Resource counts are always visible at the top.
 
 ## Controls
 
