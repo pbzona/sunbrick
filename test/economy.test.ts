@@ -869,6 +869,7 @@ test('pausing a kiln frees labor for cistern construction without losing reserve
  assert.equal(addSite(w,sitePos,'room',2),'');
  setRoleCap(w,'builder',0);
  w.sites[key(sitePos)].delivered=4;
+ w.sites[key(sitePos)].deliveredByGood={brick:4};
  assert.match(buildingStatus(w,w.blocks.find(b=>key(b)===key(sitePos))!),/idle: builders capped at 0/);
  // Staff cap 0 also explains idle site; operating priority draws scarce labor first.
  const pit=building(w,'pit'),brush=building(w,'brush');
@@ -950,7 +951,7 @@ test('staffed survey study earns knowledge, enforces costs/prerequisites/one-tim
  assert.equal(hasTech(reloaded,'masonry'),true);
  assert.equal(hasTech(reloaded,'nursery_craft'),true);
  assert.equal(isToolUnlocked(reloaded,'nursery'),true);
- assert.equal(TECHS.length,4);
+ assert.equal(TECHS.length,5);
 });
 
 test('storehouse filters, capacity limits, mid-delivery filter redirects, nearby routing, and dedicated haulers preserve all stock',()=>{
@@ -1064,4 +1065,58 @@ test('diagnoseWorkplace highlights gate/supply/delivery routes, distinguishes al
  };
  const tFast=deliveryTicks(fast),tSlow=deliveryTicks(slow);
  assert.ok(tFast<tSlow,`shorter paved route completes delivery faster (${tFast} ticks vs ${tSlow} ticks)`);
+});
+
+test('staged construction: fresh settlement reaches first kiln with mudbricks, multi-good partial delivery/cancel/reclaim, and glazed ceramics',()=>{
+ // 1) Fresh settlement with NO kiln and ZERO fired bricks reaches its first kiln using sun-dried mudbricks (green)!
+ const fresh=newWorld();
+ const startKiln=building(fresh,'kiln'),depotId=key(building(fresh,'depot'));
+ assert.equal(remove(fresh,startKiln),'');
+ fresh.facilities[depotId].stock.brick=0;
+ fresh.facilities[depotId].stock.green=0;
+ const kilnPos={x:6,y:0,z:4};
+ assert.equal(addSite(fresh,kilnPos,'kiln',2),'');
+ assert.match(buildingStatus(fresh,fresh.blocks.find(b=>key(b)===key(kilnPos))!),/0\/6 mudbrick/);
+ run(fresh,180);
+ const builtKiln=fresh.blocks.find(b=>key(b)===key(kilnPos));
+ assert.ok(builtKiln&&!builtKiln.site,'fresh settlement built its first kiln from sun-dried mudbricks with zero starting bricks');
+
+ // 2) Multi-good partial delivery, cancellation returning exact per-good stock, and reclaim salvaging half of each material!
+ const w=newWorld();
+ const studyPos={x:4,y:0,z:5}; // Survey study requires 2 green + 3 brick
+ const dId=key(building(w,'depot'));
+ w.facilities[dId].stock.green=2;
+ w.facilities[dId].stock.brick=10;
+ assert.equal(addSite(w,studyPos,'study',2),'');
+ const site=w.sites[key(studyPos)];
+ // Simulate partial delivery of 1 green + 2 brick, then cancel plan!
+ w.facilities[dId].stock.green-=1;w.facilities[dId].stock.brick-=2;
+ site.deliveredByGood={green:1,brick:2};site.delivered=3;
+ assert.match(buildingStatus(w,w.blocks.find(b=>key(b)===key(studyPos))!),/1\/2 mudbrick · 2\/3 brick/);
+ const greenBeforeCancel=stock(w).green,brickBeforeCancel=stock(w).brick;
+ assert.equal(remove(w,studyPos),'');
+ assert.equal(stock(w).green,greenBeforeCancel+1,'cancelling multi-good plan returns exact mudbricks');
+ assert.equal(stock(w).brick,brickBeforeCancel+2,'cancelling multi-good plan returns exact fired bricks');
+
+ // 3) Researched Glaze kiln fires glazed ceramics, Nursery uses brick + glazed, and reclaim salvages half of each material!
+ w.knowledge=40;
+ assert.equal(isToolUnlocked(w,'glazer'),false);
+ assert.equal(unlockTech(w,'masonry'),'');
+ assert.equal(unlockTech(w,'ceramics'),'');
+ assert.equal(unlockTech(w,'nursery_craft'),'');
+ assert.equal(isToolUnlocked(w,'glazer'),true);
+ const glazer:Block={x:4,y:0,z:5,kind:'glazer',facing:2};
+ w.blocks=[...w.blocks,glazer];
+ w.facilities[key(glazer)]={stock:{...blank(),brick:4,clay:2,fuel:2},drying:0,firing:0,heat:50,priority:true};
+ run(w,25);
+ assert.ok(stock(w).glazed>=2,'researched glaze kiln fires glazed ceramics');
+ // Complete a Nursery (4 brick + 2 glazed) and reclaim it -> salvages 2 brick + 1 glazed!
+ const nurPos={x:5,y:0,z:6};
+ const nur:Block={...nurPos,kind:'nursery',facing:2};
+ w.blocks=[...w.blocks,nur];
+ w.facilities[key(nur)]={stock:blank(),drying:0,firing:0,heat:50};
+ const brBefore=stock(w).brick,glBefore=stock(w).glazed;
+ assert.equal(remove(w,nurPos),'');
+ assert.equal(stock(w).brick,brBefore+2,'reclaiming nursery salvages half its fired bricks');
+ assert.equal(stock(w).glazed,glBefore+1,'reclaiming nursery salvages half its glazed ceramics');
 });

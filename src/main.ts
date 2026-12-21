@@ -3,29 +3,31 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
 import { W,H,MIN,MAX,SURFACE,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,IRRIGATION_RANGE,isIrrigatedTile, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
-import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId } from './economy';
+import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
 icons.path='<path d="M5 21V11c0-4 3-7 7-7h7M10 21V11c0-1.1.9-2 2-2h7M19 4h2m-2 5h2"/>';
-const tools:Tool[]=['path','room','stairs','deck','rack','kiln','depot','study','farm','intake','cistern','heat','awning','nursery','inspect','remove'];
-const names:Record<Tool,string>={path:'Path',room:'Room',stairs:'Stairs',deck:'Deck',rack:'Drying rack',kiln:'Kiln',depot:'Storehouse',study:'Survey study',farm:'Food plot',intake:'Stream intake',cistern:'Cistern',heat:'Sun wall',awning:'Shade sail',nursery:'Nursery',inspect:'Inspect',remove:'Reclaim',pit:'Clay bank',brush:'Brushwood'};
-const keys:Partial<Record<Tool,string>>={path:'P',room:'1',stairs:'2',deck:'3',rack:'4',kiln:'5',depot:'6',study:'T',farm:'7',intake:'I',cistern:'C',heat:'8',awning:'9',nursery:'0',inspect:'V',remove:'X'};
-const nameGood:Record<Good,string>={brick:'Bricks',clay:'Clay',fuel:'Brushwood',food:'Food',water:'Water',green:'Dried bricks'};
-const tip:Partial<Record<Tool,string>>={path:'Drag to lay free paths. Geckos prefer faster routes.',room:'Six beds when reachable.',stairs:'Connect a lower tile to an upper terrace, roof, or door.',deck:'A walkable support for the next floor.',rack:'Sun dries molded clay faster.',kiln:'Fires four bricks from dry clay and brushwood.',depot:'Stores local goods and supplies new construction.',study:'Staffed research house. Workers earn knowledge to unlock technologies.',farm:'Workers harvest food and carry it to a storehouse.',intake:'Draws finite water from the canyon stream along the lowest south bank.',cistern:'Stores up to 24 drinking water when reachable from the gate.',heat:'Stores solar warmth for homes next to it.',awning:'Casts shade without blocking the path below.',nursery:'Afternoon shade lets the colony welcome one more gecko per day.',inspect:'Pick a building or construction plan to see its status.',remove:'Cancel a plan or salvage part of a building.'};
-const categories=[{id:'routes',name:'Routes',icon:'path',tools:['path','stairs','deck']},{id:'homes',name:'Homes',icon:'room',tools:['room','heat','awning','nursery']},{id:'works',name:'Works',icon:'kiln',tools:['rack','kiln','depot','study']},{id:'food',name:'Supply',icon:'farm',tools:['farm','intake','cistern']}] as const;
+const tools:Tool[]=['path','room','stairs','deck','rack','kiln','glazer','depot','study','farm','intake','cistern','heat','awning','nursery','inspect','remove'];
+const names:Record<Tool,string>={path:'Path',room:'Room',stairs:'Stairs',deck:'Deck',rack:'Drying rack',kiln:'Kiln',glazer:'Glaze kiln',depot:'Storehouse',study:'Survey study',farm:'Food plot',intake:'Stream intake',cistern:'Cistern',heat:'Sun wall',awning:'Shade sail',nursery:'Nursery',inspect:'Inspect',remove:'Reclaim',pit:'Clay bank',brush:'Brushwood'};
+const keys:Partial<Record<Tool,string>>={path:'P',room:'1',stairs:'2',deck:'3',rack:'4',kiln:'5',glazer:'G',depot:'6',study:'T',farm:'7',intake:'I',cistern:'C',heat:'8',awning:'9',nursery:'0',inspect:'V',remove:'X'};
+const nameGood:Record<Good,string>={brick:'Bricks',glazed:'Glazed',clay:'Clay',fuel:'Brushwood',food:'Food',water:'Water',green:'Mudbricks'};
+const tip:Partial<Record<Tool,string>>={path:'Drag to lay free paths. Geckos prefer faster routes.',room:'Six beds when reachable.',stairs:'Connect a lower tile to an upper terrace, roof, or door.',deck:'A walkable support for the next floor.',rack:'Sun dries molded clay into mudbricks faster.',kiln:'Fires four bricks from mudbricks and brushwood.',glazer:'Fires glazed ceramics from bricks, clay, and brushwood.',depot:'Stores local goods and supplies new construction.',study:'Staffed research house. Workers earn knowledge to unlock technologies.',farm:'Workers harvest food and carry it to a storehouse.',intake:'Draws finite water from the canyon stream along the lowest south bank.',cistern:'Stores up to 24 drinking water when reachable from the gate.',heat:'Stores solar warmth for homes next to it.',awning:'Casts shade without blocking the path below.',nursery:'Afternoon shade lets the colony welcome one more gecko per day.',inspect:'Pick a building or construction plan to see its status.',remove:'Cancel a plan or salvage part of a building.'};
+const categories=[{id:'routes',name:'Routes',icon:'path',tools:['path','stairs','deck']},{id:'homes',name:'Homes',icon:'room',tools:['room','heat','awning','nursery']},{id:'works',name:'Works',icon:'kiln',tools:['rack','kiln','glazer','depot','study']},{id:'food',name:'Supply',icon:'farm',tools:['farm','intake','cistern']}] as const;
 type Category=typeof categories[number]['id'];
 const categoryOf=(tool:Tool)=>categories.find(c=>(c.tools as readonly Tool[]).includes(tool));
-const goodIcons={brick:'brick',food:'farm',water:'water',clay:'clay',fuel:'wood'} as const;
+const goodIcons={brick:'brick',glazed:'glazed',food:'farm',water:'water',clay:'clay',fuel:'wood'} as const;
 icons.clay='<path d="m3 18 2-7 5-6 7 3 4 10z"/><path d="m7 15 3-4 3 3"/>';
 icons.wood='<path d="M5 21 18 4M9 16l-5-5m9 0 1-8m-3 11 9-3"/>';
 icons.people='<circle cx="12" cy="7" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/>';
 icons.ledger='<path d="M3 4h16a2 2 0 0 1 2 2v14H5a2 2 0 0 1-2-2zm4 0v16m3-11h7m-7 4h7"/>';
 icons.research='<circle cx="12" cy="12" r="8.5"/><path d="M12 1.5V5m0 14v3.5M1.5 12H5m14 0h3.5M12 6l1.6 4.4L18 12l-4.4 1.6L12 18l-1.6-4.4L6 12l4.4-1.6Z"/>';
 icons.study='<path d="M3 8h18v3H3zM5 11v10h14V11M9 21v-4a3 3 0 0 1 6 0v4M5 8l7-6 7 6M12 5v3"/>';
+icons.glazer='<path d="M4 9h16v12H4zm4 12v-4a4 4 0 0 1 8 0v4M3 4h18v5H3zm5 0v5m8-5v5m-4 0L9.5 6.5 12 4l2.5 2.5Z"/>';
+icons.glazed='<path d="M12 3 22 9 12 15 2 9zm0 4 3.5 2-3.5 2-3.5-2zM2 13l10 6 10-6"/>';
 icons.menu='<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>';
 icons.close='<path d="m6 6 12 12M18 6 6 18"/>';
-const toolButton=(t:Tool)=>`<button class="tool" type="button" data-tool="${t}" title="${names[t]} (${keys[t]})"><span class="tool-icon">${icon(t)}</span><span>${names[t]}</span>${isBuild(t)?`<small title="Bricks">${META[t].cost}</small>`:''}</button>`;
+const toolButton=(t:Tool)=>`<button class="tool" type="button" data-tool="${t}" title="${names[t]} (${keys[t]})"><span class="tool-icon">${icon(t)}</span><span>${names[t]}</span>${isBuild(t)?`<small title="${formatMaterialCost(t)}">${formatMaterialCost(t)}</small>`:''}</button>`;
 $('app').innerHTML=`
 <main class="workshop" aria-label="Sunbrick colony">
  <div id="stage" class="stage" data-phase="0" aria-label="Sunbrick settlement">
@@ -34,7 +36,7 @@ $('app').innerHTML=`
  </div>
  <div class="hud">
   <section class="timeplate plate" aria-label="Colony time"><div class="clockline"><span class="sunseal">${icon('sun')}</span><div><span id="day">DAY 01</span><strong id="time">07:00</strong></div><span id="temp-readout" class="temp-readout" data-band="mild" title="Ambient canyon temperature">17°C</span><div class="speeds" role="group" aria-label="Simulation speed"><button data-speed="0" aria-label="Pause (Space)">${icon('pause')}</button><button data-speed="1" aria-label="Normal speed">1×</button><button data-speed="2" aria-label="Double speed">2×</button><button data-speed="4" aria-label="Quadruple speed">4×</button></div></div><p id="weather-chip" class="weather-chip"></p><p id="drought-warning" class="drought-warning" role="alert" hidden></p></section>
-  <section class="stockbar plate" aria-label="Colony inventory">${(['brick','food','water','clay','fuel'] as const).map(g=>`<div class="stock ${g}" title="${nameGood[g]} across the colony, excluding goods in transit">${icon(goodIcons[g])}<b id="stock-${g}">0</b><span class="stock-name">${nameGood[g]}</span></div>`).join('')}<div class="stock people" title="Settlers">${icon('people')}<b id="settler-count">6</b><span class="stock-name">Geckos</span></div></section>
+  <section class="stockbar plate" aria-label="Colony inventory">${(['brick','glazed','food','water','clay','fuel'] as const).map(g=>`<div class="stock ${g}" title="${nameGood[g]} across the colony, excluding goods in transit">${icon(goodIcons[g])}<b id="stock-${g}">0</b><span class="stock-name">${nameGood[g]}</span></div>`).join('')}<div class="stock people" title="Settlers">${icon('people')}<b id="settler-count">6</b><span class="stock-name">Geckos</span></div></section>
   <div class="top-tools plate" role="group" aria-label="Colony tools"><button id="research-toggle" class="square" title="Research and technologies" aria-label="Research and technologies" aria-controls="research-panel" aria-expanded="false">${icon('research')}</button><button id="ledger-toggle" class="square" title="Colony ledger" aria-label="Colony ledger" aria-controls="ledger-panel" aria-expanded="false">${icon('ledger')}</button><button id="menu-toggle" class="square" title="Camera and controls" aria-label="Camera and controls" aria-controls="menu-panel" aria-expanded="false">${icon('menu')}</button></div>
   <div id="build-alert" class="build-alert" role="status" hidden></div>
   <section id="research-panel" class="popover plate research-panel" aria-label="Research and technologies" hidden>
@@ -73,7 +75,7 @@ $('app').innerHTML=`
   <section id="colony-lost" class="colony-lost plate" role="alertdialog" aria-labelledby="colony-lost-title" hidden><span class="kicker">SETTLEMENT FALLEN</span><h2 id="colony-lost-title">No settlers remain</h2><p id="colony-lost-detail"></p><button id="restart-colony" class="soft-button" type="button">${icon('reset')} Start a fresh colony</button></section>
  </div>
 </main>`;
-const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v14';
+const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v15';
 let world=newWorld();
 if(!test){const saved=deserializeWorld(localStorage.getItem(STORE));if(saved)world=saved;}
 let speed=test?0:1, beforePause=1, tool:Tool='inspect',facing:Facing=2,floor=SURFACE,previewPhase=-1,overlay=false;
@@ -170,7 +172,7 @@ const chainKinds=['pit','rack','kiln','depot'] as const;
 $('chain').innerHTML=chainKinds.map(k=>`<div class="chain-row ${k}"><span class="chain-icon">${icon(k==='pit'?'brick':k)}</span><div><strong>${names[k]}</strong><small id="chain-${k}"></small></div><b id="chain-count-${k}"></b></div>`).join('');
 function updateHUD(){
  const s=stock(world),fc=weatherForecast(world,3),today=day(world),wVol=waterStored(world,true),wCap=waterCapacity(world,true),wDays=waterDays(world);
- for(const g of ['brick','food','clay','fuel'] as const)$('stock-'+g).textContent=String(s[g]);
+ for(const g of ['brick','glazed','food','clay','fuel'] as const)$('stock-'+g).textContent=String(s[g]);
  $('stock-water').textContent=fmtQty(wVol);
  $('stock-water').parentElement?.setAttribute('title',`Drinking water in reachable cisterns: ${fmtQty(wVol)} / ${wCap} (${wDays.toFixed(1)} days at current demand)`);
  $('day').textContent=`DAY ${String(today).padStart(2,'0')}`;$('time').textContent=clock(world);
@@ -336,8 +338,8 @@ function placement(){
    :tool==='heat'?` · ${lit(world.blocks,hover,ph)?'Direct sun (charges heat)':'Shaded (no heat charge)'} at ${phName}`:'';
   const irrig=tool==='farm'?` · ${isIrrigatedTile(world.blocks,hover)?'Irrigated (near cistern)':`Dry (place within ${IRRIGATION_RANGE} tiles of a cistern)`}`:tool==='cistern'?` · Irrigates plots within ${IRRIGATION_RANGE} tiles`:'';
   const doorway=hasDirectionalEntrance(tool)?(()=>{const d=entranceTile({...hover,kind:tool,facing});return !walkable(world.blocks,d)?' · Doorway blocked':trailMap[key(d)]?' · Doorway on path':' · Doorway unpaved (lay path to connect)';})():'';
-  $('hint').textContent=`${names[tool]} · ${META[tool].cost} bricks to deliver${shade}${irrig}${doorway}${ends?` · ${ends.high?'Upper end lines up':'No upper landing yet'}`:''}`;
- }else $('hint').textContent=isBuild(tool)?`${names[tool]} · ${META[tool].cost} bricks · ${tip[tool]}`:tip[tool]??'';
+  $('hint').textContent=`${names[tool]} · ${formatMaterialCost(tool)} to deliver${shade}${irrig}${doorway}${ends?` · ${ends.high?'Upper end lines up':'No upper landing yet'}`:''}`;
+ }else $('hint').textContent=isBuild(tool)?`${names[tool]} · ${formatMaterialCost(tool)} · ${tip[tool]}`:tip[tool]??'';
  $('path-mode').hidden=tool!=='path';
  document.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach(el=>el.setAttribute('aria-pressed',String((el.dataset.brush==='erase')===erasePath)));
  const turnBtn=$('facing');turnBtn.hidden=!isBuild(tool);
@@ -381,7 +383,7 @@ function apply(p:Pos){
  if(tool==='path'){applyPath([p]);return;}
  const error=tool==='remove'?remove(world,p):addSite(world,p,tool,facing);
  if(error){flash(error,true);return;}
- flash(tool==='remove'?'Plan cancelled or materials salvaged.':`${META[tool].name} planned · workers will deliver ${META[tool].cost} bricks.`);
+ flash(tool==='remove'?'Plan cancelled or materials salvaged.':`${META[tool].name} planned · workers will deliver ${formatMaterialCost(tool)}.`);
  if(tool==='remove'&&selected&&key(selected)===key(p))selected=null;
  hover=null;save();redraw();updateHUD();placement();
 }

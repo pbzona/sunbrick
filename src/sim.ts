@@ -1,7 +1,8 @@
 import { elevation, inBounds, isStreamBank, landCells, MIN, SURFACE, W, H } from './land';
 export { elevation, isStreamBank, W, H, MIN, SURFACE } from './land';
 export const MAX=4;
-export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'intake'|'cistern'|'study';
+export type Kind='room'|'stairs'|'awning'|'kiln'|'glazer'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'intake'|'cistern'|'study';
+export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
 export type Pos={x:number,y:number,z:number};
@@ -9,7 +10,7 @@ export type Facing=0|1|2|3;
 export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing,site?:boolean};
 export const FACINGS=[{label:'North',mark:'N',dx:0,dz:-1},{label:'East',mark:'E',dx:1,dz:0},{label:'South',mark:'S',dx:0,dz:1},{label:'West',mark:'W',dx:-1,dz:0}] as const;
 export const orientation=(b:Pick<Block,'kind'|'facing'>):Facing=>b.facing??(b.kind==='stairs'?0:2);
-export const hasDirectionalEntrance=(kind:Kind)=>kind==='room'||kind==='kiln'||kind==='depot'||kind==='nursery'||kind==='study';
+export const hasDirectionalEntrance=(kind:Kind)=>kind==='room'||kind==='kiln'||kind==='glazer'||kind==='depot'||kind==='nursery'||kind==='study';
 export function entranceTile(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos{
  const {dx,dz}=FACINGS[orientation(b)];
  return {x:b.x+dx,y:b.y,z:b.z+dz};
@@ -21,7 +22,26 @@ export function landings(p:Pos,facing:Facing=0){
  const {dx,dz}=FACINGS[facing];
  return {low:{x:p.x-dx,y:p.y,z:p.z-dz},high:{x:p.x+dx,y:p.y+1,z:p.z+dz}};
 }
-export const META={room:{name:'Terrace room',cost:4,roof:true},stairs:{name:'Stairs',cost:2,roof:false},awning:{name:'Shade sail',cost:2,roof:false},kiln:{name:'Sun kiln',cost:6,roof:true},nursery:{name:'Nursery',cost:7,roof:true},rack:{name:'Drying rack',cost:3,roof:false},depot:{name:'Storehouse',cost:5,roof:true},farm:{name:'Food plot',cost:2,roof:false},pit:{name:'Clay bank',cost:0,roof:false},brush:{name:'Brushwood grove',cost:0,roof:false},heat:{name:'Sun wall',cost:3,roof:true},deck:{name:'Terrace deck',cost:2,roof:true},intake:{name:'Stream intake',cost:3,roof:false},cistern:{name:'Cistern',cost:4,roof:false},study:{name:'Survey study',cost:5,roof:true}};
+type MetaEntry={name:string,cost:number,roof:boolean,materials:Partial<Record<BuildMaterial,number>>};
+export const META:Record<Kind,MetaEntry>={
+ room:{name:'Terrace room',cost:4,roof:true,materials:{brick:4}},
+ stairs:{name:'Stairs',cost:2,roof:false,materials:{brick:2}},
+ awning:{name:'Shade sail',cost:2,roof:false,materials:{green:2}},
+ kiln:{name:'Sun kiln',cost:6,roof:true,materials:{green:6}},
+ glazer:{name:'Glaze kiln',cost:6,roof:true,materials:{green:2,brick:4}},
+ nursery:{name:'Nursery',cost:6,roof:true,materials:{brick:4,glazed:2}},
+ rack:{name:'Drying rack',cost:3,roof:false,materials:{green:3}},
+ depot:{name:'Storehouse',cost:5,roof:true,materials:{brick:5}},
+ farm:{name:'Food plot',cost:2,roof:false,materials:{green:2}},
+ pit:{name:'Clay bank',cost:0,roof:false,materials:{}},
+ brush:{name:'Brushwood grove',cost:0,roof:false,materials:{}},
+ heat:{name:'Sun wall',cost:3,roof:true,materials:{brick:3}},
+ deck:{name:'Terrace deck',cost:2,roof:true,materials:{brick:2}},
+ intake:{name:'Stream intake',cost:3,roof:false,materials:{brick:3}},
+ cistern:{name:'Cistern',cost:4,roof:false,materials:{brick:4}},
+ study:{name:'Survey study',cost:5,roof:true,materials:{green:2,brick:3}},
+};
+export const buildMaterials=(kind:Kind)=>(Object.entries(META[kind].materials) as [BuildMaterial,number][]).filter(([,n])=>n>0);
 export const PHASES=[{label:'Dawn',hour:'07:00',sun:[1,.75,.18]},{label:'Noon',hour:'12:00',sun:[.16,1,.66]},{label:'Afternoon',hour:'16:00',sun:[-1,.64,.10]},{label:'Dusk',hour:'19:00',sun:null}] as const;
 export const key=(p:Pos)=>`${p.x},${p.y},${p.z}`;
 export const up=(p:Pos,n=1)=>({...p,y:p.y+n});

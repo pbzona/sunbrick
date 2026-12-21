@@ -15,7 +15,7 @@ const weatherLight={
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
 export const height=(kind:Block['kind'])=>(({intake:.82,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
-const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,food:0xa0b967,water:0x29b7cc};
+const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
 const box=new T.BoxGeometry(1,1,1), sphere=new T.SphereGeometry(1,12,8), cyl=new T.CylinderGeometry(1,1,1,12), rock=new T.DodecahedronGeometry(1,0);
@@ -83,6 +83,34 @@ function surveyStudy(g:T.Group){
  rose.closePath();
  part(g,new T.ShapeGeometry(rose),0,.998,0,1,1,1,stone).rotation.x=-Math.PI/2;
  part(g,cyl,0,.997,0,.065,.006,.065,brass);
+}
+function glazeKiln(g:T.Group){
+ const cobalt=0x285694,turquoise=0x22b3ad,ivory=0xffdfa9;
+ arch(g,ivory,0x51190e);
+ // Two courses of glazed tiles wrap the firebox, above the arch keystone.
+ slab(g,0,.765,0,.91,.175,.91,cobalt);
+ for(let side=0;side<4;side++){
+  const wall=new T.Group();wall.rotation.y=side*Math.PI/2;g.add(wall);
+  for(let i=-3;i<=3;i++){
+   slab(wall,i*.121,.718,.458,.111,.061,.018,turquoise);
+   slab(wall,i*.121,.803,.458,.108,.069,.018,i%2?ivory:turquoise);
+  }
+  if(side%2===0)continue;
+  // Timber cooling shelves with upright sample tiles and a stack below.
+  for(const x of [-.246,.246])slab(wall,x,.32,.432,.04,.51,.046,0x694338);
+  for(const y of [.18,.4])slab(wall,0,y,.447,.62,.044,.102,0x89543b);
+  for(let i=-1;i<=1;i++){
+   slab(wall,i*.175,.51,.446,.155,.166,.035,i?turquoise:cobalt).rotation.x=-.16;
+   for(let j=0;j<3-i;j++)slab(wall,i*.175,.222+j*.039,.451,.145,.033,.082,j%2?cobalt:turquoise);
+  }
+ }
+ slab(g,0,.887,0,.943,.075,.943,ivory);
+ slab(g,0,.949,0,.96,.058,.96,cobalt);
+ // A stepped lozenge in the roof paving, all tiles flush at the walking plane.
+ for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++){
+  const ring=Math.abs(x)+Math.abs(z);
+  slab(g,x*.177,.989,z*.177,.166,.022,.166,[ivory,turquoise,cobalt,ivory,turquoise][ring]);
+ }
 }
 function model(kind:Block['kind']){
  const g=new T.Group();
@@ -191,6 +219,7 @@ function model(kind:Block['kind']){
  slab(g,0,.48,0,.779,.82,.779,kind==='nursery'?0xb97753:0xb56f50);bricks(g);
  for(const x of [-.42,.42])for(const z of [-.42,.42])slab(g,x,.503,z,.075,.82,.075,0xd18d63);
  if(kind==='study'){surveyStudy(g);return g;}
+ if(kind==='glazer'){glazeKiln(g);return g;}
  arch(g,kind==='nursery'?0xf0c696:0xe0aa7f,kind==='kiln'?0x8f2e13:kind==='nursery'?0x27150d:0);
  slab(g,0,.895,0,.93,.084,.93,0xdfa67e);
  slab(g,0,.951,0,.96,.055,.96,kind==='nursery'?0x54746a:kind==='kiln'?0xb96e4d:0xc68d6a);
@@ -470,7 +499,10 @@ export class Scene{
    if(!b.site){
     const items:T.Object3D[]=[];
     if(b.kind==='rack')for(let x=0;x<3;x++)for(let z=0;z<3;z++)items.push(slab(m,(x-1)*.26,.333,(z-1)*.235,.19,.072,.15,0xcd8d68));
-    if(b.kind==='kiln')for(let i=0;i<3;i++)items.push(oval(m,(i-1)*.05,.194,.454,.034,.072,.027,0xffae55,0xb74814));
+    if(b.kind==='kiln'||b.kind==='glazer')for(let i=0;i<3;i++){
+     const hot=b.kind==='glazer'&&i===1;
+     items.push(oval(m,(i-1)*.05,.194,.454,.034,.072,.027,hot?0xffe490:0xffae55,hot?0xff8b2e:0xb74814));
+    }
     if(b.kind==='depot')for(let i=0;i<4;i++)items.push(slab(m,.32+(i%2)*.115,.036+Math.floor(i/2)*.058,.505,.103,.056,.155,0xc86245));
     let basin:T.Group|undefined;
     if(b.kind==='intake'||b.kind==='cistern'){
@@ -726,8 +758,15 @@ export class Scene{
     }else work.items.forEach((jug,i)=>jug.visible=f.stock.water>2*i);
     continue;
    }
-   const count=work.kind==='rack'?(f.drying?5:0)+Math.min(4,f.stock.green):work.kind==='kiln'?(f.firing?3:0):Math.min(4,Math.ceil(f.stock.brick/4));
-   work.items.forEach((item,i)=>{item.visible=i<count;if(work.kind==='kiln'&&item.visible)item.scale.y=.062+Math.sin(t*8+i)*.015;});
+   if(work.kind==='kiln'||work.kind==='glazer'){
+    work.items.forEach((flame,i)=>{
+     flame.visible=f.firing>0;
+     if(flame.visible)flame.scale.y=(work.kind==='glazer'&&i===1?.095:.062)+Math.sin(t*8+i)*.015;
+    });
+    continue;
+   }
+   const count=work.kind==='rack'?(f.drying?5:0)+Math.min(4,f.stock.green):Math.min(4,Math.ceil(f.stock.brick/4));
+   work.items.forEach((item,i)=>item.visible=i<count);
   }
   if(this.settlers!==workers.length)this.population(workers.length);
   this.agentRing.visible=false;
@@ -747,7 +786,7 @@ export class Scene{
    }
    const from=walkPoint(this.blocks,p),to=walkPoint(this.blocks,q);if(to.x!==from.x||to.z!==from.z)a.g.rotation.y=Math.atan2(to.x-from.x,to.z-from.z);
    for(let j=0;j<4;j++)a.feet[j].rotation.y=wiggle*(j%2?-.47:.47);
-   a.cargo.visible=!!worker.cargo;if(worker.cargo)a.cargo.material=mat(loads[worker.cargo.good]);
+   a.cargo.visible=!!worker.cargo;if(worker.cargo)a.cargo.material=mat(loads[worker.cargo.good],worker.cargo.good==='glazed'?0x10286c:0);
   }
   this.renderer.render(this.scene,this.camera);this.drawLabels();
  }
