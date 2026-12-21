@@ -26,10 +26,10 @@ Select **Path** (**P**) and click or drag to mark a connected strip of ground or
 
 ## Workshop HUD
 
-Ochre Shelf is a graded, 12 × 9 building terrace set into a sandstone canyon. The arroyo, lower slopes, and far bank are scenery; the fine grid marks the buildable area. Pan, orbit, or zoom out to see the surrounding terrain. Use **Routes**, **Homes**, **Works**, or **Food** in the build dock to open that category, or use a build shortcut directly. **Inspect** opens a card at the selected building, path, or plan. The top-right buttons open the **Colony ledger** and **Camera & controls**; the sun button opens the forecast without changing the simulation. Resource counts are always visible at the top.
+Ochre Shelf has five buildable sandstone levels, from the lower benches at −2 to the eastern crest at +2. The original settlement is on level 0. Buildings and paths sit on actual terrain heights; cliff faces cast shade and stop walking routes. Place a stair on the lower side with its arrow pointing to the next ledge. Geckos can build a descending stair from its upper landing. The stream and far bank are scenery. Use **Routes**, **Homes**, **Works**, or **Food** in the build dock to open that category, or use a build shortcut directly. **Inspect** opens a card at the selected building, path, or plan. The top-right buttons open the **Colony ledger** and **Camera & controls**; the sun button opens the forecast without changing the simulation. Resource counts are always visible at the top.
 
 ## Controls
 
-- Select a tool and click or tap an empty ground tile or flat rooftop. The preview shows the intended piece. Under **Surface**, ground and rooftops are picked automatically; **Ground only** and level filters target a specific elevation.
+- Select a tool and click or tap an empty ground tile or flat rooftop. The preview shows the intended piece. Under **Surface**, ground and rooftops are picked automatically; the level filter targets a specific absolute elevation (including negative levels).
 - **1–9 / 0:** build tools. **V / X:** inspect or reclaim. **R / Shift+R:** turn the placement preview before placing. Queued plans and finished buildings do not rotate. **Space:** pause/resume; speed controls also offer 2× and 4×.
 - Hold **WASD** or the **arrow keys** to pan relative to the current view, even while paused. Hold **Shift** to move faster. Drag to orbit, Shift-drag or middle-drag to pan, and scroll to zoom. **Q / E:** orbit; **H:** toggle the sun map. The Sun Map preview never changes the simulation clock.

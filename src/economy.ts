@@ -59,7 +59,14 @@ function nav(w:World){
    const lower=blocks.find(n=>key(n)===key(p)&&n.kind==='stairs'&&!n.site);
    if(!upper&&!lower)return true;
    const land=stairEnds((upper??lower)!);return key(b)===key(upper?land.high:land.low);
-  });door.set(key(b),candidates);
+  });
+  // A descending stair can be supplied and built from the reachable upper
+  // landing without allowing traffic through the unfinished flight.
+  if(b.kind==='stairs'&&b.site){
+   const {high}=stairEnds(b),port=reachable.get(key(high));
+   if(port&&!candidates.some(p=>key(p)===key(port)))candidates.push(port);
+  }
+  door.set(key(b),candidates);
  }
  const result={reachable,edges,door,byKey:new Map(w.blocks.map(b=>[key(b),b]))};mapCache.set(w.blocks,result);return result;
 }

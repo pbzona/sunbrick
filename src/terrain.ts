@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { H, W } from './sim';
+import { elevation, inBounds, landCells, MIN, START_H as H, START_W as W, W as MAP_W, H as MAP_H } from './land';
 
 const clamp=(n:number)=>Math.min(1,Math.max(0,n));
 const ease=(a:number,b:number,n:number)=>{const t=clamp((n-a)/(b-a));return t*t*(3-2*t);};
@@ -8,7 +8,7 @@ export const channel=(x:number)=>H+5.6+2.6*Math.sin((x-3)*.125)+.65*Math.sin(x*.
 const ripple=(x:number,z:number)=>Math.sin(x*1.36+z*.77)*Math.cos(z*.97-x*.29)*.19+Math.sin(x*.48-z*.72)*.34+Math.cos(x*.21+z*.7)*.29;
 
 /** A graded, buildable terrace cut into the north wall of a continuous canyon. */
-export function groundHeight(x:number,z:number){
+function scenicGround(x:number,z:number){
  const margin=Math.max(-.5-x,x-(W-.5),-.5-z,z-(H-.5));
  if(margin<=.12)return -.012;
  const bend=channel(x), d=bend-z;
@@ -27,6 +27,52 @@ export function groundHeight(x:number,z:number){
  const back=rise*(1.9+1.1*Math.cos(x*.29)+.5*Math.sin(x*.93))+knolls*2.7*ease(.5,2,-z);
  const flank=ease(1.8,8,Math.max(-x,x-W+1))*(.6+Math.sin(x*.44+z*.23)*1.15);
  return mix(-.012,(d>=0?north+back+flank*(1-foot):south),ease(.12,1.7,margin));
+}
+
+const BED=MIN-1.4;
+/** The backdrop tucks into the base of the exact grid mesh, not over its tops. */
+export function groundHeight(x:number,z:number){
+ const margin=Math.max(-.5-x,x-(MAP_W-.5),-.5-z,z-(MAP_H-.5));
+ if(margin<=0)return BED;
+ const y=elevation(Math.max(0,Math.min(MAP_W-1,Math.round(x))),Math.max(0,Math.min(MAP_H-1,Math.round(z))));
+ const continuingSlope=z<=MAP_H-.5&&(z<-.5||x>MAP_W-.5||x<-.5&&z<5);
+ const edge=continuingSlope?y-.10:Math.min(y-.48,scenicGround(x,z));
+ return mix(edge,scenicGround(x,z),ease(.15,2.4,margin));
+}
+const surfaceColor=[0xb58e68,0xc2976d,0xcb9d73,0xc88f63,0xbd8056].map(n=>new T.Color(n));
+const topHeight=(y:number)=>y-.012;
+/** Each stepped edge has one owner. Wall and cap use the same half-tile corners. */
+export function terraceMesh(){
+ const pts:number[]=[],rgb:number[]=[];
+ const cap=new T.Color(),tone=new T.Color(),wall=new T.Color(0x9d634a);
+ type Vertex=[number,number,number];
+ const quad=(a:Vertex,b:Vertex,c:Vertex,d:Vertex,color:T.Color)=>{
+  pts.push(...a,...b,...c,...a,...c,...d);
+  for(let i=0;i<6;i++)rgb.push(color.r,color.g,color.b);
+ };
+ for(const {x,y,z} of landCells){
+  const x0=x-.5,x1=x+.5,z0=z-.5,z1=z+.5,h=topHeight(y);
+  cap.copy(surfaceColor[y-MIN]).multiplyScalar(1+.035*Math.sin(x*3.18+z*8.03)*Math.cos(x*.61+z*2.7));
+  quad([x0,h,z0],[x0,h,z1],[x1,h,z1],[x1,h,z0],cap);
+  const edges=[[-1,0,x0,z1,x0,z0],[1,0,x1,z0,x1,z1],[0,-1,x0,z0,x1,z0],[0,1,x1,z1,x0,z1]];
+  for(const [dx,dz,ax,az,bx,bz] of edges){
+   const outside=!inBounds(x+dx,z+dz);
+   const lower=outside?BED-.05:topHeight(elevation(x+dx,z+dz));
+   if(lower>=h)continue;
+   // Split tall faces into strata without changing the shared edge positions.
+   const layers=outside?Math.ceil((h-lower)*2):Math.round((h-lower)*2);
+   for(let i=0;i<layers;i++){
+    const hi=mix(h,lower,i/layers),lo=mix(h,lower,(i+1)/layers);
+    tone.copy(wall).lerp(cap,i===0?.42:.15).multiplyScalar((i%2?.89:1.02)+.05*Math.cos(x*7.3+z*2.9));
+    quad([ax,hi,az],[bx,hi,bz],[bx,lo,bz],[ax,lo,az],tone);
+   }
+  }
+ }
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute(pts,3));
+ g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));g.computeVertexNormals();
+ const mesh=new T.Mesh(g,earthMaterial());mesh.castShadow=true;mesh.receiveShadow=true;
+ return mesh;
 }
 
 const sand=new T.Color(0xc69167), rust=new T.Color(0xab6244), pale=new T.Color(0xd4a87b);
@@ -54,6 +100,12 @@ export function canyonSurface(){
  }
  geometry.setAttribute('color',new T.BufferAttribute(colors,3));
  geometry.computeVertexNormals();
+ const mesh=new T.Mesh(geometry,earthMaterial());
+ mesh.receiveShadow=true;
+ return mesh;
+}
+
+function earthMaterial(){
  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.98});
  // Detail below mesh resolution: horizontal sediment seams on the canyon faces,
  // with subtler mottling on the work surface. Coordinates stay fixed as the camera moves.
@@ -78,9 +130,7 @@ export function canyonSurface(){
     float face=smoothstep(0.08,0.58,vBank);
     diffuseColor.rgb*=1.0+face*band+(speckle-0.5)*0.10+(grain-0.5)*0.105;`);
  };
- const mesh=new T.Mesh(geometry,material);
- mesh.receiveShadow=true;
- return mesh;
+ return material;
 }
 
 /** A narrow, shallow ribbon rather than a flat plane covering the valley. */

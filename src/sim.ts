@@ -1,4 +1,6 @@
-export const W=12,H=9,MAX=4;
+import { elevation, inBounds, landCells, MIN, W, H } from './land';
+export { elevation, W, H, MIN, SURFACE } from './land';
+export const MAX=4;
 export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
@@ -8,7 +10,7 @@ export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing,site?:boolean};
 export const FACINGS=[{label:'North',mark:'N',dx:0,dz:-1},{label:'East',mark:'E',dx:1,dz:0},{label:'South',mark:'S',dx:0,dz:1},{label:'West',mark:'W',dx:-1,dz:0}] as const;
 export const orientation=(b:Pick<Block,'kind'|'facing'>):Facing=>b.facing??(b.kind==='stairs'?0:2);
 export const turn=(f:Facing,delta=1)=>((f+delta+4)%4) as Facing;
-export const address=(p:Pos)=>`${'ABCDEFGHIJKL'[p.x]}${p.z+1}`;
+export const address=(p:Pos)=>`${String.fromCharCode(65+p.x)}${p.z+1}`;
 export const TREADS=8, STAIR_EDGE=.5;
 export function landings(p:Pos,facing:Facing=0){
  const {dx,dz}=FACINGS[facing];
@@ -19,16 +21,17 @@ export const PHASES=[{label:'Dawn',hour:'07:00',sun:[1,.75,.18]},{label:'Noon',h
 export const key=(p:Pos)=>`${p.x},${p.y},${p.z}`;
 export const up=(p:Pos,n=1)=>({...p,y:p.y+n});
 export const sides=(p:Pos)=>[{...p,x:p.x-1},{...p,x:p.x+1},{...p,z:p.z-1},{...p,z:p.z+1}];
-export const inside=(p:Pos)=>p.x>=0&&p.x<W&&p.z>=0&&p.z<H&&p.y>=0&&p.y<=MAX;
+export const inside=(p:Pos)=>inBounds(p.x,p.z)&&p.y>=MIN&&p.y<=MAX;
 export const camp={x:5,y:0,z:8};
 export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:5,y:0,z:3,kind:'kiln',fixed:true}];
 export const lookup=(bs:Block[],p:Pos)=>bs.find(b=>key(b)===key(p));
-export const ground=(bs:Block[],p:Pos)=>{const below=lookup(bs,up(p,-1));return p.y===0||!!(below&&!below.site&&META[below.kind].roof);};
+export const ground=(bs:Block[],p:Pos)=>{const below=lookup(bs,up(p,-1));return inBounds(p.x,p.z)&&(p.y===elevation(p.x,p.z)||p.y>elevation(p.x,p.z)&&!!(below&&!below.site&&META[below.kind].roof));};
 export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0){
  const b=lookup(bs,p);
  if(t==='inspect'||t==='path')return '';
  if(p.y>MAX)return `The build limit is level ${MAX}.`;
  if(!inside(p))return 'Choose a tile inside the grid.';
+ if(p.y<elevation(p.x,p.z))return 'Solid terrain occupies this level.';
  if(t==='remove')return !b?'Nothing to reclaim.':b.fixed?'This original settlement feature stays in place.':lookup(bs,up(p))?'Reclaim the piece above it first.':'';
  if(b)return 'A building already occupies this tile. Use Surface to build on its roof.';
  if(key(p)===key(camp))return 'Keep the settlement gate clear.';
@@ -45,7 +48,7 @@ function stairPort(bs:Block[],p:Pos){
  return null;
 }
 export function walkable(bs:Block[],p:Pos){
- if(p.x<0||p.x>=W||p.z<0||p.z>=H||p.y<0||p.y>MAX+1)return false;
+ if(p.x<0||p.x>=W||p.z<0||p.z>=H||p.y<elevation(p.x,p.z)||p.y>MAX+1)return false;
  const block=lookup(bs,p),kind=block?.kind;
  if(block?.site)return ground(bs,p);
  return (!kind||kind==='stairs'||kind==='awning'||kind==='deck')&&(ground(bs,p)||stairPort(bs,p)?.top===true);
@@ -88,9 +91,22 @@ function hit(o:number[],d:readonly number[],lo:number[],hi:number[]){
  }
  return true;
 }
+const terrainInShade=(o:number[],d:readonly number[])=>{
+ // Only columns whose tops can reach the sun ray need an intersection test.
+ if(o[1]>=2)return false;
+ const span=(2-o[1])/d[1];
+ const x0=Math.min(o[0],o[0]+d[0]*span)-.501,x1=Math.max(o[0],o[0]+d[0]*span)+.501;
+ const z0=Math.min(o[2],o[2]+d[2]*span)-.501,z1=Math.max(o[2],o[2]+d[2]*span)+.501;
+ for(let z=Math.max(0,Math.ceil(z0));z<=Math.min(H-1,Math.floor(z1));z++)for(let x=Math.max(0,Math.ceil(x0));x<=Math.min(W-1,Math.floor(x1));x++){
+  const y=landCells[z*W+x].y;
+  if(y>o[1]&&hit(o,d,[x-.5,MIN-1,z-.5],[x+.5,y,z+.5]))return true;
+ }
+ return false;
+};
 export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
  const d=PHASES[phase].sun;if(!d)return false;
  const o=[p.x,p.y+sensor,p.z];
+ if(terrainInShade(o,d))return false;
  return !bs.some(b=>{
   if(b.site||(key(b)===key(p)&&sensor>.1)||['stairs','rack','farm','pit','brush'].includes(b.kind))return false;
   const low=b.kind==='awning'?.68:.02, high=b.kind==='awning'?.79:1, side=b.kind==='awning'?.49:.47;

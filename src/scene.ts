@@ -1,9 +1,10 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Agent,Good,World } from './economy';
-import { canyonStream, canyonSurface, channel, groundHeight } from './terrain';
+import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
+import { landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,SURFACE,elevation,ground,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 export const height=(kind:Block['kind'])=>(({rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,food:0xa0b967};
@@ -155,14 +156,14 @@ function gecko(c:number){
 export class Scene{
  scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
- az=.58; elevation=.66; zoom=1; target=new T.Vector3(CX,.05,CZ); viewWidth=1; viewHeight=1;
+ az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX-.35,-.25,CZ+.68); viewWidth=1; viewHeight=1;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=-1; phase=2; previewId=''; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[]}>(); buildingCache=new Map<Block['kind'],T.Group>();
+ overlay=true; level=SURFACE; phase=2; previewId=''; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[]}>(); buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
   this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.zone,this.trailMesh,this.trailGhost,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
-  this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
+  this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
   this.land();batch(this.terr);
   this.population(6);
   this.setPhase(2);new ResizeObserver(()=>this.resize()).observe(host);this.resize();
@@ -170,9 +171,9 @@ export class Scene{
  land(){
   const g=this.terr;
   this.scene.fog=new T.Fog(0xc89a79,32,76);
-  this.scene.add(canyonSurface(),canyonStream());
+  this.scene.add(canyonSurface(),canyonStream(),terraceMesh());
   for(let x=0;x<W;x++)for(let z=0;z<H;z++){
-   for(let k=0;k<3;k++){const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;const m=part(g,rock,px,-.008,pz,.025+rng()*.052,.009,.018+rng()*.026,k===0?0xb68a63:0xd8af86);m.castShadow=false;}
+   for(let k=0;k<3;k++){const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;const m=part(g,rock,px,elevation(x,z)-.008,pz,.025+rng()*.052,.009,.018+rng()*.026,k===0?0xb68a63:0xd8af86);m.castShadow=false;}
   }
   // The broken rim behind the work site gives the back of the terrace a landmark.
   for(const [x,z,s,w] of [[-1.9,-2.3,1.15,1],[.1,-3.9,1.68,1.47],[1.9,-4.4,1.36,1.12],[3.2,-3.3,.72,.86],[9.4,-4.5,1.03,1.04],[11,-5.2,1.63,1.35],[12.9,-4.9,1.03,1.16]]){
@@ -189,8 +190,8 @@ export class Scene{
    const m=part(g,rock,x,y+size*.04,z,size*(1+rng()*.6),size*(.46+rng()*.56),size*(.8+rng()*.48),[0xb47e55,0xc38a61,0xa66f50,0xca9b71][i%4]);
    m.rotation.set(rng()*.33,rng()*6,rng()*.25);m.castShadow=false;
   }
-  for(const [x,z,s] of [[-.36,1.8,.39],[-.34,4.7,.32],[7.35,1.5,.33],[7.37,4.1,.46],[.25,6.25,.29],[6.95,6.27,.31],[.5,-.31,.32],[4,-.35,.42],[6.6,-.29,.28]])plant(g,x,.011,z,s);
-  for(const [x,z,s] of [[.33,.4,.26],[.11,.47,.18],[7.23,5.5,.21],[7.15,5.78,.18],[3.63,6.25,.21],[4.39,6.28,.18]])jar(g,x,0,z,s);
+  for(const [x,z,s] of [[-.36,1.8,.39],[-.34,4.7,.32],[7.35,1.5,.33],[7.37,4.1,.46],[.25,6.25,.29],[6.95,6.27,.31],[.5,-.31,.32],[4,-.35,.42],[6.6,-.29,.28]])plant(g,x,elevation(Math.round(x),Math.round(z))+.011,z,s);
+  for(const [x,z,s] of [[.33,.4,.26],[.11,.47,.18],[7.23,5.5,.21],[7.15,5.78,.18],[3.63,6.25,.21],[4.39,6.28,.18]])jar(g,x,elevation(Math.round(x),Math.round(z)),z,s);
   for(const x of [camp.x-.40,camp.x+.40]){slab(g,x,.258,camp.z+.39,.105,.51,.106,0x72503e);slab(g,x,.518,camp.z+.39,.16,.046,.14,0xe3b27d);}
   slab(g,camp.x,.48,camp.z+.39,.91,.051,.08,0x9b654b);
   for(let i=0;i<7;i++){const f=slab(g,camp.x-.27+i*.09,.426-i%2*.027,camp.z+.41,.068,.087,.012,i%2?0xca9861:0x588779);f.rotation.z=(i-3)*.032;}
@@ -207,19 +208,40 @@ export class Scene{
   this.viewWidth=w;this.viewHeight=h;this.renderer.setSize(w,h,false);this.cameraUpdate();
  }
  cameraUpdate(){
-  const a=this.viewWidth/this.viewHeight,v=Math.max(6.65,8.8/a)/this.zoom;this.camera.left=-v*a;this.camera.right=v*a;this.camera.top=v;this.camera.bottom=-v;
+  const a=this.viewWidth/this.viewHeight,v=Math.max(7.95,11.4/a)/this.zoom;this.camera.left=-v*a;this.camera.right=v*a;this.camera.top=v;this.camera.bottom=-v;
   const c=Math.cos(this.elevation),r=24;this.camera.position.set(this.target.x+Math.sin(this.az)*c*r,this.target.y+Math.sin(this.elevation)*r,this.target.z+Math.cos(this.az)*c*r);this.camera.lookAt(this.target);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
  }
- home(){this.az=.58;this.elevation=.66;this.zoom=1;this.target.set(CX,.05,CZ);this.cameraUpdate();}
+ home(){this.az=-.58;this.elevation=.66;this.zoom=.89;this.target.set(CX-.35,-.25,CZ+.68);this.cameraUpdate();}
  project(x:number,y:number,z:number){const p=new T.Vector3(x,y,z).project(this.camera);return {x:(p.x*.5+.5)*this.viewWidth,y:(.5-p.y*.5)*this.viewHeight};}
  pick(cx:number,cy:number,bs:Block[],tool:Tool,level:number):Pos|null{
   const b=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera(new T.Vector2((cx-b.left)/b.width*2-1,1-(cy-b.top)/b.height*2),this.camera);
-  const ray=this.ray.ray;const out=new T.Vector3();
-  if(level>=0){const h=tool==='remove'||tool==='inspect'?(level+.38):level;const p=ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-h),out);return p?this.inGrid(Math.round(p.x),level,Math.round(p.z)):null;}
-  let selected:Block|undefined, dist=Infinity;
-  for(const bl of bs){const x=bl.x,z=bl.z,y=bl.y;const p=ray.intersectBox(new T.Box3(new T.Vector3(x-.48,y,z-.48),new T.Vector3(x+.48,y+(bl.site?.29:height(bl.kind)),z+.48)),out);if(p&&ray.origin.distanceToSquared(p)<dist){dist=ray.origin.distanceToSquared(p);selected=bl;}}
-  if(selected)return {x:selected.x,y:selected.y+(tool==='path'?(!selected.site&&META[selected.kind].roof?1:0):(isBuild(tool)?1:0)),z:selected.z};
-  const p=ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),out);return p?this.inGrid(Math.round(p.x),0,Math.round(p.z)):null;
+  const ray=this.ray.ray,out=new T.Vector3(),lo=new T.Vector3(),hi=new T.Vector3(),box=new T.Box3(lo,hi);
+  let groundTile:Pos|null=null,rockDistance=Infinity;
+  for(const tile of landCells){
+   const {x,y,z}=tile;
+   lo.set(x-.5,MIN-1.42,z-.5);hi.set(x+.5,y,z+.5);
+   const p=ray.intersectBox(box,out);if(!p)continue;
+   const distance=ray.origin.distanceToSquared(p);
+   if(distance<rockDistance){rockDistance=distance;groundTile=p.y>=y-.001?tile:null;}
+  }
+  if(level!==SURFACE){
+   const h=tool==='remove'||tool==='inspect'?level+.38:level;
+   const p=ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-h),out);
+   if(!p||ray.origin.distanceToSquared(p)>rockDistance+.01)return null;
+   const tile=this.inGrid(Math.round(p.x),level,Math.round(p.z));
+   return tile&&tile.y>=elevation(tile.x,tile.z)?tile:null;
+  }
+  let selected:Block|undefined,dist=rockDistance;
+  for(const bl of bs){
+   const {x,y,z}=bl;
+   lo.set(x-.48,y,z-.48);hi.set(x+.48,y+(bl.site?.29:height(bl.kind)),z+.48);
+   const p=ray.intersectBox(box,out);if(p&&ray.origin.distanceToSquared(p)<dist){dist=ray.origin.distanceToSquared(p);selected=bl;}
+  }
+  if(selected){
+   const top={x:selected.x,y:selected.y+1,z:selected.z}, roof=!selected.site&&META[selected.kind].roof;
+   return (tool==='path'&&roof||tool==='inspect'&&roof&&!!this.lastTrails?.[key(top)]||isBuild(tool))?top:{x:selected.x,y:selected.y,z:selected.z};
+  }
+  return groundTile; 
  }
  inGrid(x:number,y:number,z:number){return x>=0&&z>=0&&x<W&&z<H?{x,y,z}:null;}
  rebuild(bs:Block[],phase:number,overlay:boolean,floor:number){
@@ -238,19 +260,24 @@ export class Scene{
     if(b.kind==='depot')for(let i=0;i<4;i++)items.push(slab(m,.32+(i%2)*.115,.036+Math.floor(i/2)*.058,.505,.103,.056,.155,0xc86245));
     if(items.length)this.industry.set(key(b),{kind:b.kind,items});
    }
-   m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));this.objects.add(m);if(floor>=0&&b.y>floor)m.visible=false;
+   m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));this.objects.add(m);if(floor!==SURFACE&&b.y>floor)m.visible=false;
   }
-  const gridPts=[];const y=(floor<0?0:floor)+.018;
-  for(let i=0;i<=W;i++)gridPts.push(i-.5,y,-.5,i-.5,y,H-.5);
-  for(let i=0;i<=H;i++)gridPts.push(-.5,y,i-.5,W-.5,y,i-.5);
-  const geom=new T.BufferGeometry();geom.setAttribute('position',new T.Float32BufferAttribute(gridPts,3));this.grid.add(new T.LineSegments(geom,new T.LineBasicMaterial({color:floor>0?0xf6dcac:0x7d5d50,transparent:true,opacity:floor>0?.48:.40,depthWrite:false})));
+  const gridPts:number[]=[];
+  for(const {x,y,z} of landCells){
+   if(floor!==SURFACE&&y!==floor)continue;
+   const d=.5,h=y+.018;
+   gridPts.push(x-d,h,z-d,x-d,h,z+d,x-d,h,z-d,x+d,h,z-d);
+   if(x===W-1||elevation(x+1,z)!==y)gridPts.push(x+d,h,z-d,x+d,h,z+d);
+   if(z===H-1||elevation(x,z+1)!==y)gridPts.push(x-d,h,z+d,x+d,h,z+d);
+  }
+  const geom=new T.BufferGeometry();geom.setAttribute('position',new T.Float32BufferAttribute(gridPts,3));this.grid.add(new T.LineSegments(geom,new T.LineBasicMaterial({color:0x7d5d50,transparent:true,opacity:.38,depthWrite:false})));
   if(overlay){
    const colors=[0xffdb90,0x456471];const combined=[[],[]] as number[][];
    const tile=(x:number,y:number,z:number,h:number,s:number)=>{const a=combined[s],d=.444; a.push(x-d,y+h,z-d,x-d,y+h,z+d,x+d,y+h,z+d,x-d,y+h,z-d,x+d,y+h,z+d,x+d,y+h,z-d);};
    for(let z=0;z<H;z++)for(let x=0;x<W;x++){
-    const y=floor<0?0:floor;const here=lookup(bs,{x,y,z});if(!here)tile(x,y,z,.024,lit(bs,{x,y,z},phase,.07)?0:1);
+    const y=elevation(x,z);const here=lookup(bs,{x,y,z});if(!here&&(floor===SURFACE||floor===y))tile(x,y,z,.024,lit(bs,{x,y,z},phase,.07)?0:1);
    }
-   for(const b of bs)if((floor<0||b.y<=floor)&&!b.site&&META[b.kind].roof)tile(b.x,b.y,b.z,1.006,lit(bs,b,phase)?0:1);
+   for(const b of bs)if((floor===SURFACE||b.y<=floor)&&!b.site&&META[b.kind].roof)tile(b.x,b.y,b.z,1.006,lit(bs,b,phase)?0:1);
    combined.forEach((a,i)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(a,3)); const m=new T.Mesh(g,new T.MeshBasicMaterial({color:colors[i],transparent:true,opacity:i?.31:.26,depthWrite:false,side:T.DoubleSide}));this.highlights.add(m);});
   }
  }
@@ -260,10 +287,10 @@ export class Scene{
   if(id===this.zoneId)return;this.zoneId=id;freeOverlay(this.zone);if(!isBuild(tool))return;
   const tones=[[],[],[]] as number[][];
   for(let z=0;z<H;z++)for(let x=0;x<W;x++){
-   const stack=bs.filter(b=>b.x===x&&b.z===z);const top=stack.reduce((v,b)=>Math.max(v,b.y+1),0);
-   const y=level<0?top:level;const p={x,y,z}, why=validation(bs,p,tool,bricks,facing);
-   if(level>=0&&stack.some(b=>b.y===level))continue;
-   const tone=tones[why?2:y?1:0], d=.445, k=.115, h=y+.024;
+   const stack=bs.filter(b=>b.x===x&&b.z===z);const base=elevation(x,z),top=stack.reduce((v,b)=>Math.max(v,b.y+1),base);
+   const y=level===SURFACE?top:level;const p={x,y,z}, why=validation(bs,p,tool,bricks,facing);
+   if(level!==SURFACE&&(y<base||stack.some(b=>b.y===y)||!ground(bs,p)))continue;
+   const tone=tones[why?2:y>base?1:0], d=.445, k=.115, h=y+.024;
    for(const dx of [-1,1])for(const dz of [-1,1]){
     const a=x+dx*d,b=z+dz*d;tone.push(a,h,b,a-dx*k,h,b,a,h,b,a,h,b-dz*k);
    }
@@ -278,8 +305,8 @@ export class Scene{
   // All meshes in this group own their baked geometry and share palette materials.
   this.trailMesh.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});this.trailMesh.clear();
   for(const p of Object.values(trails)){
-   if(level>=0&&p.y>level)continue;
-   const {x,y,z}=p,h=y+.034,upper=y>0;
+   if(level!==SURFACE&&p.y>level)continue;
+   const {x,y,z}=p,h=y+.034,upper=y>elevation(x,z);
    const trim=upper?0x806e58:0x8e6248,color=upper?0xb3a084:0xaf8665;
    slab(this.trailMesh,x,h,z,.64,.016,.64,trim);
    slab(this.trailMesh,x,h+.007,z,.565,.015,.565,color);
@@ -356,7 +383,7 @@ export class Scene{
   for(let i=0;i<this.settlers;i++){
    const worker=workers[i];if(!worker)continue;const a=this.agents[i],p=worker.pos,q=worker.route[0]??p;
    const active=worker.route.length>0, step=active?Math.min(.999,worker.step+(moving?fraction*1.25:0)):0;
-   a.g.visible=this.level<0||Math.min(p.y,q.y)<=this.level;
+   a.g.visible=this.level===SURFACE||Math.min(p.y,q.y)<=this.level;
    const pt=sampleWalk(this.blocks,p,q,step),wiggle=active&&moving?Math.sin(t*15+i):0;
    a.g.position.set(pt.x,pt.y+Math.abs(wiggle)*.022,pt.z);
    const from=walkPoint(this.blocks,p),to=walkPoint(this.blocks,q);if(to.x!==from.x||to.z!==from.z)a.g.rotation.y=Math.atan2(to.x-from.x,to.z-from.z);

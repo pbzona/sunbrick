@@ -2,7 +2,7 @@ import './style.css';
 import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
-import { W,H,MAX,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
+import { W,H,MIN,MAX,SURFACE,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
 import { newWorld,addSite,remove,unsupported,tick,day,phase,clock,stock,nextCold,isCold,buildingStatus,reach,foodDays,paintTrail,trailsOf,type World,type Good } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20h18V4h-5v5h-4v5H8v5H3Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="M3 6h18v12H3zM3 12h18M9 6v6m6 0v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
@@ -12,7 +12,7 @@ const tools:Tool[]=['path','room','stairs','deck','rack','kiln','depot','farm','
 const names:Record<Tool,string>={path:'Path',room:'Room',stairs:'Stairs',deck:'Deck',rack:'Drying rack',kiln:'Kiln',depot:'Storehouse',farm:'Food plot',heat:'Sun wall',awning:'Shade sail',nursery:'Nursery',inspect:'Inspect',remove:'Reclaim',pit:'Clay bank',brush:'Brushwood'};
 const keys:Partial<Record<Tool,string>>={path:'P',room:'1',stairs:'2',deck:'3',rack:'4',kiln:'5',depot:'6',farm:'7',heat:'8',awning:'9',nursery:'0',inspect:'V',remove:'X'};
 const nameGood:Record<Good,string>={brick:'Bricks',clay:'Clay',fuel:'Brushwood',food:'Food',green:'Dried bricks'};
-const tip:Partial<Record<Tool,string>>={path:'Drag to lay free paths. Geckos prefer faster routes.',room:'Six beds when reachable.',stairs:'Connect the foot to a path and the top to a roof or door.',deck:'A walkable support for the next floor.',rack:'Sun dries molded clay faster.',kiln:'Fires four bricks from dry clay and brushwood.',depot:'Stores local goods and supplies new construction.',farm:'Workers harvest food and carry it to a storehouse.',heat:'Stores solar warmth for homes next to it.',awning:'Casts shade without blocking the path below.',nursery:'Afternoon shade lets the colony welcome one more gecko per day.',inspect:'Pick a building or construction plan to see its status.',remove:'Cancel a plan or salvage part of a building.'};
+const tip:Partial<Record<Tool,string>>={path:'Drag to lay free paths. Geckos prefer faster routes.',room:'Six beds when reachable.',stairs:'Connect a lower tile to an upper terrace, roof, or door.',deck:'A walkable support for the next floor.',rack:'Sun dries molded clay faster.',kiln:'Fires four bricks from dry clay and brushwood.',depot:'Stores local goods and supplies new construction.',farm:'Workers harvest food and carry it to a storehouse.',heat:'Stores solar warmth for homes next to it.',awning:'Casts shade without blocking the path below.',nursery:'Afternoon shade lets the colony welcome one more gecko per day.',inspect:'Pick a building or construction plan to see its status.',remove:'Cancel a plan or salvage part of a building.'};
 const categories=[{id:'routes',name:'Routes',icon:'path',tools:['path','stairs','deck']},{id:'homes',name:'Homes',icon:'room',tools:['room','heat','awning','nursery']},{id:'works',name:'Works',icon:'kiln',tools:['rack','kiln','depot']},{id:'food',name:'Food',icon:'farm',tools:['farm']}] as const;
 type Category=typeof categories[number]['id'];
 const categoryOf=(tool:Tool)=>categories.find(c=>(c.tools as readonly Tool[]).includes(tool));
@@ -45,7 +45,7 @@ $('app').innerHTML=`
    <div class="camera-tools" role="group" aria-label="Camera controls"><button id="left" class="square" title="Orbit left (Q)" aria-label="Orbit left">${icon('rotate')}</button><button id="right" class="square" title="Orbit right (E)" aria-label="Orbit right"><span class="flip">${icon('rotate')}</span></button><button id="zoom-in" class="square" aria-label="Zoom in">${icon('plus')}</button><button id="zoom-out" class="square" aria-label="Zoom out">${icon('minus')}</button><button id="home" class="square" title="Center camera" aria-label="Center camera">${icon('home')}</button></div>
    <dl class="bindings"><div><dt>Pan</dt><dd>WASD · Shift faster</dd></div><div><dt>Orbit / zoom</dt><dd>Drag / Scroll</dd></div><div><dt>Rotate preview</dt><dd>R / Shift+R</dd></div><div><dt>Pause / inspect</dt><dd>Space / V</dd></div><div><dt>Sun overlay</dt><dd>H</dd></div></dl>
    <button id="labels-toggle" class="soft-button" aria-pressed="false">Show facility labels</button>
-   <details class="help"><summary>How the town works</summary><p>Geckos haul bricks to blueprints. Click a blueprint using Inspect to prioritize it. Drying racks work faster in sun; kilns burn brushwood. Flat roofs support buildings, decking, and paths.</p></details>
+   <details class="help"><summary>How the town works</summary><p>Geckos haul bricks to blueprints. Click a blueprint using Inspect to prioritize it. Drying racks work faster in sun; kilns burn brushwood. Place stairs on the lower side of a cliff with the arrow facing the upper bench. Flat roofs support buildings, decking, and paths.</p></details>
    <button id="reset" class="soft-button reset" title="Reset settlement">${icon('reset')} Reset settlement</button>
   </section>
   <svg class="inspect-leader" id="inspect-leader" width="100%" height="100%" aria-hidden="true" hidden><path/><circle r="3"/></svg>
@@ -57,15 +57,15 @@ $('app').innerHTML=`
    <div id="build-tray" class="build-tray plate" aria-label="Building choices" hidden>${categories.map(c=>`<div data-tray="${c.id}" class="tray-group" hidden>${c.tools.map(toolButton).join('')}</div>`).join('')}</div>
    <nav class="build-dock plate" aria-label="Build categories">${categories.map(c=>`<button class="dock-tab" data-category="${c.id}" type="button" aria-controls="build-tray" aria-expanded="false">${icon(c.icon)}<span>${c.name}</span></button>`).join('')}<span class="dock-rule"></span><button class="dock-tab utility" data-tool="inspect" type="button" title="Inspect (V)">${icon('inspect')}<span>Inspect</span></button><button class="dock-tab utility" data-tool="remove" type="button" title="Reclaim (X)">${icon('remove')}<span>Reclaim</span></button></nav>
   </div>
-  <div class="site-label"><span class="kicker">SUNBRICK</span><strong>Ochre Shelf</strong><div id="tile-legend" class="tile-legend" hidden><i></i> Ground <i></i> Roof <i></i> Blocked</div></div>
-  <div class="viewtools plate" role="group" aria-label="Map and build levels"><button id="overlay" class="square sun-toggle" title="Sun map and forecast (H toggles overlay)" aria-label="Sun map and forecast" aria-controls="sun-panel" aria-expanded="false">${icon('sun')}</button><label class="layer">${icon('layers')}<select id="floor" aria-label="Build level"><option value="-1">Surface</option>${Array.from({length:MAX+1},(_,i)=>`<option value="${i}">${i===0?'Ground only':'Level '+i}</option>`).join('')}</select></label></div>
+  <div class="site-label"><span class="kicker">SUNBRICK</span><strong>Ochre Shelf</strong><div id="tile-legend" class="tile-legend" hidden><i></i> Terrain <i></i> Roof <i></i> Blocked</div></div>
+  <div class="viewtools plate" role="group" aria-label="Map and build levels"><button id="overlay" class="square sun-toggle" title="Sun map and forecast (H toggles overlay)" aria-label="Sun map and forecast" aria-controls="sun-panel" aria-expanded="false">${icon('sun')}</button><label class="layer">${icon('layers')}<select id="floor" aria-label="Build level"><option value="${SURFACE}">Surface</option>${Array.from({length:MAX-MIN+1},(_,i)=>`<option value="${i+MIN}">Level ${i+MIN}</option>`).join('')}</select></label></div>
   <section id="sun-panel" class="popover plate sun-panel" aria-label="Sun map and forecast" hidden><div class="popover-head"><div><span id="forecast-mode" class="kicker"></span><h2>Sun map</h2></div><button class="square small" data-close="sun" aria-label="Close sun map">${icon('close')}</button></div><div id="phases" class="phases"><button data-phase="-1">Live</button>${PHASES.map((p,i)=>`<button data-phase="${i}">${p.label}</button>`).join('')}</div><div class="sun-foot"><button id="sun-tint" class="soft-button" aria-pressed="false">Show sun overlay</button><span>Preview doesn’t change time.</span></div></section>
  </div>
 </main>`;
 const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v1';
 let world=newWorld();
 if(!test)try{const saved=JSON.parse(localStorage.getItem(STORE)??'null') as World|null;if(saved&&Array.isArray(saved.blocks)&&Array.isArray(saved.agents)&&saved.facilities&&saved.sites&&Number.isFinite(saved.time)&&saved.blocks.some(b=>b.kind==='depot'&&b.fixed))world=saved;}catch{/* optional storage */}
-let speed=test?0:1, beforePause=1, tool:Tool='inspect',facing:Facing=2,floor=-1,previewPhase=-1,overlay=false;
+let speed=test?0:1, beforePause=1, tool:Tool='inspect',facing:Facing=2,floor=SURFACE,previewPhase=-1,overlay=false;
 const orientations:Partial<Record<Kind,Facing>>={stairs:0};
 let hover:Pos|null=null,selected:Pos|null=null,scene:Scene|undefined,cursor:{x:number,y:number}|undefined,shownPhase=-2,shownBlocks:Block[]|null=null,lastSave=0,refreshAt=0;
 let timer:number|undefined;
@@ -118,7 +118,7 @@ function positionInspector(){
  const dot=inspectLeader.querySelector('circle')!;dot.setAttribute('cx',String(p.x));dot.setAttribute('cy',String(p.y));inspectLeader.removeAttribute('hidden');
 }
 function labels(){if(!scene)return;
- for(const {b,el} of pinned){const p=scene.project(b.x,b.y+(b.site?.62:height(b.kind)+.22),b.z);el.style.left=p.x+'px';el.style.top=p.y+'px';el.hidden=p.x<25||p.x>scene.viewWidth-25||p.y<53||p.y>scene.viewHeight-24||floor>=0&&b.y>floor;}
+ for(const {b,el} of pinned){const p=scene.project(b.x,b.y+(b.site?.62:height(b.kind)+.22),b.z);el.style.left=p.x+'px';el.style.top=p.y+'px';el.hidden=p.x<25||p.x>scene.viewWidth-25||p.y<53||p.y>scene.viewHeight-24||floor!==SURFACE&&b.y>floor;}
  if(hover&&(isBuild(tool)||tool==='path')){const p=scene.project(hover.x,hover.y+.025,hover.z);const el=$('target-pin');el.style.left=p.x+'px';el.style.top=p.y+'px';}
  positionInspector();
 }
@@ -146,7 +146,7 @@ function updateHUD(){
  const tint=overlay||previewPhase>=0;$('overlay').dataset.lit=String(tint);
  $('sun-tint').setAttribute('aria-pressed',String(tint));$('sun-tint').textContent=tint?'Hide sun overlay':'Show sun overlay';
  const chosen=selected&&lookup(world.blocks,selected),trail=selected&&trailsOf(world)[key(selected)];
- inspectCard.hidden=!!popup||tool!=='inspect'||!selected||(!chosen&&!trail)||floor>=0&&selected.y>floor;
+ inspectCard.hidden=!!popup||tool!=='inspect'||!selected||(!chosen&&!trail)||floor!==SURFACE&&selected.y>floor;
  if(!inspectCard.hidden&&selected){
   $('inspected-tile').textContent=`${address(selected)} · L${selected.y}`;
   let content='';
@@ -209,7 +209,7 @@ function applyPath(tiles:Pos[]){
 }
 function extendPath(p:Pos){
  if(!stroke)return;
- const previous=strokeLast??p;
+ const previous=strokeLast?.y===p.y?strokeLast:p;
  for(const n of traceCells(previous,p))stroke.set(key(n),n);
  strokeLast=p;hover=p;placement();
 }
@@ -226,7 +226,7 @@ function setSpeed(value:number){if(value)beforePause=value;speed=value;updateHUD
 function orbit(delta:number){scene?.orient(delta);hover=null;placement();}
 function zoom(f:number){if(!scene)return;scene.zoom=Math.min(2.8,Math.max(.46,scene.zoom*f));scene.cameraUpdate();hover=null;placement();}
 $('priority').onclick=()=>{if(!selected)return;const s=world.sites[key(selected)];if(!s)return;s.priority=!s.priority;save();rebuildPins();updateHUD();};
-$('reset').onclick=()=>{if(!window.confirm('Start a fresh colony on Ochre Shelf? This replaces the current settlement.'))return;world=newWorld();setPopup(null);selected=null;hover=null;previewPhase=-1;floor=-1;$<HTMLSelectElement>('floor').value='-1';setSpeed(1);redraw(true);choose('inspect');};
+$('reset').onclick=()=>{if(!window.confirm('Start a fresh colony on Ochre Shelf? This replaces the current settlement.'))return;world=newWorld();setPopup(null);selected=null;hover=null;previewPhase=-1;floor=SURFACE;$<HTMLSelectElement>('floor').value=String(SURFACE);setSpeed(1);redraw(true);choose('inspect');};
 document.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach(el=>el.onclick=()=>{erasePath=el.dataset.brush==='erase';placement();});
 $('facing').onclick=()=>changeFacing();$('left').onclick=()=>orbit(-Math.PI/4);$('right').onclick=()=>orbit(Math.PI/4);$('zoom-in').onclick=()=>zoom(1.23);$('zoom-out').onclick=()=>zoom(1/1.23);$('home').onclick=()=>{scene?.home();hover=null;placement();};
 function toggleSunTint(){if(previewPhase>=0){previewPhase=-1;overlay=false;}else overlay=!overlay;redraw(true);updateHUD();placement();}
@@ -274,7 +274,7 @@ if(scene){
  });
  canvas.addEventListener('pointermove',e=>{const x=e.clientX,y=e.clientY;if(!drag){sample(x,y);return;}if(drag.id!==e.pointerId)return;
   if(drag.paint){
-   cursor={x,y};const p=scene!.pick(x,y,world.blocks,'path',strokeLast?.y??floor);
+   cursor={x,y};const p=scene!.pick(x,y,world.blocks,'path',floor);
    if(p&&(!strokeLast||key(p)!==key(strokeLast)))extendPath(p);
    return;
   }
@@ -286,7 +286,7 @@ if(scene){
   if(!drag||drag.id!==e.pointerId)return;
   const click=!drag.move&&drag.click&&!drag.pan&&!cancel,paint=drag.paint;drag=null;pointerHeld=false;
   if(paint){
-   if(!cancel&&stroke){const p=scene!.pick(e.clientX,e.clientY,world.blocks,'path',strokeLast?.y??floor);if(p)extendPath(p);}
+   if(!cancel&&stroke){const p=scene!.pick(e.clientX,e.clientY,world.blocks,'path',floor);if(p)extendPath(p);}
    const tiles=stroke?[...stroke.values()]:[];stroke=null;strokeLast=null;
    if(!cancel&&tiles.length)applyPath(tiles);else placement();return;
   }
