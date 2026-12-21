@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,phase,phaseAt,day,nextCold,isCold,buildingStatus,intakeSummary,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
-import {key,lit,type Block} from '../src/sim';
+import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,buildingStatus,intakeSummary,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
 
@@ -96,6 +96,7 @@ test('bank intake is reachable, draws finite water, hauls it to storage, and rep
 test('zero stream flow stops refill and caps total water drawn to existing finite basin supply',()=>{
  const w=newWorld(),intake=building(w,'intake'),id=key(intake);
  w.streamFlow=0;
+ w.waterReserve=100;
  w.facilities[id].supply=6;
  assert.match(buildingStatus(w,intake),/6 \/ 16 basin supply/);
  assert.match(buildingStatus(w,intake),/Refill 0\/hr \(stream dry\)/);
@@ -126,6 +127,7 @@ test('disconnecting the bank intake stops access and prevents further water draw
 test('save and reload mid-haul preserves water stock, cargo, and basin supply without duplication',()=>{
  const w=newWorld(),intake=building(w,'intake'),id=key(intake);
  w.streamFlow=0;
+ w.waterReserve=100;
  w.facilities[id].supply=12;
  let midHaul=false;
  for(let i=0;i<600;i++){
@@ -218,4 +220,77 @@ test('reclaiming a cistern with water inside salvages half its bricks and drains
  assert.equal(waterCapacity(w),0);
  assert.equal(stock(w).water,0);
  assert.match(w.notice,/15 water drained/);
+});
+
+test('food plot growth stops when soil dries and resumes on irrigation without double spending',()=>{
+ const w=newWorld(),tank=building(w,'cistern'),farms=w.blocks.filter(b=>b.kind==='farm');
+ assert.equal(farms.length,2);
+ const f0=w.facilities[key(farms[0])],f1=w.facilities[key(farms[1])];
+ // Pause stream & empty cistern so we control water precisely.
+ w.streamFlow=0;w.facilities[key(building(w,'intake'))].supply=0;
+ w.facilities[key(tank)].stock.water=0;
+ f0.growth=.2;f0.moisture=.05;
+ f1.growth=.2;f1.moisture=0;
+ w.time=11*HOUR;
+ // Run until f0 dries completely; f1 has dry soil so its growth must stay stuck at 0.2.
+ run(w,5);
+ assert.equal(f0.moisture,0);
+ assert.equal(f1.growth,.2);
+ const stalledGrowth=f0.growth!;
+ assert.ok(stalledGrowth>.2&&stalledGrowth<1);
+ // Further daytime ticks with dry soil produce zero growth.
+ run(w,6);
+ assert.equal(f0.growth,stalledGrowth);
+ assert.equal(f1.growth,.2);
+ assert.match(buildingStatus(w,farms[0]),/Dry soil/);
+ // Supply exactly 1 unit of water to the nearby cistern: only ONE plot can irrigate (no double spending).
+ w.facilities[key(tank)].stock.water=IRRIGATION_COST;
+ tick(w,.125);
+ assert.equal(w.facilities[key(tank)].stock.water,0);
+ const irrigatedCount=[f0,f1].filter(f=>(f.moisture??0)>0).length;
+ assert.equal(irrigatedCount,1,'only one plot receives the single available unit of water');
+ // The newly irrigated plot resumes growing; the dry plot remains stalled.
+ run(w,3);
+ assert.ok((f0.growth??0)>stalledGrowth);
+ assert.equal(f1.growth,.2);
+ // Explicitly calling irrigatePlot again on an already-moist plot does not double spend.
+ w.facilities[key(tank)].stock.water=5;
+ assert.equal(irrigatePlot(w,farms[0]),false);
+ assert.equal(w.facilities[key(tank)].stock.water,5);
+});
+
+test('drinking water reserve blocks irrigation from spending reserved water',()=>{
+ const w=newWorld(),tank=building(w,'cistern'),farm=w.blocks.find(b=>b.kind==='farm')!;
+ w.streamFlow=0;w.facilities[key(building(w,'intake'))].supply=0;
+ w.facilities[key(tank)].stock.water=12;
+ w.waterReserve=12;
+ const f=w.facilities[key(farm)];f.growth=0;f.moisture=0;
+ w.time=11*HOUR;
+ run(w,5);
+ assert.equal(w.facilities[key(tank)].stock.water,12);
+ assert.equal(f.moisture,0);
+ assert.equal(f.growth,0);
+ assert.match(buildingStatus(w,farm),/drinking water reserve active/);
+ // Raising cistern water above reserve lets irrigation use only the surplus.
+ w.facilities[key(tank)].stock.water=13;
+ tick(w,.125);
+ assert.equal(w.facilities[key(tank)].stock.water,12);
+ assert.ok((f.moisture??0)>0);
+});
+
+test('starting farms stay viable and placement preview distinguishes irrigated from dry tiles',()=>{
+ const w=newWorld();
+ const farms=w.blocks.filter(b=>b.kind==='farm');
+ for(const plot of farms)assert.equal(isIrrigatedTile(w.blocks,plot),true);
+ assert.equal(isIrrigatedTile(w.blocks,{x:0,y:0,z:0}),false);
+ // Run across multiple days and confirm starting farms keep harvesting and feeding the colony.
+ const initialFood=stored(w,'food');
+ let harvests=0;
+ for(let i=0;i<1400;i++){
+  const prev=farms.map(b=>w.facilities[key(b)].stock.food);
+  tick(w,.125);
+  farms.forEach((b,idx)=>{if(w.facilities[key(b)].stock.food>prev[idx])harvests++;});
+ }
+ assert.ok(harvests>=3,'starting farms should harvest repeatedly using nearby cistern water');
+ assert.ok(stored(w,'food')>=initialFood-6,'colony pantry stays healthy');
 });

@@ -24,6 +24,9 @@ export const sides=(p:Pos)=>[{...p,x:p.x-1},{...p,x:p.x+1},{...p,z:p.z-1},{...p,
 export const inside=(p:Pos)=>inBounds(p.x,p.z)&&p.y>=MIN&&p.y<=MAX;
 export const camp={x:5,y:0,z:8};
 export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:5,y:0,z:3,kind:'kiln',fixed:true}];
+export const IRRIGATION_RANGE=3;
+export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&b.y===p.y&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=IRRIGATION_RANGE);
+export const isIrrigatedTile=(bs:Block[],p:Pos)=>irrigationSources(bs,p).length>0;
 export const lookup=(bs:Block[],p:Pos)=>bs.find(b=>key(b)===key(p));
 export const ground=(bs:Block[],p:Pos)=>{const below=lookup(bs,up(p,-1));return inBounds(p.x,p.z)&&(p.y===elevation(p.x,p.z)||p.y>elevation(p.x,p.z)&&!!(below&&!below.site&&META[below.kind].roof));};
 export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0){

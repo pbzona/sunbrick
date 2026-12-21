@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type Pos,type Tool,type Facing, key,sides,links,paths,validation,lit,META, orientation,walkable,camp } from './sim';
+import { type Block,type Pos,type Tool,type Facing, key,sides,links,paths,validation,lit,META, orientation,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','green','brick','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -8,12 +8,13 @@ export const HOUR=4;
 export const BATCH=4, MAX_POP=18;
 export const INTAKE_CAPACITY=16, INTAKE_START_SUPPLY=12, INTAKE_DRAW=4, INTAKE_REFILL_RATE=.5;
 export const CISTERN_CAPACITY=24, WATER_PER_GECKO_DAY=1;
+export const IRRIGATION_COST=1, FARM_DRY_RATE=1/18;
 const BINS=32;
-export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, supply?:number};
+export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, moisture?:number, supply?:number};
 export type Site={delivered:number,progress:number,priority:boolean};
 export type Job={type:'haul',from:string,to:string,good:Good,amount:number,picked:boolean}|{type:'work',at:string,left:number};
 export type Agent={id:number,pos:Pos,route:Pos[],step:number,trailVersion?:number,job?:Job,cargo?:{good:Good,amount:number}};
-export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],time:number,streamFlow:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
+export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],time:number,streamFlow:number,waterReserve:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
 const facility=(stock:Partial<Stock>={}):Facility=>({stock:{...blank(),...stock},drying:0,firing:0,heat:50});
 const pos=(x:number,y:number,z:number):Pos=>({x,y,z});
 const createAgent=(id:number,p:Pos=camp):Agent=>({id,pos:p,route:[],step:0});
@@ -30,8 +31,8 @@ export function newWorld():World{
   {...pos(3,-2,12),kind:'intake',facing:2,fixed:true},
  ];
  const starterTrail=[pos(5,0,8),pos(5,0,7),pos(5,0,6),pos(4,0,6)];
- const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]].map(([x,z],i)=>createAgent(i,pos(x,0,z))),time:7*HOUR,streamFlow:1,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
- for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
+ const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]].map(([x,z],i)=>createAgent(i,pos(x,0,z))),time:7*HOUR,streamFlow:1,waterReserve:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
+ for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
  return w;
 }
 export function serializeWorld(w:World){return JSON.stringify(w);}
@@ -40,12 +41,13 @@ export function deserializeWorld(raw:string|null):World|null{
  try{
   const saved=JSON.parse(raw) as World|null;
   if(!saved||!Array.isArray(saved.blocks)||!Array.isArray(saved.agents)||!saved.facilities||!saved.sites)return null;
-  if(!Number.isFinite(saved.time)||!Number.isFinite(saved.streamFlow))return null;
+  if(!Number.isFinite(saved.time)||!Number.isFinite(saved.streamFlow)||!Number.isFinite(saved.waterReserve))return null;
   if(!saved.blocks.some(b=>b.kind==='depot'&&b.fixed))return null;
   for(const f of Object.values(saved.facilities)){
    if(!f?.stock)return null;
    for(const g of GOODS)if(!Number.isFinite(f.stock[g]))return null;
    if(f.supply!==undefined&&!Number.isFinite(f.supply))return null;
+   if(f.moisture!==undefined&&!Number.isFinite(f.moisture))return null;
   }
   return saved;
  }catch{return null;}
@@ -202,7 +204,7 @@ function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
 }
 function finishWork(w:World,id:string){
  const b=nav(w).byKey.get(id);if(!b)return;
- if(b.site){delete w.sites[id];w.facilities[id]={...facility(),growth:b.kind==='farm'?0:undefined,supply:b.kind==='intake'?0:undefined};w.blocks=w.blocks.map(x=>x===b?{...x,site:false}:x);pruneTrails(w);w.notice=`${META[b.kind].name} completed.`;return;}
+ if(b.site){delete w.sites[id];w.facilities[id]={...facility(),growth:b.kind==='farm'?0:undefined,moisture:b.kind==='farm'?0:undefined,supply:b.kind==='intake'?0:undefined};w.blocks=w.blocks.map(x=>x===b?{...x,site:false}:x);pruneTrails(w);w.notice=`${META[b.kind].name} completed.`;return;}
  const f=w.facilities[id];
  if(b.kind==='pit')f.stock.clay+=4;
  if(b.kind==='brush')f.stock.fuel+=2;
@@ -265,13 +267,34 @@ function dawn(w:World){
  else if(w.cold)w.notice=`${w.cold} geckos slept cold. A sun-facing wall beside a home can store extra warmth.`;
  else w.notice='The colony is fed and warm.';
 }
+export function irrigatePlot(w:World,plot:Block){
+ if(plot.kind!=='farm'||plot.site||!reach(w,plot))return false;
+ const f=w.facilities[key(plot)];if(!f||(f.moisture??0)>0)return false;
+ const surplus=waterStored(w,true)-Math.max(0,w.waterReserve);
+ if(surplus<IRRIGATION_COST)return false;
+ const candidates=irrigationSources(complete(w),plot).filter(c=>reach(w,c)&&(w.facilities[key(c)]?.stock.water??0)>=IRRIGATION_COST);
+ candidates.sort((a,b)=>(Math.abs(a.x-plot.x)+Math.abs(a.z-plot.z))-(Math.abs(b.x-plot.x)+Math.abs(b.z-plot.z)));
+ const source=candidates[0];if(!source)return false;
+ w.facilities[key(source)].stock.water-=IRRIGATION_COST;
+ f.moisture=1;
+ return true;
+}
 export function tick(w:World,dt:number){
  const was=phase(w),prior=hour(w);w.time+=dt;const p=phase(w),sun=p!==3,heavy=isCold(w);
  const bs=complete(w),routeMap=nav(w);
  let warm=0;
  for(const b of bs){
   const f=w.facilities[key(b)];if(!f)continue;
-  if(b.kind==='farm'&&sun)f.growth=Math.min(1,(f.growth??0)+dt*(lit(bs,b,p,.19)?1:.55)*(heavy?.73:1)/11);
+  if(b.kind==='farm'){
+   if((f.growth??0)<1&&(f.moisture??0)<=0)irrigatePlot(w,b);
+   if(sun&&(f.moisture??0)>0){
+    const direct=lit(bs,b,p,.19);
+    if((f.growth??0)<1){
+     f.growth=Math.min(1,(f.growth??0)+dt*(direct?1:.55)*(heavy?.73:1)/11);
+     f.moisture=Math.max(0,(f.moisture??0)-dt*(direct?1:.6)*FARM_DRY_RATE);
+    }
+   }
+  }
   if(b.kind==='intake'&&w.streamFlow>0)f.supply=Math.min(INTAKE_CAPACITY,(f.supply??0)+INTAKE_REFILL_RATE*w.streamFlow*dt);
   if(f.drying>0){f.drying+=dt*(sun?(lit(bs,b,p,.28)?1:.34)*(heavy?.75:1):.12);if(f.drying>=11){f.drying=0;f.stock.green+=BATCH;}}
   if(f.firing>0){f.firing-=dt;if(f.firing<=0){f.firing=0;f.stock.brick+=BATCH;w.produced+=BATCH;}}
@@ -313,6 +336,17 @@ export const buildingStatus=(w:World,b:Block)=>{
  if(b.kind==='intake')return `${intakeSummary(w,f)}${f.stock.water>0?` · ${f.stock.water} ready to haul`:''}`;
  if(b.kind==='room'||b.kind==='heat')return `${Math.round(f.heat)} warmth stored${b.kind==='room'?' · 6 beds':''}`;
  if(b.kind==='nursery')return lit(complete(w),b,2)?'Afternoon sun · no growth bonus':'Afternoon shade · supports one extra newcomer per day';
- return b.kind==='pit'?`${f.stock.clay} clay ready to haul`:b.kind==='brush'?`${f.stock.fuel} fuel ready to haul`:b.kind==='farm'?f.stock.food>0?`${f.stock.food} food ready to haul`:`Crop growth · ${Math.round((f.growth??0)*100)}%`:b.kind==='stairs'?'Geckos can climb from the lower end':'Connected to the gate';
+ if(b.kind==='farm'){
+  if(f.stock.food>0)return `${f.stock.food} food ready to haul`;
+  if((f.growth??0)>=1)return 'Ripe · waiting for harvest';
+  if((f.moisture??0)<=0){
+   const nearby=irrigationSources(complete(w),b).filter(c=>reach(w,c));
+   if(!nearby.length)return `Dry soil · place a cistern within ${IRRIGATION_RANGE} tiles`;
+   if(waterStored(w,true)>0&&waterStored(w,true)<=w.waterReserve)return 'Dry soil · drinking water reserve active';
+   return 'Dry soil · waiting for water in nearby cistern';
+  }
+  return `Irrigated (${Math.round((f.moisture??0)*100)}% soil) · Crop growth ${Math.round((f.growth??0)*100)}%`;
+ }
+ return b.kind==='pit'?`${f.stock.clay} clay ready to haul`:b.kind==='brush'?`${f.stock.fuel} fuel ready to haul`:b.kind==='stairs'?'Geckos can climb from the lower end':'Connected to the gate';
 };
 export const foodDays=(w:World)=>stored(w,'food')/w.agents.length;

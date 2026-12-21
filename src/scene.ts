@@ -4,7 +4,7 @@ import { CISTERN_CAPACITY,INTAKE_CAPACITY,type Agent,type Good,type World } from
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,SURFACE,elevation,ground,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,SURFACE,elevation,ground,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 export const height=(kind:Block['kind'])=>(({intake:.82,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,food:0xa0b967,water:0x29b7cc};
@@ -119,16 +119,7 @@ function model(kind:Block['kind']){
   part(g,cyl,.375,.14,.7,.073,.009,.073,palette.dark);
   return g;
  }
- if(kind==='farm'){
-  slab(g,0,.04,0,.89,.08,.89,0x946046);
-  for(let x=-1;x<=1;x++)for(let z=-1;z<=1;z++){
-   slab(g,x*.26,.081,z*.255,.214,.034,.207,0x824d3a);
-   const c=(x+z)%2===0?0x728053:0xa1a761;
-   oval(g,x*.26,.156,z*.255,.075,.075,.067,c);
-   oval(g,x*.26+.048,.182,z*.255+.025,.046,.04,.046,0xaeb670);
-  }
-  return g;
- }
+ if(kind==='farm')return farmPlot().group;
  if(kind==='pit'||kind==='brush'){
   slab(g,0,.035,0,.88,.07,.88,kind==='pit'?0xb5725d:0xac925e);
   for(let i=0;i<6;i++){
@@ -188,6 +179,40 @@ function batch(root:T.Group){
   const o=new T.Mesh(geo,m);o.castShadow=cast;o.receiveShadow=true;root.add(o);
  }
 }
+// Bake the nine planting positions once. The leaves grow from the bed surface,
+// so scaling a layer never shifts the roots or changes the tile footprint.
+function farmLayer(draw:(g:T.Group,x:number,z:number)=>void){
+ const g=new T.Group();
+ for(let x=-1;x<=1;x++)for(let z=-1;z<=1;z++)draw(g,x*.26,z*.255);
+ batch(g);return g.children[0] as T.Mesh;
+}
+const beds=farmLayer((g,x,z)=>slab(g,x,.081,z,.224,.034,.217,0x59382c));
+const greens=farmLayer((g,x,z)=>oval(g,x,.063,z,.089,.078,.081,0x579044));
+const shoots=farmLayer((g,x,z)=>{
+ for(const d of [-1,1])oval(g,x+d*.048,.065,z+d*.033,.041,.076,.041,0xa0c95c).rotation.z=-d*.6;
+});
+const dryPlot={soil:mat(0xdfb176),leaves:mat(0x9a7a44),tips:mat(0xc4a062)};
+function farmPlot(){
+ const group=new T.Group(),soil=beds.clone(),leaves=greens.clone(),tips=shoots.clone();
+ slab(group,0,.04,0,.89,.08,.89,0x946046);
+ leaves.position.y=tips.position.y=.098;
+ group.add(soil,leaves,tips);
+ return {group,soil,leaves,tips};
+}
+function irrigationOverlay(group:T.Group,tiles:Pos[]){
+ if(!tiles.length)return;
+ const faces:number[]=[],edges:number[]=[];
+ for(const {x,y,z} of tiles){
+  const h=y+.058,d=.459;
+  const a=[x-d,h,z-d],b=[x-d,h,z+d],c=[x+d,h,z+d],e=[x+d,h,z-d];
+  faces.push(...a,...b,...c,...a,...c,...e);
+  edges.push(...a,...b,...b,...c,...c,...e,...e,...a);
+ }
+ const geometry=(points:number[])=>new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points,3));
+ const fill=new T.Mesh(geometry(faces),new T.MeshBasicMaterial({color:0x098c93,transparent:true,opacity:.51,depthWrite:false}));
+ const rim=new T.LineSegments(geometry(edges),new T.LineBasicMaterial({color:0x87f8dd,transparent:true,opacity:.89,depthWrite:false}));
+ fill.renderOrder=1;rim.renderOrder=2;group.add(fill,rim);
+}
 function freeOverlay(group:T.Group){
  group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Line){o.geometry.dispose();if(!Array.isArray(o.material))o.material.dispose();}});
  group.clear();
@@ -207,7 +232,7 @@ export class Scene{
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX-.35,-.25,CZ+.68); viewWidth=1; viewHeight=1;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=SURFACE; phase=2; previewId=''; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group}>(); buildingCache=new Map<Block['kind'],T.Group>();
+ overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
@@ -294,9 +319,11 @@ export class Scene{
  }
  inGrid(x:number,y:number,z:number){return x>=0&&z>=0&&x<W&&z<H?{x,y,z}:null;}
  rebuild(bs:Block[],phase:number,overlay:boolean,floor:number){
+  if(this.blocks!==bs)this.previewId=undefined;
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   for(const b of bs){
-   const m=b.site?new T.Group():this.building(b.kind).clone();
+   const plot=!b.site&&b.kind==='farm'?farmPlot():undefined;
+   const m=b.site?new T.Group():plot?.group??this.building(b.kind).clone();
    if(b.site){for(const x of [-.405,.405])for(const z of [-.405,.405])slab(m,x,.148,z,.049,.3,.049,0x724d38);
     for(const x of [-.41,.41])slab(m,x,.18,0,.025,.025,.82,0xefbd80);
     for(const z of [-.41,.41])slab(m,0,.18,z,.82,.025,.025,0xefbd80);
@@ -321,7 +348,7 @@ export class Scene{
       jar(jug,0,0,0,.24);part(jug,cyl,0,.155,0,.084,.034,.084,palette.teal);items.push(jug);
      }
     }
-    if(items.length)this.industry.set(key(b),{kind:b.kind,items,basin});
+    if(items.length||plot)this.industry.set(key(b),{kind:b.kind,items,basin,plot});
    }
    m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));this.objects.add(m);if(floor!==SURFACE&&b.y>floor)m.visible=false;
   }
@@ -346,18 +373,20 @@ export class Scene{
  }
  angle(kind:Block['kind'],facing:Facing){return (kind==='stairs'?-facing:2-facing)*Math.PI/2;}
  placementGrid(bs:Block[],tool:Tool,bricks:number,level:number,facing:Facing){
-  const id=`${bs.map(b=>key(b)+b.kind+orientation(b)).join(';')}/${tool}/${bricks}/${level}/${facing}`;
+  const id=`${bs.map(b=>key(b)+b.kind+orientation(b)+(b.site?'plan':'')).join(';')}/${tool}/${bricks}/${level}/${facing}`;
   if(id===this.zoneId)return;this.zoneId=id;freeOverlay(this.zone);if(!isBuild(tool))return;
-  const tones=[[],[],[]] as number[][];
+  const tones=[[],[],[]] as number[][],irrigated:Pos[]=[];
   for(let z=0;z<H;z++)for(let x=0;x<W;x++){
    const stack=bs.filter(b=>b.x===x&&b.z===z);const base=elevation(x,z),top=stack.reduce((v,b)=>Math.max(v,b.y+1),base);
    const y=level===SURFACE?top:level;const p={x,y,z}, why=validation(bs,p,tool,bricks,facing);
    if(level!==SURFACE&&(y<base||stack.some(b=>b.y===y)||!ground(bs,p)))continue;
+   if(tool==='farm'&&!why&&isIrrigatedTile(bs,p))irrigated.push(p);
    const tone=tones[why?2:y>base?1:0], d=.445, k=.115, h=y+.024;
    for(const dx of [-1,1])for(const dz of [-1,1]){
     const a=x+dx*d,b=z+dz*d;tone.push(a,h,b,a-dx*k,h,b,a,h,b,a,h,b-dz*k);
    }
   }
+  irrigationOverlay(this.zone,irrigated);
   tones.forEach((pts,i)=>{
    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pts,3));
    const line=new T.LineSegments(g,new T.LineBasicMaterial({color:[0xe3f5c5,0xb1efd2,0x964e47][i],transparent:true,opacity:[.7,.97,.7][i],depthWrite:false}));line.renderOrder=3;this.zone.add(line);
@@ -413,6 +442,17 @@ export class Scene{
    const loop=new T.LineLoop(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:c,depthTest:false,transparent:true,opacity:.92}));loop.renderOrder=5;this.ghost.add(loop);
    const tile=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshBasicMaterial({color:c,transparent:true,opacity:.14,depthWrite:false}));tile.rotation.x=-Math.PI/2;tile.position.set(x,y,z);this.ghost.add(tile);
   };
+  if(tool==='cistern'){
+   const reach:Pos[]=[];
+   for(let dx=-IRRIGATION_RANGE;dx<=IRRIGATION_RANGE;dx++){
+    const span=IRRIGATION_RANGE-Math.abs(dx);
+    for(let dz=-span;dz<=span;dz++){
+     const tile={x:p.x+dx,y:p.y,z:p.z+dz};
+     if(ground(this.blocks,tile))reach.push(tile);
+    }
+   }
+   irrigationOverlay(this.ghost,reach);
+  }
   const placing=isBuild(tool);
   floor(p.x,p.y+(placing?.038:1.027),p.z,.96,color);
   if(!placing){const box=new T.EdgesGeometry(new T.BoxGeometry(.98,.98,.98));const edge=new T.LineSegments(box,new T.LineBasicMaterial({color:tool==='remove'?0xfea18a:color,transparent:true,opacity:.88}));edge.position.set(p.x,p.y+.5,p.z);this.ghost.add(edge);return;}
@@ -442,6 +482,16 @@ export class Scene{
   this.stream.visible=world.streamFlow>0;
   if(moving)this.stream.current.value=t;
   for(const [key,work] of this.industry){const f=world.facilities[key];if(!f)continue;
+   if(work.plot){
+    const {soil,leaves,tips}=work.plot,wet=(f.moisture??0)>0,growth=T.MathUtils.clamp(f.growth??0,0,1);
+    soil.material=wet?beds.material:dryPlot.soil;
+    leaves.material=wet?greens.material:dryPlot.leaves;
+    tips.material=wet?shoots.material:dryPlot.tips;
+    leaves.scale.y=(wet?1:.65)*(.15+.85*growth);
+    tips.scale.y=(wet?1:.55)*(.35+.65*growth);
+    leaves.visible=growth>.12;
+    continue;
+   }
    if(work.basin){
     const tank=work.kind==='cistern',volume=tank?f.stock.water:(f.supply??0);
     const fill=Math.min(1,Math.max(0,volume/(tank?CISTERN_CAPACITY:INTAKE_CAPACITY)));
