@@ -59,7 +59,7 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
 }
 export function report(bs:Block[]){
  const n=bs.find(b=>b.kind==='nursery')!,k=bs.find(b=>b.kind==='kiln')!, route=paths(bs);
- const kiln=[false,1,2,3].map((p,i)=>i>0&&i<3&&!!p&&accessible(k,route)&&lit(bs,k,i));
+ const kiln=PHASES.map((_,i)=>(i===1||i===2)&&accessible(k,route)&&lit(bs,k,i));
  const cool=accessible(n,route)&&!lit(bs,n,2);
  const upper=bs.some(b=>b.kind==='room'&&b.y>0&&accessible(b,route));
  return {kiln,cool,upper,pass:kiln[1]&&kiln[2]&&cool&&upper};

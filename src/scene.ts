@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { W,H,PHASES, META, lookup, paths, lit, type Block,type Pos,type Tool, key } from './sim';
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
@@ -62,6 +63,28 @@ function model(kind:Block['kind']){
  }
  return g;
 }
+// Bake decoration into a handful of meshes. The source primitives stay shared.
+function batch(root:T.Group){
+ root.updateMatrixWorld(true);
+ const groups=new Map<string,{m:T.Material,cast:boolean,geos:T.BufferGeometry[]}>();
+ root.traverse(obj=>{
+  if(!(obj instanceof T.Mesh)||Array.isArray(obj.material))return;
+  const id=`${obj.material.id}/${obj.castShadow}`, g=obj.geometry.clone();
+  // The baked group is at the world origin when called.
+  g.applyMatrix4(obj.matrixWorld);
+  const entry=groups.get(id)??{m:obj.material,cast:obj.castShadow,geos:[] as T.BufferGeometry[]};entry.geos.push(g);groups.set(id,entry);
+ });
+ root.clear();
+ for(const {m,cast,geos} of groups.values()){
+  const geo=mergeGeometries(geos);geos.forEach(g=>g.dispose());
+  if(!geo)continue;
+  const o=new T.Mesh(geo,m);o.castShadow=cast;o.receiveShadow=true;root.add(o);
+ }
+}
+function freeOverlay(group:T.Group){
+ group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(!Array.isArray(o.material))o.material.dispose();}});
+ group.clear();
+}
 function gecko(c:number){
  const g=new T.Group();oval(g,0,.108,0,.073,.064,.143,c);oval(g,0,.16,.123,.106,.081,.1,c);oval(g,0,.115,.177,.081,.029,.07,0xeccc87);
  for(const x of [-.075,.075]){oval(g,x,.195,.15,.032,.038,.031,0xf5d78f);oval(g,x*1.15,.199,.17,.015,.025,.017,0x2b2926);oval(g,x*1.19,.21,.178,.006,.007,.006,0xffedc1);}
@@ -75,13 +98,13 @@ export class Scene{
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
  az=.58; elevation=.66; zoom=1; target=new T.Vector3(3.5,.18,3.05); viewWidth=1; viewHeight=1;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); ghost=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; nodes:Pos[][]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=-1; phase=2;
+ overlay=true; level=-1; phase=2; buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
   this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.ghost,this.hemi,this.sun,this.sun.target);
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
-  this.land();
+  this.land();batch(this.terr);
   for(let i=0;i<6;i++){const a=gecko([0xa8a968,0xd7ab62,0x88a087,0xc09861,0xbab87a,0x85a077][i]);this.agents.push(a);this.scene.add(a.g);}
   this.setPhase(2);new ResizeObserver(()=>this.resize()).observe(host);this.resize();
  }
@@ -134,8 +157,8 @@ export class Scene{
  }
  inGrid(x:number,y:number,z:number){return x>=0&&z>=0&&x<W&&z<H?{x,y,z}:null;}
  rebuild(bs:Block[],phase:number,overlay:boolean,floor:number){
-  this.objects.clear();this.highlights.clear();this.grid.clear();this.setPhase(phase);this.level=floor;this.overlay=overlay;
-  for(const b of bs){const m=model(b.kind);m.position.set(b.x,b.y,b.z);this.objects.add(m);if(floor>=0&&b.y>floor)m.visible=false;}
+  this.objects.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
+  for(const b of bs){let source=this.buildingCache.get(b.kind);if(!source){source=model(b.kind);batch(source);this.buildingCache.set(b.kind,source);}const m=source.clone();m.position.set(b.x,b.y,b.z);this.objects.add(m);if(floor>=0&&b.y>floor)m.visible=false;}
   const gridPts=[];const y=(floor<0?0:floor)+.018;
   for(let i=0;i<=W;i++)gridPts.push(i-.5,y,-.5,i-.5,y,H-.5);
   for(let i=0;i<=H;i++)gridPts.push(-.5,y,i-.5,W-.5,y,i-.5);
@@ -157,7 +180,7 @@ export class Scene{
   });
  }
  preview(p:Pos|null,tool:Tool,valid:boolean){
-  this.ghost.clear();if(!p)return;
+  freeOverlay(this.ghost);if(!p)return;
   const color=valid?0xf4efbf:0xf18a75;
   const shape=new T.BoxGeometry(.965,tool==='inspect'||tool==='remove'?.055:.985,.965);
   const m=new T.Mesh(shape,new T.MeshBasicMaterial({color,transparent:true,opacity:.13,depthWrite:false}));m.position.set(p.x,p.y+(tool==='inspect'||tool==='remove'?1.025:.5),p.z);this.ghost.add(m);
