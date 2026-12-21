@@ -1,3 +1,4 @@
+import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
 import { type Block,type Pos,type Tool,type Facing, key,sides,links,paths,validation,lit,META, orientation,walkable,camp } from './sim';
 export const GOODS=['clay','fuel','green','brick','food'] as const;
 export type Good=typeof GOODS[number];
@@ -9,8 +10,8 @@ const BINS=32;
 export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number};
 export type Site={delivered:number,progress:number,priority:boolean};
 export type Job={type:'haul',from:string,to:string,good:Good,amount:number,picked:boolean}|{type:'work',at:string,left:number};
-export type Agent={id:number,pos:Pos,route:Pos[],step:number,job?:Job,cargo?:{good:Good,amount:number}};
-export type World={blocks:Block[],facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],time:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
+export type Agent={id:number,pos:Pos,route:Pos[],step:number,trailVersion?:number,job?:Job,cargo?:{good:Good,amount:number}};
+export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],time:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
 const facility=(stock:Partial<Stock>={}):Facility=>({stock:{...blank(),...stock},drying:0,firing:0,heat:50});
 const pos=(x:number,y:number,z:number):Pos=>({x,y,z});
 const createAgent=(id:number,p:Pos=camp):Agent=>({id,pos:p,route:[],step:0});
@@ -23,7 +24,8 @@ export function newWorld():World{
   {...pos(3,0,2),kind:'deck'},{...pos(2,0,3),kind:'deck'},{...pos(3,0,3),kind:'deck'},
   {...pos(3,0,1),kind:'stairs',facing:2},
  ];
- const w:World={blocks,facilities:{},sites:{},agents:[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]].map(([x,z],i)=>createAgent(i,pos(x,0,z))),time:7*HOUR,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay and brushwood to start the first batch.',produced:0,delivered:0};
+ const starterTrail=[pos(5,0,8),pos(5,0,7),pos(5,0,6),pos(4,0,6)];
+ const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]].map(([x,z],i)=>createAgent(i,pos(x,0,z))),time:7*HOUR,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay and brushwood to start the first batch.',produced:0,delivered:0};
  for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined};
  return w;
 }
@@ -64,13 +66,25 @@ function nav(w:World){
 import { landings } from './sim';
 const stairEnds=(b:Block)=>landings(b,orientation(b));
 export const reach=(w:World,b:Block)=>!!nav(w).door.get(key(b))?.length;
-function route(n:Nav,from:Pos,to:string){
- const targets=new Set(n.door.get(to)?.map(key)??[]);if(!targets.size||!n.reachable.has(key(from)))return null;
- const queue=[from],prev=new Map<string,Pos>();prev.set(key(from),from);
- for(let i=0;i<queue.length;i++){const p=queue[i];if(targets.has(key(p))){const out=[p];while(key(out[out.length-1])!==key(from))out.push(prev.get(key(out[out.length-1]))!);return out.reverse();}
-  for(const q of n.edges.get(key(p))??[]){if(!prev.has(key(q))){prev.set(key(q),p);queue.push(q);}}
+const emptyTrails:TrailMap={};
+export const trailsOf=(w:World)=>w.trails??emptyTrails;
+export function paintTrail(w:World,tiles:Pos[],erase=false){
+ const current=trailsOf(w),next={...current};let count=0,blocked=0;
+ for(const p of tiles){const id=key(p);
+  if(erase){if(next[id]){delete next[id];count++;}continue;}
+  if(trailCheck(w.blocks,p)){blocked++;continue;}
+  if(!next[id]){next[id]={x:p.x,y:p.y,z:p.z};count++;}
  }
- return null;
+ if(count){w.trails=next;w.trailVersion=(w.trailVersion??0)+1;}
+ return {count,blocked};
+}
+function pruneTrails(w:World){
+ // Don't disturb a path merely because construction is queued on it.
+ const solid=w.blocks.filter(b=>!b.site),tr=trailsOf(w),dead=Object.values(tr).filter(p=>trailCheck(solid,p));
+ if(dead.length)paintTrail(w,dead,true);
+}
+function route(w:World,n:Nav,from:Pos,to:string){
+ return fastestRoute(n.edges,trailsOf(w),from,new Set(n.door.get(to)?.map(key)??[]));
 }
 const primaryDepot=(w:World)=>w.blocks.find(b=>b.kind==='depot'&&b.fixed)!;
 function storeAtCamp(w:World,c:Stock){const s=w.facilities[key(primaryDepot(w))].stock;for(const good of GOODS)s[good]+=c[good];}
@@ -80,7 +94,7 @@ export function remove(w:World,p:Pos){
  // Cancelled plans return delivered bricks. Demolition salvages half the bricks used.
  const c={...(w.facilities[id]?.stock??blank())};c.brick+=b.site?w.sites[id]?.delivered??0:Math.floor(META[b.kind].cost/2);
  storeAtCamp(w,c);
- w.blocks=w.blocks.filter(x=>key(x)!==id);delete w.facilities[id];delete w.sites[id];return '';
+ w.blocks=w.blocks.filter(x=>key(x)!==id);delete w.facilities[id];delete w.sites[id];pruneTrails(w);return '';
 }
 export function rotateAt(w:World,p:Pos,facing:Facing){
  const b=nav(w).byKey.get(key(p));if(!b)return 'Select a building or plan.';
@@ -89,7 +103,7 @@ export function rotateAt(w:World,p:Pos,facing:Facing){
  }
  w.blocks=w.blocks.map(x=>x===b?{...x,facing}:x);return '';
 }
-function assignPath(a:Agent,n:Nav,target:string){const r=route(n,a.pos,target);if(!r)return false;a.route=r.slice(1);a.step=0;return true;}
+function assignPath(w:World,a:Agent,n:Nav,target:string){const r=route(w,n,a.pos,target);if(!r)return false;a.route=r.slice(1);a.step=0;a.trailVersion=w.trailVersion??0;return true;}
 function reserves(w:World){const from:Record<string,number>={},to:Record<string,number>={},busy=new Set<string>();
  for(const a of w.agents){const j=a.job;if(j?.type==='haul'){if(!j.picked)from[`${j.from}/${j.good}`]=(from[`${j.from}/${j.good}`]??0)+j.amount;to[`${j.to}/${j.good}`]=(to[`${j.to}/${j.good}`]??0)+j.amount;}else if(j)busy.add(j.at);}
  return {from,to,busy};
@@ -101,7 +115,7 @@ const sourceFor:Record<Good,Block['kind'][]>= {clay:['pit'],fuel:['brush'],green
 function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
  const depots=complete(w).filter(b=>b.kind==='depot'&&reach(w,b));
  if(a.cargo){
-  const d=depots.find(b=>assignPath(a,n,key(b)));if(d){a.job={type:'haul',from:'',to:key(d),...a.cargo,picked:true};return;}
+  const d=depots.find(b=>assignPath(w,a,n,key(b)));if(d){a.job={type:'haul',from:'',to:key(d),...a.cargo,picked:true};return;}
   return;
  }
  type Offer={score:number,first:string,j:Job};const offers:Offer[]=[];
@@ -130,11 +144,11 @@ function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
  }
  const walkCost=(id:string)=>{const b=n.byKey.get(id)!;return (Math.abs(b.x-a.pos.x)+Math.abs(b.z-a.pos.z)+Math.abs(b.y-a.pos.y)*2)*.62;};
  offers.sort((a,b)=>(b.score-walkCost(b.first))-(a.score-walkCost(a.first)));
- for(const o of offers)if(assignPath(a,n,o.first)){a.job=o.j;return;}
+ for(const o of offers)if(assignPath(w,a,n,o.first)){a.job=o.j;return;}
 }
 function finishWork(w:World,id:string){
  const b=nav(w).byKey.get(id);if(!b)return;
- if(b.site){delete w.sites[id];w.facilities[id]=facility();w.blocks=w.blocks.map(x=>x===b?{...x,site:false}:x);w.notice=`${META[b.kind].name} completed.`;return;}
+ if(b.site){delete w.sites[id];w.facilities[id]=facility();w.blocks=w.blocks.map(x=>x===b?{...x,site:false}:x);pruneTrails(w);w.notice=`${META[b.kind].name} completed.`;return;}
  const f=w.facilities[id];
  if(b.kind==='pit')f.stock.clay+=4;
  if(b.kind==='brush')f.stock.fuel+=2;
@@ -147,22 +161,23 @@ function advance(w:World,a:Agent,dt:number,n:Nav){
  const j=a.job;
  if(!j)return;
  if(a.route.length){
-  const next=a.route[0];if(!(n.edges.get(key(a.pos))??[]).some(p=>key(p)===key(next))){
+  const next=a.route[0];const repaint=a.step===0&&(a.trailVersion??0)!==(w.trailVersion??0);
+  if(repaint||!(n.edges.get(key(a.pos))??[]).some(p=>key(p)===key(next))){
    const target=j.type==='work'?j.at:j.picked?j.to:j.from;
-   if(!assignPath(a,n,target)){a.job=undefined;a.route=[];a.step=0;}return;
+   if(!assignPath(w,a,n,target)){a.job=undefined;a.route=[];a.step=0;}return;
   }
-  a.step+=dt*(w.hungry?1.28:1.72)*(w.cold>0?.82:1)*(phase(w)===3?.88:1)/(next.y===a.pos.y?1:1.35);
+  a.step+=dt*(w.hungry?1.28:1.72)*(w.cold>0?.82:1)*(phase(w)===3?.88:1)/travelCost(trailsOf(w),a.pos,next);
   if(a.step>=1){a.step=0;a.pos=a.route.shift()!;}return;
  }
  const at=j.type==='work'?j.at:j.picked?j.to:j.from;
- if(!(n.door.get(at)??[]).some(p=>key(p)===key(a.pos))){if(!assignPath(a,n,at))a.job=undefined;return;}
+ if(!(n.door.get(at)??[]).some(p=>key(p)===key(a.pos))){if(!assignPath(w,a,n,at))a.job=undefined;return;}
  if(j.type==='work'){
   j.left-=dt;if(w.sites[j.at])w.sites[j.at].progress=Math.min(jobTime(n.byKey.get(j.at)!),Math.max(0,jobTime(n.byKey.get(j.at)!)-j.left));
   if(j.left<=0){finishWork(w,j.at);a.job=undefined;}return;
  }
  if(!j.picked){
   const from=w.facilities[j.from]?.stock;const amount=Math.min(from?.[j.good]??0,j.amount);if(!from||!amount){a.job=undefined;return;}
-  from[j.good]-=amount;j.picked=true;j.amount=amount;a.cargo={good:j.good,amount};if(!assignPath(a,n,j.to))a.job=undefined;return;
+  from[j.good]-=amount;j.picked=true;j.amount=amount;a.cargo={good:j.good,amount};if(!assignPath(w,a,n,j.to))a.job=undefined;return;
  }
  const item=a.cargo;if(!item){a.job=undefined;return;}
  if(w.sites[j.to]&&item.good==='brick'){

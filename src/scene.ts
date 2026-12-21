@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Agent,Good,World } from './economy';
+import { trailCheck,type TrailMap } from './trails';
 import { W,H,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 export const height=(kind:Block['kind'])=>(({rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
@@ -154,12 +155,12 @@ export class Scene{
  scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
  az=.58; elevation=.66; zoom=1; target=new T.Vector3(CX,.05,CZ); viewWidth=1; viewHeight=1;
- objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=-1; phase=2; previewId=''; zoneId=''; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[]}>(); buildingCache=new Map<Block['kind'],T.Group>();
+ objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
+ overlay=true; level=-1; phase=2; previewId=''; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[]}>(); buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
-  this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.zone,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
+  this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.zone,this.trailMesh,this.trailGhost,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
   this.land();batch(this.terr);
   this.population(6);
@@ -214,7 +215,7 @@ export class Scene{
   if(level>=0){const h=tool==='remove'||tool==='inspect'?(level+.38):level;const p=ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-h),out);return p?this.inGrid(Math.round(p.x),level,Math.round(p.z)):null;}
   let selected:Block|undefined, dist=Infinity;
   for(const bl of bs){const x=bl.x,z=bl.z,y=bl.y;const p=ray.intersectBox(new T.Box3(new T.Vector3(x-.48,y,z-.48),new T.Vector3(x+.48,y+(bl.site?.29:height(bl.kind)),z+.48)),out);if(p&&ray.origin.distanceToSquared(p)<dist){dist=ray.origin.distanceToSquared(p);selected=bl;}}
-  if(selected)return {x:selected.x,y:selected.y+((tool!=='inspect'&&tool!=='remove')?1:0),z:selected.z};
+  if(selected)return {x:selected.x,y:selected.y+(tool==='path'?(!selected.site&&META[selected.kind].roof?1:0):(isBuild(tool)?1:0)),z:selected.z};
   const p=ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),out);return p?this.inGrid(Math.round(p.x),0,Math.round(p.z)):null;
  }
  inGrid(x:number,y:number,z:number){return x>=0&&z>=0&&x<W&&z<H?{x,y,z}:null;}
@@ -268,6 +269,42 @@ export class Scene{
    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pts,3));
    const line=new T.LineSegments(g,new T.LineBasicMaterial({color:[0xe3f5c5,0xb1efd2,0x964e47][i],transparent:true,opacity:[.7,.97,.7][i],depthWrite:false}));line.renderOrder=3;this.zone.add(line);
   });
+ }
+ renderTrails(trails:TrailMap,level:number){
+  if(trails===this.lastTrails&&this.trailLevel===level&&this.trailBlocks===this.blocks)return;this.lastTrails=trails;this.trailLevel=level;this.trailBlocks=this.blocks;
+  // All meshes in this group own their baked geometry and share palette materials.
+  this.trailMesh.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});this.trailMesh.clear();
+  for(const p of Object.values(trails)){
+   if(level>=0&&p.y>level)continue;
+   const {x,y,z}=p,h=y+.034,upper=y>0;
+   const trim=upper?0x806e58:0x8e6248,color=upper?0xb3a084:0xaf8665;
+   slab(this.trailMesh,x,h,z,.64,.016,.64,trim);
+   slab(this.trailMesh,x,h+.007,z,.565,.015,.565,color);
+   const joinsStair=(dx:number,dz:number)=>{
+    const low=lookup(this.blocks,{x:x+dx,y,z:z+dz}),high=lookup(this.blocks,{x:x+dx,y:y-1,z:z+dz});
+    return [low,high].some((b,i)=>b?.kind==='stairs'&&!b.site&&key(landings(b,orientation(b))[i?'high':'low'])===key(p));
+   };
+   for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]])if(trails[key({x:x+dx,y,z:z+dz})]||joinsStair(dx,dz)){
+    slab(this.trailMesh,x+dx*.39,h,z+dz*.39,dx?.223:.64,.016,dz?.223:.64,trim);
+    slab(this.trailMesh,x+dx*.382,h+.007,z+dz*.382,dx?.239:.565,.015,dz?.239:.565,color);
+   }
+   for(let i=0;i<3;i++){
+    const v=(x*17+z*7+i*13)%11;
+    const s=slab(this.trailMesh,x+(i-1)*.152,h+.017,z+((v%5)-2)*.082,.092+(v%3)*.026,.012,.057,upper?(i%2?0xc7b191:0x9f8c71):(i%2?0xc49c75:0x997354));s.rotation.y=v*.23;
+   }
+  }
+  batch(this.trailMesh);
+ }
+ previewTrail(tiles:Pos[],erase:boolean,trails:TrailMap){
+  const stamp=tiles.map(p=>`${key(p)}/${erase?!!trails[key(p)]:trailCheck(this.blocks,p)}`).join(';')+`/${erase}`;
+  if(stamp===this.trailId)return;this.trailId=stamp;freeOverlay(this.trailGhost);
+  const buckets=[[],[]] as number[][];
+  for(const p of tiles){const {x,y,z}=p,h=y+.065,d=.406,ok=erase?!!trails[key(p)]:!trailCheck(this.blocks,p);const a=buckets[ok?0:1];
+   a.push(x-d,h,z-d,x-d,h,z+d,x+d,h,z+d,x-d,h,z-d,x+d,h,z+d,x+d,h,z-d);
+  }
+  for(let i=0;i<buckets.length;i++)if(buckets[i].length){const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(buckets[i],3));
+   const m=new T.MeshBasicMaterial({color:(i||erase)?0xf39481:0xe8dfab,transparent:true,opacity:i?.27:.46,depthWrite:false,side:T.DoubleSide});const o=new T.Mesh(g,m);o.renderOrder=4;this.trailGhost.add(o);
+  }
  }
  building(kind:Block['kind']){
   let source=this.buildingCache.get(kind);if(!source){source=model(kind);batch(source);this.buildingCache.set(kind,source);}return source;

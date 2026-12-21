@@ -1,7 +1,7 @@
 export const W=12,H=9,MAX=4;
 export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck';
-export type Tool=Kind|'inspect'|'remove';
-export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove';
+export type Tool=Kind|'inspect'|'remove'|'path';
+export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
 export type Pos={x:number,y:number,z:number};
 export type Facing=0|1|2|3;
 export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing,site?:boolean};
@@ -26,7 +26,7 @@ export const lookup=(bs:Block[],p:Pos)=>bs.find(b=>key(b)===key(p));
 export const ground=(bs:Block[],p:Pos)=>{const below=lookup(bs,up(p,-1));return p.y===0||!!(below&&!below.site&&META[below.kind].roof);};
 export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0){
  const b=lookup(bs,p);
- if(t==='inspect')return '';
+ if(t==='inspect'||t==='path')return '';
  if(p.y>MAX)return `The build limit is level ${MAX}.`;
  if(!inside(p))return 'Choose a tile inside the grid.';
  if(t==='remove')return !b?'Nothing to reclaim.':b.fixed?'This original settlement feature stays in place.':lookup(bs,up(p))?'Reclaim the piece above it first.':'';

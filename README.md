@@ -20,6 +20,10 @@ Requires Node 20+. The WebGL build at `dist/index.html` is self-contained and ru
 - Food plots feed the stored pantry. Geckos consume food at dawn. Reachable housing, food and warmth support population growth. Cold spells reduce stored heat; sun walls beside homes help those homes stay warmer through the night.
 - Building creates a plan, not an instant structure. Plans wait for deliveries, then a builder. Inspect a plan to prioritize it. Reclaim returns delivered bricks from plans and some bricks from completed buildings. The original storehouse and gathering sites remain as anchors.
 
+## Paths
+
+Select **Path** (**P**) and click or drag to mark a connected strip of ground or a completed flat roof. Paths are free and take effect immediately. Use the **Erase** brush to remove paths without touching the buildings. Use stairs to join levels; paths do not bypass missing supports or change the stair direction. Geckos use the fastest walkable route, so a longer paved route can beat a shorter dirt shortcut. Ground is still walkable without paths.
+
 ## Controls
 
 - Select a tool and click or tap an empty ground tile or flat rooftop. The preview shows the intended piece. Under **Surface**, ground and rooftops are picked automatically; **Ground only** and level filters target a specific elevation.
