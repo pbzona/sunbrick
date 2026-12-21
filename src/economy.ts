@@ -56,9 +56,52 @@ export const day=(w:World)=>Math.floor(w.time/(24*HOUR))+1;
 export const hour=(w:World)=>w.time/HOUR%24;
 export const phaseAt=(h:number)=>h>=7&&h<10?0:h>=10&&h<14?1:h>=14&&h<19?2:3;
 export const phase=(w:World)=>phaseAt(hour(w));
-const cycle=(d:number)=>(d-1)%8;
-export const isCold=(w:World)=>[3,4].includes(cycle(day(w)));
-export const nextCold=(w:World)=>isCold(w)?0:((3-cycle(day(w))+8)%8);
+export type WeatherKind='temperate'|'cold'|'drought';
+export type WeatherSeverity=1|2|3;
+export type WeatherEvent={cycle:number,kind:Exclude<WeatherKind,'temperate'>,startDay:number,duration:number,severity:WeatherSeverity};
+export const TEMPERATE_RECOVERY_DAYS=3;
+const weatherSeverityForCycle=(cycle:number):WeatherSeverity=>cycle<=2?1:cycle<=4?2:3;
+const weatherDurationForCycle=(cycle:number)=>cycle<=2?2:cycle<=4?3:4;
+export function weatherEventForCycle(cycle:number):WeatherEvent{
+ let startDay=4;
+ for(let c=1;c<cycle;c++)startDay+=weatherDurationForCycle(c)+TEMPERATE_RECOVERY_DAYS;
+ const kind:WeatherEvent['kind']=cycle%2===1?'cold':'drought';
+ return {cycle,kind,startDay,duration:weatherDurationForCycle(cycle),severity:weatherSeverityForCycle(cycle)};
+}
+export function weatherSchedule(count=6,fromCycle=1):WeatherEvent[]{
+ return Array.from({length:count},(_,i)=>weatherEventForCycle(fromCycle+i));
+}
+export function activeWeather(w:World):WeatherEvent|null{
+ const d=day(w);
+ for(let c=1;c<200;c++){
+  const ev=weatherEventForCycle(c);
+  if(d<ev.startDay)return null;
+  if(d<ev.startDay+ev.duration)return ev;
+ }
+ return null;
+}
+export function upcomingWeather(w:World,count=3):WeatherEvent[]{
+ const d=day(w),out:WeatherEvent[]=[];
+ for(let c=1;out.length<count&&c<200;c++){
+  const ev=weatherEventForCycle(c);
+  if(ev.startDay>d)out.push(ev);
+ }
+ return out;
+}
+export function weatherForecast(w:World,count=3){
+ const current=activeWeather(w),upcoming=upcomingWeather(w,count),next=upcoming[0];
+ return {current,next,upcoming,daysUntilNext:Math.max(0,next.startDay-day(w)),isTemperate:!current};
+}
+export const weatherKindLabel=(k:WeatherKind)=>k==='cold'?'Cold snap':k==='drought'?'Drought':'Temperate';
+export const weatherSeverityLabel=(s:WeatherSeverity)=>s===1?'Mild':s===2?'Moderate':'Severe';
+export const isCold=(w:World)=>activeWeather(w)?.kind==='cold';
+export const isDrought=(w:World)=>activeWeather(w)?.kind==='drought';
+export const nextCold=(w:World)=>{
+ if(isCold(w))return 0;
+ const d=day(w);
+ for(let c=1;c<200;c++){const ev=weatherEventForCycle(c);if(ev.kind==='cold'&&ev.startDay>d)return ev.startDay-d;}
+ return 0;
+};
 export const clock=(w:World)=>`${String(Math.floor(hour(w))).padStart(2,'0')}:${String(Math.floor(hour(w)%1*60)).padStart(2,'0')}`;
 const complete=(w:World)=>w.blocks.filter(b=>!b.site);
 export const stock=(w:World):Stock=>{const total=blank();for(const f of Object.values(w.facilities))for(const g of GOODS)total[g]+=f.stock[g];return total;};
@@ -280,7 +323,13 @@ export function irrigatePlot(w:World,plot:Block){
  return true;
 }
 export function tick(w:World,dt:number){
- const was=phase(w),prior=hour(w);w.time+=dt;const p=phase(w),sun=p!==3,heavy=isCold(w);
+ const was=phase(w),prior=hour(w);w.time+=dt;const p=phase(w),sun=p!==3;
+ const weather=activeWeather(w),coldLevel=weather?.kind==='cold'?weather.severity:0;
+ const cropScale=coldLevel===1?.85:coldLevel===2?.73:coldLevel===3?.62:1;
+ const dryScale=coldLevel===1?.86:coldLevel===2?.75:coldLevel===3?.64:1;
+ const chargeScale=coldLevel===1?.8:coldLevel===2?.68:coldLevel===3?.56:1;
+ const nightLoss=coldLevel===1?1.05:coldLevel===2?1.3:coldLevel===3?1.55:.77;
+ const warmThreshold=coldLevel===1?18:coldLevel===2?23:coldLevel===3?28:12;
  const bs=complete(w),routeMap=nav(w);
  let warm=0;
  for(const b of bs){
@@ -290,20 +339,20 @@ export function tick(w:World,dt:number){
    if(sun&&(f.moisture??0)>0){
     const direct=lit(bs,b,p,.19);
     if((f.growth??0)<1){
-     f.growth=Math.min(1,(f.growth??0)+dt*(direct?1:.55)*(heavy?.73:1)/11);
+     f.growth=Math.min(1,(f.growth??0)+dt*(direct?1:.55)*cropScale/11);
      f.moisture=Math.max(0,(f.moisture??0)-dt*(direct?1:.6)*FARM_DRY_RATE);
     }
    }
   }
   if(b.kind==='intake'&&w.streamFlow>0)f.supply=Math.min(INTAKE_CAPACITY,(f.supply??0)+INTAKE_REFILL_RATE*w.streamFlow*dt);
-  if(f.drying>0){f.drying+=dt*(sun?(lit(bs,b,p,.28)?1:.34)*(heavy?.75:1):.12);if(f.drying>=11){f.drying=0;f.stock.green+=BATCH;}}
+  if(f.drying>0){f.drying+=dt*(sun?(lit(bs,b,p,.28)?1:.34)*dryScale:.12);if(f.drying>=11){f.drying=0;f.stock.green+=BATCH;}}
   if(f.firing>0){f.firing-=dt;if(f.firing<=0){f.firing=0;f.stock.brick+=BATCH;w.produced+=BATCH;}}
   if(b.kind==='room'||b.kind==='heat'){
    const charged=sun&&lit(bs,b,p);const adjacent=b.kind==='room'?bs.filter(n=>n.kind==='heat'&&Math.abs(n.x-b.x)+Math.abs(n.y-b.y)+Math.abs(n.z-b.z)===1):[];
    const buffer=adjacent.some(n=>w.facilities[key(n)].heat>=16);
-   const change=(charged?(b.kind==='heat'?4.3:2.2)*(heavy?.68:1):0)-(b.kind==='heat'?.58:!sun&&buffer?.33:!sun?(heavy?1.3:.77):.46);
+   const change=(charged?(b.kind==='heat'?4.3:2.2)*chargeScale:0)-(b.kind==='heat'?.58:!sun&&buffer?.33:!sun?nightLoss:.46);
    f.heat=Math.max(0,Math.min(b.kind==='heat'?130:75,f.heat+change*dt));
-   if(b.kind==='room'&&reach(w,b)&&f.heat>=(heavy?23:12))warm+=6;
+   if(b.kind==='room'&&reach(w,b)&&f.heat>=warmThreshold)warm+=6;
   }
  }
  if(p===3)w.warm=Math.min(w.agents.length,warm);

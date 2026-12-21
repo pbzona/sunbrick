@@ -52,8 +52,18 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 .speeds button {pointer-events:auto;height:26px;min-width:24px;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--muted);padding:0 3px;font-size:12px;font-weight:600;display:grid;place-items:center}
 .speeds button svg {height:17px;width:17px;stroke-width:3}
 .speeds button[aria-pressed="true"] {background:var(--active);color:var(--face)}
-.weather-chip {margin:5px 1px 0;padding-top:4px;border-top:1px solid var(--line);font-size:11px;color:var(--muted);line-height:1.2}
-.weather-chip[data-cold="true"] {color:var(--water);font-weight:650}
+#weather-chip[data-weather="temperate"] {--weather:var(--leaf)}
+#weather-chip[data-weather="cold"],.forecast-row.cold {--weather:#246585;--wash:#dfedf2}
+#weather-chip[data-weather="drought"],.forecast-row.drought {--weather:#97451e;--wash:#f9e6ce}
+#weather-chip {
+  contain:inline-size;display:flex;align-items:center;gap:7px;margin:6px 0 0;padding-top:5px;
+  border-top:1px solid var(--line);font-size:11px;line-height:1.35;font-weight:550;color:var(--weather);
+}
+/* Repeat the same one-to-three strokes in the clock and the forecast. */
+#weather-chip::before,.forecast-row .sev::before {content:"";flex:none;width:3px;height:9px;background:currentColor}
+#weather-chip[data-severity="0"]::before {width:7px;height:7px;border-radius:50%}
+#weather-chip[data-severity="2"]::before,.forecast-row[data-severity="2"] .sev::before {margin-right:5px;box-shadow:5px 0}
+#weather-chip[data-severity="3"]::before,.forecast-row[data-severity="3"] .sev::before {margin-right:10px;box-shadow:5px 0,10px 0}
 .stockbar {position:absolute;pointer-events:auto;left:50%;top:var(--top);transform:translateX(-50%);z-index:6;display:flex;align-items:center;padding:5px 4px;user-select:none}
 .stock {position:relative;display:grid;grid-template-columns:20px auto;grid-template-rows:auto auto;align-items:center;column-gap:6px;padding:3px 11px;min-width:63px;border-right:1px solid var(--line);white-space:nowrap;color:var(--ink)}
 .stock:last-child {border-right:0}
@@ -116,7 +126,7 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 .path-mode button[aria-pressed="true"] {background:var(--active);color:var(--face)}
 .popover {position:absolute;z-index:9;pointer-events:auto;right:var(--right);padding:12px;width:min(292px,calc(100% - var(--left) - var(--right)));max-height:calc(100% - 135px);overflow:auto;scrollbar-color:var(--line) transparent;touch-action:pan-y}
 .ledger-panel,.menu-panel {top:calc(var(--top) + 53px)}
-.sun-panel {bottom:calc(var(--bottom) + 51px);width:min(326px,calc(100% - var(--left) - var(--right)))}
+.sun-panel {bottom:calc(var(--bottom) + 68px);max-height:calc(100% - var(--top) - var(--bottom) - 120px);width:min(326px,calc(100% - var(--left) - var(--right)))}
 .popover-head {display:flex;justify-content:space-between;align-items:flex-start;gap:7px;margin-bottom:8px}
 .popover h2 {font:680 21px/1.12 var(--font);letter-spacing:-.035em;margin:3px 0 0}
 .popover p {margin:0 0 8px;color:var(--muted);font-size:12px;line-height:1.45}
@@ -156,6 +166,24 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 .phases button[aria-pressed="true"] {background:#f6cd78}
 .sun-foot {display:flex;justify-content:space-between;align-items:center;gap:4px;margin-top:8px;color:var(--muted);font-size:11px}
 .sun-foot .soft-button {flex:none}
+.sun-panel .ledger-label {align-items:baseline;flex-wrap:wrap;gap:3px 8px;margin:15px 0 7px}
+#forecast-status {font-size:11px;color:var(--leaf)}
+.sun-panel:has(.forecast-row.active) #forecast-status {color:var(--muted)}
+.forecast-list {list-style:none;padding:0;margin:0;border-top:1px solid var(--line)}
+.forecast-row {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px;
+  padding:8px 7px;font-size:13px;line-height:1.3;
+}
+.forecast-row+.forecast-row {border-top:1px solid var(--line)}
+.forecast-row strong {color:var(--weather);font-weight:670}
+.forecast-row small {grid-column:1/-1;color:var(--muted);font-size:11px}
+.forecast-row .sev {
+  display:inline-flex;align-items:center;gap:5px;padding:3px 6px;border-radius:3px;
+  background:var(--wash);color:var(--weather);font-size:11px;font-weight:600;
+}
+.forecast-row.active {background:var(--wash);border-left:3px solid var(--weather);padding-left:4px}
+.forecast-row.active .sev {background:var(--face)}
+.forecast-row.active small {color:var(--ink);font-weight:550}
 .inspect-card {position:absolute;left:24px;top:100px;width:min(248px,calc(100% - 36px));z-index:4;pointer-events:auto;padding:7px 11px 9px}
 .inspect-meta {display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px}
 .inspect-title {display:flex;align-items:center;gap:6px}
@@ -214,7 +242,7 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
  .viewtools .layer select {height:24px;max-width:78px;font-size:10px}
  .viewtools .layer svg {width:13px;height:13px}
  .ledger-panel,.menu-panel {top:calc(var(--top) + 86px);max-height:calc(100% - 160px)}
- .sun-panel {top:calc(var(--top) + 124px);bottom:auto}
+ .sun-panel {top:calc(var(--top) + 135px);bottom:auto;max-height:calc(100% - var(--top) - var(--bottom) - 199px)}
  .build-alert {top:calc(var(--top) + 123px);font-size:10px}
  .dock-tab {min-width:clamp(44px,13vw,63px);height:47px;padding:3px 4px;gap:3px}
  .dock-tab.utility {min-width:clamp(38px,10vw,52px)}
@@ -234,5 +262,9 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
  .dock-tab.utility {min-width:36px}
  .tray-group .tool {white-space:normal;line-height:1.1}
 }
-@media(max-height:480px) and (min-width:761px){.popover {max-height:calc(100% - 85px)}.sun-panel {max-height:calc(100% - 80px)}.site-label {display:none}}
+@media(max-height:610px){
+ .forecast-row {padding-block:4px}
+ .sun-panel .ledger-label {margin:9px 0 5px}
+}
+@media(max-height:480px) and (min-width:761px){.popover:not(.sun-panel) {max-height:calc(100% - 85px)}.site-label {display:none}}
 @media(prefers-reduced-motion:reduce){.dock-tab{transition:none}}

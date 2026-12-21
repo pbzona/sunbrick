@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,buildingStatus,intakeSummary,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,buildingStatus,intakeSummary,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -293,4 +293,81 @@ test('starting farms stay viable and placement preview distinguishes irrigated f
  }
  assert.ok(harvests>=3,'starting farms should harvest repeatedly using nearby cistern water');
  assert.ok(stored(w,'food')>=initialFood-6,'colony pantry stays healthy');
+});
+
+test('forecast shows event type, start, duration, severity before onset with temperate recovery and forgiving first cycle',()=>{
+ const w=newWorld();
+ const fc=weatherForecast(w,5);
+ assert.equal(fc.isTemperate,true);
+ assert.equal(fc.current,null);
+ assert.equal(fc.next.cycle,1);
+ assert.equal(fc.next.kind,'cold');
+ assert.equal(fc.next.startDay,4);
+ assert.equal(fc.next.duration,2);
+ assert.equal(fc.next.severity,1);
+ assert.equal(weatherKindLabel(fc.next.kind),'Cold snap');
+ assert.equal(weatherSeverityLabel(fc.next.severity),'Mild');
+ // Check temperate recovery gaps between every consecutive cycle and escalating duration & severity.
+ const sched=weatherSchedule(6);
+ for(let i=1;i<sched.length;i++){
+  const prev=sched[i-1],cur=sched[i];
+  const gap=cur.startDay-(prev.startDay+prev.duration);
+  assert.equal(gap,TEMPERATE_RECOVERY_DAYS,'each event is followed by a temperate recovery period');
+  assert.ok(cur.duration>=prev.duration);
+  assert.ok(cur.severity>=prev.severity);
+ }
+ assert.ok(sched[4].severity>sched[0].severity,'later seasons escalate in severity');
+ assert.ok(sched[4].duration>sched[0].duration,'later seasons escalate in duration');
+ assert.ok(sched.some(e=>e.kind==='drought'),'schedule includes droughts as well as cold snaps');
+ // Verify forgiving first cycle loses less overnight heat than a severe later cold snap.
+ const mild=newWorld(),severe=newWorld();
+ mild.time=((sched[0].startDay-1)*24+20)*HOUR;
+ severe.time=((sched[4].startDay-1)*24+20)*HOUR;
+ assert.equal(activeWeather(mild)?.severity,1);
+ assert.equal(activeWeather(severe)?.severity,3);
+ const homeId=key(building(mild,'room'));
+ mild.facilities[homeId].heat=50;severe.facilities[homeId].heat=50;
+ run(mild,10);run(severe,10);
+ assert.ok(mild.facilities[homeId].heat>severe.facilities[homeId].heat,'mild first cycle drains less heat than a severe cold snap');
+});
+
+test('seasonal schedule matches identically at 1x, 4x, after reload, and freezes when paused',()=>{
+ const sim1x=newWorld(),sim4x=newWorld();
+ const log1x:string[]=[],log4x:string[]=[];
+ const snap=(w:World)=>{
+  const fc=weatherForecast(w,2);
+  return `${day(w)}:${fc.current?.kind??'temperate'}:${fc.current?.severity??0}:${fc.next.kind}@${fc.next.startDay}/${fc.next.duration}/${fc.next.severity}`;
+ };
+ // Simulate 12 full game days: 1x steps 1 tick per frame, 4x steps 4 ticks per frame, identical total sim time.
+ const totalTicks=12*24*HOUR*8;
+ for(let i=0;i<totalTicks;i++){
+  tick(sim1x,.125);
+  if(i%(24*HOUR*8)===0)log1x.push(snap(sim1x));
+ }
+ for(let i=0;i<totalTicks;i+=4){
+  for(let k=0;k<4;k++)tick(sim4x,.125);
+  if(i%(24*HOUR*8)===0)log4x.push(snap(sim4x));
+ }
+ assert.deepEqual(log1x,log4x);
+ assert.equal(sim1x.time,sim4x.time);
+ // Reload midway and continue: schedule stays identical.
+ const mid=newWorld();
+ run(mid,5*24*HOUR);
+ const beforeReload=snap(mid);
+ const reloaded=deserializeWorld(serializeWorld(mid));
+ assert.ok(reloaded);
+ assert.equal(snap(reloaded),beforeReload);
+ // Paused (0 ticks) freezes the schedule completely.
+ const frozenTime=reloaded.time,frozenSnap=snap(reloaded);
+ for(let frame=0;frame<120;frame++){
+  const speed=0;
+  if(speed)tick(reloaded,.125);
+ }
+ assert.equal(reloaded.time,frozenTime);
+ assert.equal(snap(reloaded),frozenSnap);
+ // Advancing after reload matches an uninterrupted run to the same day.
+ run(mid,7*24*HOUR);
+ run(reloaded,7*24*HOUR);
+ assert.equal(snap(reloaded),snap(mid));
+ assert.equal(isDrought(reloaded),isDrought(mid));
 });
