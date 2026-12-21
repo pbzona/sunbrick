@@ -14,7 +14,7 @@ const weatherLight={
  heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
-export const height=(kind:Block['kind'])=>(({shaft:.48,mill:.82,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
+export const height=(kind:Block['kind'])=>(({shaft:.48,mill:.82,pump:.92,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,charcoal:0x2c2f33,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
@@ -313,11 +313,49 @@ function brickPress(g:T.Group){
   rotor(g,pinion,side*.406,.251,-.222,-.92*side*10/7);pinion.rotation.y=side*Math.PI/2;
  }
 }
+function waterPump(g:T.Group){
+ const glaze=0x208582,lip=0x52bcb2;
+ slab(g,0,.049,0,.91,.098,.84,palette.brick);
+ slab(g,0,.122,0,.86,.059,.8,palette.roof);
+ slab(g,-.085,.154,0,.644,.018,.39,glaze);
+ // Paired masonry bearings carry the wheel between them on a local Z axle.
+ for(const z of [-.244,.244]){
+  slab(g,-.085,.265,z,.325,.244,.123,palette.clay);
+  slab(g,-.085,.425,z,.202,.225,.117,palette.grout);
+  slab(g,-.085,.548,z,.27,.055,.163,palette.cream);
+  part(g,cyl,-.085,.485,z,.086,.204,.086,bronze).rotation.x=Math.PI/2;
+ }
+ const wheel=new T.Group(),rim=new T.TorusGeometry(.236,.025,6,24);
+ for(const z of [-.101,.101]){
+  part(wheel,rim,0,0,z,1,1,1,timber);
+  for(let i=0;i<4;i++)slab(wheel,0,0,z,.474,.034,.035,bronze).rotation.z=i*Math.PI/4;
+ }
+ for(let i=0;i<8;i++){
+  const bucket=new T.Group();bucket.rotation.z=i*Math.PI/4;wheel.add(bucket);
+  slab(bucket,0,.264,0,.135,.063,.232,timber);
+  slab(bucket,0,.297,0,.136,.012,.234,brass);
+  slab(bucket,0,.305,0,.096,.006,.183,palette.dark);
+ }
+ part(wheel,cyl,0,0,0,.052,.735,.052,timber).rotation.x=Math.PI/2;
+ spur(wheel,0,0,.365,.111,10);
+ rotor(g,wheel,-.085,.485,0,.76);
+ const drive=new T.Group();spur(drive,0,0,0,.092,8);
+ part(g,cyl,-.085,.258,.33,.052,.136,.052,timber).rotation.x=Math.PI/2;
+ rotor(g,drive,-.085,.258,.365,-.76*10/8);
+ // Brass collars and an open glazed elbow mark the +Z discharge edge.
+ part(g,cyl,.323,.476,.218,.092,.697,.092,glaze);
+ for(const y of [.196,.574,.783])part(g,cyl,.323,y,.218,.108,.043,.108,brass);
+ oval(g,.323,.818,.218,.099,.099,.099,glaze);
+ part(g,cyl,.323,.818,.348,.093,.258,.093,glaze).rotation.x=Math.PI/2;
+ part(g,cyl,.323,.818,.462,.102,.058,.102,lip).rotation.x=Math.PI/2;
+ part(g,cyl,.323,.818,.493,.067,.006,.067,0x174844).rotation.x=Math.PI/2;
+}
 function model(kind:Block['kind']){
  const g=new T.Group();
  if(kind==='windmill'){windmill(g);return g;}
  if(kind==='shaft'){driveShaft(g);return g;}
  if(kind==='mill'){brickPress(g);return g;}
+ if(kind==='pump'){waterPump(g);return g;}
  if(kind==='hall'){terraceHall(g);return g;}
  if(kind==='charburner'){charcoalClamp(g);return g;}
  if(kind==='mirror'){solarMirror(g);return g;}
@@ -1120,7 +1158,7 @@ export class Scene{
    if(!network.supply)continue;
    for(const id of network.keys){
     const machine=this.machines.get(id);if(!machine)continue;
-    if(machine.kind==='mill'&&(!network.ok||world.facilities[id]?.paused))continue;
+    if((machine.kind==='mill'||machine.kind==='pump')&&(!network.ok||world.facilities[id]?.paused))continue;
     for(const r of machine.rotors)r.rotation.z+=r.userData.spin*dt;
    }
   }

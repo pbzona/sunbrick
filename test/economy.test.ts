@@ -1363,3 +1363,57 @@ test('windmills and connected drive shafts power machinery, detect disconnected 
  assert.equal(blockPowerInfo(w,mill1).powered,true,'reconnecting drive shaft restores power and operation');
  assert.ok(powerNetworks(w).some(n=>n.ok&&n.nodes.length>=3));
 });
+
+test('powered pump lifts finite water into a higher aqueduct, stops on dry intake, power loss, or full outlet, and recovers without free water',()=>{
+ const w=newWorld();
+ w.agents=[];
+ w.time=20*HOUR; // dusk: zero evaporation for exact water conservation checks
+ // Pump locked until Wind Mechanics.
+ assert.equal(isToolUnlocked(w,'pump'),false);
+ w.knowledge=60;
+ assert.equal(unlockTech(w,'masonry'),'');
+ assert.equal(unlockTech(w,'hydrology'),'');
+ assert.equal(unlockTech(w,'mechanics'),'');
+ assert.equal(isToolUnlocked(w,'pump'),true);
+ // Lower cistern at (4,0,2) with 6 water, Pump at (5,0,2) facing East (1), powered by Windmill at (5,0,1),
+ // lifting +2 levels to elevated Aqueduct at (6,2,2) on two stacked pillars -> dropping into higher Cistern at (7,1,2)!
+ const lowTank:Block={x:4,y:0,z:2,kind:'cistern',facing:2};
+ const pump:Block={x:5,y:0,z:2,kind:'pump',facing:1};
+ const wm:Block={x:5,y:0,z:1,kind:'windmill',facing:2};
+ const p1:Block={x:6,y:0,z:2,kind:'pillar'},p2:Block={x:6,y:1,z:2,kind:'pillar'};
+ const highAq:Block={x:6,y:2,z:2,kind:'aqueduct',facing:1};
+ const p3:Block={x:7,y:0,z:2,kind:'pillar'};
+ const highTank:Block={x:7,y:1,z:2,kind:'cistern',facing:2};
+ const rig=[lowTank,pump,wm,p1,p2,highAq,p3,highTank];
+ w.blocks=[...w.blocks.filter(b=>b.kind!=='cistern'&&b.kind!=='intake'),...rig];
+ for(const b of rig)w.facilities[key(b)]={stock:{...blank(),water:b===lowTank?6:0},drying:0,firing:0,heat:50};
+ const totalWater=()=>[lowTank,highAq,highTank].reduce((n,b)=>n+w.facilities[key(b)].stock.water,0);
+ assert.match(buildingStatus(w,pump),/Pumping \+2L.*3 torque/);
+ // 1) Normal powered lift: lifts water up +2 levels into highAq -> highTank with exact conservation!
+ for(let i=0;i<24;i++)stepAqueducts(w,.125); // 3s -> moves 3 units
+ assert.ok(Math.abs(totalWater()-6)<1e-6,'water strictly conserved during powered lift');
+ assert.ok(w.facilities[key(highAq)].stock.water+w.facilities[key(highTank)].stock.water>2,'higher aqueduct/tank receives lifted water');
+ // 2) Power loss: remove windmill -> pumping stops cleanly with zero free water!
+ const snapPowerLoss=totalWater(),highBefore=w.facilities[key(highAq)].stock.water+w.facilities[key(highTank)].stock.water;
+ assert.equal(remove(w,wm),'');
+ assert.match(buildingStatus(w,pump),/Unpowered/);
+ for(let i=0;i<24;i++)stepAqueducts(w,.125);
+ assert.ok(Math.abs(totalWater()-snapPowerLoss)<1e-6);
+ assert.equal(w.facilities[key(highAq)].stock.water+w.facilities[key(highTank)].stock.water,highBefore,'power loss stops lifting immediately');
+ // 3) Recovery on restoring power -> drains remaining finite water until source is DRY, then stops with zero free water!
+ w.blocks=[...w.blocks,wm];
+ w.facilities[key(wm)]={stock:blank(),drying:0,firing:0,heat:50};
+ for(let i=0;i<80;i++)stepAqueducts(w,.125);
+ assert.equal(w.facilities[key(lowTank)].stock.water,0,'lower source drains to exactly 0');
+ assert.ok(Math.abs(totalWater()-6)<1e-6,'dry intake stops without creating any free water');
+ assert.match(buildingStatus(w,pump),/source dry/);
+ // 4) Full outlet: refill lower source, fill both highAq and highTank to full -> stops cleanly without losing source water or overflowing!
+ w.facilities[key(lowTank)].stock.water=5;
+ w.facilities[key(highAq)].stock.water=AQUEDUCT_CAPACITY;
+ w.facilities[key(highTank)].stock.water=CISTERN_CAPACITY;
+ assert.match(buildingStatus(w,pump),/outlet full/);
+ for(let i=0;i<24;i++)stepAqueducts(w,.125);
+ assert.equal(w.facilities[key(lowTank)].stock.water,5,'full outlet leaves source water untouched');
+ assert.equal(w.facilities[key(highAq)].stock.water,AQUEDUCT_CAPACITY,'full aqueduct never overflows');
+ assert.equal(w.facilities[key(highTank)].stock.water,CISTERN_CAPACITY,'full cistern never overflows');
+});

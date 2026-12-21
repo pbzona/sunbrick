@@ -35,7 +35,7 @@ export const TECHS:readonly TechDef[]=[
  {id:'ceramics',name:'Glazed Ceramics',cost:12,requires:['masonry'],summary:'Unlocks the Glaze kiln to fire glazed ceramics from bricks and clay.',unlocks:['glazer']},
  {id:'solar_heat',name:'Solar Optics',cost:14,requires:['ceramics'],summary:'Unlocks the Solar concentrator for zero-fuel daytime kiln firing.',unlocks:['mirror']},
  {id:'nursery_craft',name:'Hatchery Craft',cost:15,requires:['masonry'],summary:'Unlocks the Nursery (built with fired brick and glazed ceramic).',unlocks:['nursery']},
- {id:'mechanics',name:'Wind Mechanics',cost:20,requires:['masonry','hydrology'],summary:'Unlocks Windmills, Drive shafts, and powered Brick presses (+12% walking speed).',unlocks:['windmill','shaft','mill']},
+ {id:'mechanics',name:'Wind Mechanics',cost:20,requires:['masonry','hydrology'],summary:'Unlocks Windmills, Drive shafts, Brick presses, and powered Water pumps (+12% walking speed).',unlocks:['windmill','shaft','mill','pump']},
 ] as const;
 export const STUDY_KNOWLEDGE=5;
 export const OFF_PATH_GATHER_RANGE=2, OFF_PATH_CONSTRUCTION_RANGE=4;
@@ -433,7 +433,7 @@ export const reach=(w:World,b:Block)=>{
  if(!doors.length)return false;
  if(b.site)return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_CONSTRUCTION_RANGE);
  if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_GATHER_RANGE);
- if(b.kind==='stairs'||b.kind==='deck'||b.kind==='pillar'||b.kind==='bridge'||b.kind==='aqueduct'||b.kind==='awning'||b.kind==='heat')return true;
+ if(b.kind==='stairs'||b.kind==='deck'||b.kind==='pillar'||b.kind==='bridge'||b.kind==='aqueduct'||b.kind==='windmill'||b.kind==='shaft'||b.kind==='pump'||b.kind==='awning'||b.kind==='heat')return true;
  return doors.some(p=>n.paved.has(key(p)));
 };
 const emptyTrails:TrailMap={};
@@ -562,7 +562,8 @@ export function kilnFuelPlan(w:World,b:Block,f:Facility):{source:'solar'|'charco
  if(f.stock.fuel>=1)return {source:'fuel',burnTime:b.kind==='glazer'?8:7,label:'Brushwood (1 fuel · 7.0s)'};
  return {source:'none',burnTime:7,label:'No heat source (needs solar, charcoal, or brushwood)'};
 }
-export const isPowerNode=(kind:Kind)=>kind==='windmill'||kind==='shaft'||kind==='mill';
+export const PUMP_POWER_DEMAND=3, PUMP_MAX_LIFT=3, PUMP_FLOW_RATE=1;
+export const isPowerNode=(kind:Kind)=>kind==='windmill'||kind==='shaft'||kind==='mill'||kind==='pump';
 export const windmillOutput=(w:World,b:Block)=>{
  const base=6+Math.max(0,b.y)*2;
  const boost=activeWeather(w)?.kind==='sandstorm'?1.25:1;
@@ -571,6 +572,7 @@ export const windmillOutput=(w:World,b:Block)=>{
 export const powerDemand=(b:Block,f?:Facility)=>{
  if(f?.paused)return 0;
  if(b.kind==='mill')return 4;
+ if(b.kind==='pump')return PUMP_POWER_DEMAND;
  return 0;
 };
 export type PowerNetwork={id:number,nodes:Block[],keys:Set<string>,supply:number,demand:number,available:number,shortfall:number,ok:boolean};
@@ -610,7 +612,7 @@ export function blockPowerInfo(w:World,b:Block){
  return {connected:net.supply>0,supply:net.supply,demand:net.demand,available:net.available,shortfall:net.shortfall,powered:net.ok&&(dem===0||!w.facilities[key(b)]?.paused),network:net};
 }
 const canWork=(w:World,b:Block,f:Facility)=>!f.paused&&(f.staffCap??1)>0&&(b.kind==='study'?true:b.kind==='pit'?f.stock.clay<12:b.kind==='brush'?f.stock.fuel<8:b.kind==='intake'?(f.supply??0)>=1&&f.stock.water<8:b.kind==='farm'?(f.growth??0)>=1&&f.stock.food<10:b.kind==='rack'?f.drying===0&&f.stock.clay>=BATCH&&f.stock.green<=8:b.kind==='mill'?f.firing===0&&f.stock.clay>=BATCH&&f.stock.green<=8&&blockPowerInfo(w,b).powered:b.kind==='charburner'?f.firing===0&&f.stock.fuel>=2&&f.stock.charcoal<8:b.kind==='kiln'?f.firing===0&&f.stock.green>=BATCH&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.brick<12:b.kind==='glazer'?f.firing===0&&f.stock.brick>=2&&f.stock.clay>=1&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.glazed<8:false);
-export const isControllableWorkplace=(kind:Block['kind'])=>kind==='kiln'||kind==='glazer'||kind==='charburner'||kind==='rack'||kind==='mill'||kind==='farm'||kind==='pit'||kind==='brush'||kind==='intake'||kind==='study';
+export const isControllableWorkplace=(kind:Block['kind'])=>kind==='kiln'||kind==='glazer'||kind==='charburner'||kind==='rack'||kind==='mill'||kind==='pump'||kind==='farm'||kind==='pit'||kind==='brush'||kind==='intake'||kind==='study';
 export function roleForBlock(b:Block):Role|null{
  if(b.site)return 'builder';
  if(b.kind==='farm')return 'farmer';
@@ -1131,7 +1133,44 @@ export function cisternDailyEvap(w:World,b:Block){
  const hours=[3,4,5];
  return hours.reduce((sum,h,i)=>sum+cisternEvapRate(w,b,i)*h*HOUR,0);
 }
+export function pumpLinks(w:World,b:Block){
+ const bs=complete(w),byKey=new Map(bs.map(x=>[key(x),x]));
+ let source:Block|null=null;
+ for(const s of sides(b)){
+  const cand=byKey.get(key(s))??byKey.get(key(up(s,-1)));
+  if(cand&&(cand.kind==='intake'||cand.kind==='cistern'||cand.kind==='aqueduct')){source=cand;break;}
+ }
+ const dir=FACINGS[orientation(b)];
+ let outlet:Block|null=null,lift=0;
+ for(let dy=1;dy<=PUMP_MAX_LIFT;dy++){
+  const ahead=byKey.get(key({x:b.x+dir.dx,y:b.y+dy,z:b.z+dir.dz}));
+  if(ahead&&(ahead.kind==='aqueduct'||ahead.kind==='cistern')){outlet=ahead;lift=dy;break;}
+  const above=byKey.get(key(up(b,dy)));
+  if(above&&(above.kind==='aqueduct'||above.kind==='cistern')){outlet=above;lift=dy;break;}
+ }
+ return {source,outlet,lift};
+}
+export function stepPumps(w:World,dt:number){
+ const pumps=complete(w).filter(b=>b.kind==='pump');
+ for(const b of pumps){
+  const f=w.facilities[key(b)];if(!f||f.paused)continue;
+  if(!blockPowerInfo(w,b).powered)continue;
+  const {source,outlet}=pumpLinks(w,b);
+  if(!source||!outlet)continue;
+  const sf=w.facilities[key(source)],of=w.facilities[key(outlet)];
+  if(!sf||!of)continue;
+  const avail=source.kind==='intake'?Math.max(0,sf.supply??0):Math.max(0,sf.stock.water);
+  const cap=outlet.kind==='aqueduct'?AQUEDUCT_CAPACITY:CISTERN_CAPACITY;
+  const free=Math.max(0,cap-of.stock.water);
+  const moved=Math.min(avail,free,PUMP_FLOW_RATE*dt);
+  if(moved<=1e-9)continue;
+  if(source.kind==='intake')sf.supply=Math.max(0,(sf.supply??0)-moved);
+  else sf.stock.water=Math.max(0,sf.stock.water-moved);
+  of.stock.water+=moved;
+ }
+}
 export function stepAqueducts(w:World,dt:number){
+ stepPumps(w,dt);
  const bs=complete(w),channels=bs.filter(b=>b.kind==='aqueduct');
  if(!channels.length)return;
  // 1) Supply intake: elevated or level cisterns (above reserve) and intakes feed adjacent channels pointing away.
@@ -1314,6 +1353,15 @@ export const buildingStatus=(w:World,b:Block)=>{
   const pw=blockPowerInfo(w,b);
   return pw.connected?`Drive active · Network ${pw.supply} supply / ${pw.demand} load (${pw.shortfall>0?`shortfall -${pw.shortfall}`:`${pw.available} spare`})`:'Disconnected drive · link to a Windmill with adjacent shafts';
  }
+ if(b.kind==='pump'){
+  const pw=blockPowerInfo(w,b),{source,outlet,lift}=pumpLinks(w,b);
+  const sf=source?w.facilities[key(source)]:undefined,of=outlet?w.facilities[key(outlet)]:undefined;
+  const avail=source?(source.kind==='intake'?(sf?.supply??0):(sf?.stock.water??0)):0;
+  const outCap=outlet?(outlet.kind==='aqueduct'?AQUEDUCT_CAPACITY:CISTERN_CAPACITY):0;
+  const outFull=outlet&&of?of.stock.water>=outCap-1e-6:false;
+  const state=!pw.powered?(pw.connected?`Power shortfall (-${pw.shortfall}) · needs ${PUMP_POWER_DEMAND} torque`:`Unpowered · needs ${PUMP_POWER_DEMAND} torque`):!source?'No lower water source beside pump':!outlet?`No higher aqueduct/cistern within +${PUMP_MAX_LIFT} levels`:avail<=1e-6?'Stopped · source dry':outFull?'Stopped · outlet full':`Pumping +${lift}L (${META[source.kind].name} → ${META[outlet.kind].name})`;
+  return `${state} · ${PUMP_POWER_DEMAND} torque · max lift +${PUMP_MAX_LIFT}L`+pri;
+ }
  if(b.kind==='mill'){
   const pw=blockPowerInfo(w,b);
   const pDesc=!pw.connected?'Unpowered · connect to a Windmill via Drive shafts':pw.shortfall>0?`Power shortfall (-${pw.shortfall}) · add generation or pause a load`:f.firing?`Pressing mudbricks · ${Math.round((3-f.firing)/3*100)}%`:f.stock.clay<BATCH?'Waiting for 4 clay':`Powered (${pw.supply}/${pw.demand}) · ready to press 4 mudbricks`;
@@ -1495,7 +1543,7 @@ export function diagnoseWorkplace(w:World,b:Block):WorkplaceDiagnosis{
  if(isPowerNode(b.kind)){
   const pw=blockPowerInfo(w,b);
   if(pw.network&&pw.network.nodes.length>1)routes.push({kind:'gate',label:`Power network (${pw.supply} supply / ${pw.demand} load)`,points:pw.network.nodes.map(x=>({x:x.x,y:x.y,z:x.z})),cost:pw.network.nodes.length});
-  if(b.kind==='mill'&&!pw.powered)return {stall:'no_input',explanation:pw.connected?`Power shortfall (-${pw.shortfall}) · network needs more Windmills or fewer loads`:'Unpowered · connect to a Windmill using Drive shafts',routes};
+  if((b.kind==='mill'||b.kind==='pump')&&!pw.powered)return {stall:'no_input',explanation:pw.connected?`Power shortfall (-${pw.shortfall}) · network needs more Windmills or fewer loads`:'Unpowered · connect to a Windmill using Drive shafts',routes};
  }
  if(b.kind==='rack'&&f.drying===0&&f.stock.clay<BATCH)return {stall:'no_input',explanation:'No input · waiting for clay delivery',routes};
  if(b.kind==='mill'&&f.firing===0&&f.stock.clay<BATCH)return {stall:'no_input',explanation:'No input · waiting for 4 clay',routes};
