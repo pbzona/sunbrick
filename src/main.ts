@@ -3,7 +3,7 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
 import { W,H,MIN,MAX,SURFACE,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable,IRRIGATION_RANGE,isIrrigatedTile, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
-import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,cisternSummary,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type Role } from './economy';
+import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,inspectGecko,buildingStatus,intakeSummary,cisternSummary,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type Role } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
@@ -53,7 +53,7 @@ $('app').innerHTML=`
   <svg class="inspect-leader" id="inspect-leader" width="100%" height="100%" aria-hidden="true" hidden><path/><circle r="3"/></svg>
   <section class="inspect-card plate" id="inspect-card" aria-label="Selected object" hidden>
    <div class="inspect-meta"><span id="inspected-tile"></span><button id="inspect-close" class="square small" title="Clear selection" aria-label="Close inspector">${icon('close')}</button></div>
-   <div id="inspector"></div><div id="inspect-actions" class="inspect-actions"><button id="priority" class="soft-button priority" hidden></button><button id="facility-pause" class="soft-button" type="button" hidden></button><button id="facility-priority" class="soft-button" type="button" hidden></button></div>
+   <div id="inspector"></div><div id="inspect-actions" class="inspect-actions"><button id="priority" class="soft-button priority" hidden></button><button id="facility-pause" class="soft-button" type="button" hidden></button><button id="facility-priority" class="soft-button" type="button" hidden></button><button id="gecko-follow" class="soft-button" type="button" hidden></button><button id="gecko-home" class="soft-button" type="button" hidden>Locate home</button><button id="gecko-dest" class="soft-button" type="button" hidden>Locate target</button></div>
   </section>
   <div class="build-wrap" aria-label="Construction"><div id="tool-advice" class="tool-advice" hidden><span id="active-key" class="key-chip"></span><p id="hint" aria-live="polite"></p><div class="work-actions"><div id="path-mode" class="path-mode" role="group" aria-label="Path brush" hidden><button data-brush="lay">Lay</button><button data-brush="erase">Erase</button></div><button id="facing" class="soft-button facing" title="Rotate placement preview (R / Shift+R)" hidden>${icon('rotate')} <span></span><kbd>R</kbd></button></div></div>
    <div id="build-tray" class="build-tray plate" aria-label="Building choices" hidden>${categories.map(c=>`<div data-tray="${c.id}" class="tray-group" hidden>${c.tools.map(toolButton).join('')}</div>`).join('')}</div>
@@ -70,7 +70,7 @@ let world=newWorld();
 if(!test){const saved=deserializeWorld(localStorage.getItem(STORE));if(saved)world=saved;}
 let speed=test?0:1, beforePause=1, tool:Tool='inspect',facing:Facing=2,floor=SURFACE,previewPhase=-1,overlay=false;
 const orientations:Partial<Record<Kind,Facing>>={stairs:0};
-let hover:Pos|null=null,selected:Pos|null=null,scene:Scene|undefined,cursor:{x:number,y:number}|undefined,shownPhase=-2,shownBlocks:Block[]|null=null,lastSave=0,refreshAt=0;
+let hover:Pos|null=null,selected:Pos|null=null,selectedAgentId:number|null=null,followAgent=false,scene:Scene|undefined,cursor:{x:number,y:number}|undefined,shownPhase=-2,shownBlocks:Block[]|null=null,lastSave=0,refreshAt=0;
 let timer:number|undefined;
 const stage=$('stage');
 let erasePath=false,stroke:Map<string,Pos>|null=null,strokeLast:Pos|null=null;
@@ -107,10 +107,37 @@ const inspectCard=$('inspect-card'),inspectLeader=document.getElementById('inspe
 let inspectSize={w:248,h:120};
 new ResizeObserver(([entry])=>{if(entry.contentRect.width>0)inspectSize={w:inspectCard.offsetWidth,h:inspectCard.offsetHeight};}).observe(inspectCard);
 const compactHUD=matchMedia('(max-width: 800px), (max-height: 535px)');
+function focusTile(p:Pos){
+ if(!scene)return;
+ followAgent=false;
+ scene.target.set(p.x,p.y,p.z);
+ scene.cameraUpdate();
+}
+function selectGecko(id:number|null,center=false){
+ selectedAgentId=id;
+ followAgent=false;
+ if(id!==null){
+  selected=null;
+  setPopup(null);
+  if(tool!=='inspect')choose('inspect',false);
+  const pos=scene?.agentPosition(world,id);
+  if(center&&pos&&scene){scene.target.set(pos.x,pos.y,pos.z);scene.cameraUpdate();}
+ }
+ scene?.setSelectedAgent(selectedAgentId);
+ updateHUD();placement();
+}
 function positionInspector(){
- if(!scene||!selected||inspectCard.hidden){inspectLeader.setAttribute('hidden','');return;}
+ if(!scene||inspectCard.hidden){inspectLeader.setAttribute('hidden','');return;}
  if(compactHUD.matches){inspectLeader.setAttribute('hidden','');return;}
- const obj=lookup(world.blocks,selected),p=scene.project(selected.x,selected.y+(obj?(obj.site?.30:Math.min(.81,height(obj.kind))):.065),selected.z);
+ let anchor:Pos|null=null,lift=.065;
+ if(selectedAgentId!==null){
+  anchor=scene.agentPosition(world,selectedAgentId);lift=.26;
+ }else if(selected){
+  const obj=lookup(world.blocks,selected);
+  anchor=selected;lift=obj?(obj.site?.30:Math.min(.81,height(obj.kind))):.065;
+ }
+ if(!anchor){inspectLeader.setAttribute('hidden','');return;}
+ const p=scene.project(anchor.x,anchor.y+lift,anchor.z);
  const w=scene.viewWidth,h=scene.viewHeight,cw=inspectSize.w,ch=inspectSize.h;
  if(p.x<0||p.x>w||p.y<55||p.y>h-43){inspectCard.style.left=`${w-cw-24}px`;inspectCard.style.top='110px';inspectLeader.setAttribute('hidden','');return;}
  const preferRight=p.x+cw+68<w, x=Math.max(18,Math.min(w-cw-18,preferRight?p.x+62:p.x-cw-62));
@@ -205,19 +232,33 @@ function updateHUD(){
  $('forecast-mode').textContent=previewPhase<0?'LIVE':`${PHASES[previewPhase].hour} PREVIEW`;
  const tint=overlay||previewPhase>=0;$('overlay').dataset.lit=String(tint);
  $('sun-tint').setAttribute('aria-pressed',String(tint));$('sun-tint').textContent=tint?'Hide sun overlay':'Show sun overlay';
- const chosen=selected&&lookup(world.blocks,selected),trail=selected&&trailsOf(world)[key(selected)];
- inspectCard.hidden=!!popup||tool!=='inspect'||!selected||(!chosen&&!trail)||floor!==SURFACE&&selected.y>floor;
- if(!inspectCard.hidden&&selected){
-  $('inspected-tile').textContent=`${address(selected)} · L${selected.y}`;
+ const geckoInfo=selectedAgentId!==null?inspectGecko(world,selectedAgentId):null;
+ if(selectedAgentId!==null&&!geckoInfo){
+  selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);
+  flash('Selected settler is no longer in the colony.');
+ }
+ const chosen=!geckoInfo&&selected&&lookup(world.blocks,selected),trail=!geckoInfo&&selected&&trailsOf(world)[key(selected)];
+ inspectCard.hidden=!!popup||tool!=='inspect'||(!geckoInfo&&(!selected||(!chosen&&!trail)||floor!==SURFACE&&selected.y>floor));
+ if(!inspectCard.hidden){
   let content='';
-  if(chosen){
-   const id=key(chosen),f=world.facilities[id],site=world.sites[id],jobs=world.agents.filter(a=>a.job&&(a.job.type==='haul'?[a.job.from,a.job.to].includes(id):a.job.at===id));
-   const progress=site?site.delivered/META[chosen.kind].cost:f?.firing?1-f.firing/7:f?.drying?f.drying/11:chosen.kind==='intake'&&f?(f.supply??0)/INTAKE_CAPACITY:chosen.kind==='cistern'&&f?f.stock.water/CISTERN_CAPACITY:null;
-   const titleIcon=chosen.kind==='pit'?'clay':chosen.kind==='brush'?'wood':chosen.kind;
-   const entries=f?Object.entries(f.stock).filter(([,n])=>n>0).map(([g,n])=>`${fmtQty(n)} ${nameGood[g as Good].toLowerCase()}`).join(' · '):'';
-   const extra=chosen.kind==='intake'&&f&&!reach(world,chosen)?intakeSummary(world,f):chosen.kind==='cistern'&&f?(!reach(world,chosen)?`${cisternSummary(world,f)} (isolated)`:world.waterReserve>0?`Drinking reserve: ${world.waterReserve} water protected from irrigation`:''):'';
-   content=`<div class="inspect-title">${icon(titleIcon)}<h2>${META[chosen.kind].name}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
-  }else if(trail)content=`<div class="inspect-title">${icon('path')}<h2>Settlement path</h2></div><p>Geckos travel faster along connected path tiles.</p>`;
+  if(geckoInfo){
+   const a=world.agents.find(x=>x.id===geckoInfo.id)!;
+   $('inspected-tile').textContent=`SETTLER · ${address(geckoInfo.pos)} · L${geckoInfo.pos.y}`;
+   const {hunger,thirst,rest,warmth,happiness}=a.needs;
+   const meter=(code:string,label:string,v:number)=>`<span class="need-bar" title="${label}: ${Math.round(v)}%"><em>${code}</em><i style="--v:${Math.round(v)}%" data-low="${v<40}"></i></span>`;
+   const needsLine=geckoInfo.unmetNeeds.length?`Unmet: ${geckoInfo.unmetNeeds.join(' · ')}`:'All needs met';
+   content=`<div class="inspect-title">${icon('people')}<h2>${geckoInfo.name}</h2></div><p>${geckoInfo.jobLabel}${geckoInfo.cargoLabel?` · carrying ${geckoInfo.cargoLabel}`:''}</p><dl class="gecko-meta"><div><dt>Home</dt><dd>${geckoInfo.homeLabel}</dd></div><div><dt>Destination</dt><dd>${geckoInfo.destinationLabel}</dd></div><div><dt>Efficiency</dt><dd>${geckoInfo.workFactorPct}%</dd></div></dl><div class="need-bars">${meter('H','Hunger',hunger)}${meter('T','Thirst',thirst)}${meter('R','Rest',rest)}${meter('W','Warmth',warmth)}${meter('M','Mood',happiness)}</div><small>${needsLine}</small>`;
+  }else if(selected){
+   $('inspected-tile').textContent=`${address(selected)} · L${selected.y}`;
+   if(chosen){
+    const id=key(chosen),f=world.facilities[id],site=world.sites[id],jobs=world.agents.filter(a=>a.job&&(a.job.type==='haul'?[a.job.from,a.job.to].includes(id):a.job.at===id));
+    const progress=site?site.delivered/META[chosen.kind].cost:f?.firing?1-f.firing/7:f?.drying?f.drying/11:chosen.kind==='intake'&&f?(f.supply??0)/INTAKE_CAPACITY:chosen.kind==='cistern'&&f?f.stock.water/CISTERN_CAPACITY:null;
+    const titleIcon=chosen.kind==='pit'?'clay':chosen.kind==='brush'?'wood':chosen.kind;
+    const entries=f?Object.entries(f.stock).filter(([,n])=>n>0).map(([g,n])=>`${fmtQty(n)} ${nameGood[g as Good].toLowerCase()}`).join(' · '):'';
+    const extra=chosen.kind==='intake'&&f&&!reach(world,chosen)?intakeSummary(world,f):chosen.kind==='cistern'&&f?(!reach(world,chosen)?`${cisternSummary(world,f)} (isolated)`:world.waterReserve>0?`Drinking reserve: ${world.waterReserve} water protected from irrigation`:''):'';
+    content=`<div class="inspect-title">${icon(titleIcon)}<h2>${META[chosen.kind].name}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
+   }else if(trail)content=`<div class="inspect-title">${icon('path')}<h2>Settlement path</h2></div><p>Geckos travel faster along connected path tiles.</p>`;
+  }
   const inspector=$('inspector');if(inspector.dataset.content!==content){inspector.innerHTML=content;inspector.dataset.content=content;}
  }
  const site=chosen&&world.sites[key(chosen)];$('priority').hidden=inspectCard.hidden||!site;if(site)$('priority').textContent=site.priority?'Remove build priority':'Prioritize construction';
@@ -230,6 +271,14 @@ function updateHUD(){
   fPause.setAttribute('aria-pressed',String(!!controllable.paused));
   fPri.textContent=controllable.priority?'Normal priority':'High priority';
   fPri.setAttribute('aria-pressed',String(!!controllable.priority));
+ }
+ const gFollow=$('gecko-follow'),gHome=$('gecko-home'),gDest=$('gecko-dest');
+ gFollow.hidden=inspectCard.hidden||!geckoInfo;
+ gHome.hidden=inspectCard.hidden||!geckoInfo||!geckoInfo.homePos;
+ gDest.hidden=inspectCard.hidden||!geckoInfo||!geckoInfo.destinationPos;
+ if(geckoInfo){
+  gFollow.textContent=followAgent?'Following':'Follow';
+  gFollow.setAttribute('aria-pressed',String(followAgent));
  }
  positionInspector();
 }
@@ -266,7 +315,7 @@ function placement(){
 }
 function choose(t:Tool,revealCategory=true){
  const was=tool;tool=t;stroke=null;strokeLast=null;
- if(t!=='inspect'||was!==t)selected=null;
+ if(t!=='inspect'||was!==t){selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);}
  hover=cursor&&scene?scene.pick(cursor.x,cursor.y,world.blocks,tool,floor):null;
  if(isBuild(t))facing=orientations[t]??2;
  document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.tool===tool)));
@@ -290,7 +339,7 @@ function extendPath(p:Pos){
  strokeLast=p;hover=p;placement();
 }
 function apply(p:Pos){
- if(tool==='inspect'){selected=lookup(world.blocks,p)||trailsOf(world)[key(p)]?p:null;updateHUD();placement();return;}
+ if(tool==='inspect'){selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);selected=lookup(world.blocks,p)||trailsOf(world)[key(p)]?p:null;updateHUD();placement();return;}
  if(tool==='path'){applyPath([p]);return;}
  const error=tool==='remove'?remove(world,p):addSite(world,p,tool,facing);
  if(error){flash(error,true);return;}
@@ -312,7 +361,14 @@ $('role-controls').onclick=e=>{
  const next=delta<0?(cur>=MAX_POP?Math.max(0,world.agents.length-1):cur-1):(cur>=world.agents.length?MAX_POP:cur+1);
  setRoleCap(world,role,next);save();updateHUD();
 };
-function startFreshColony(){world=restartColony();setPopup(null);selected=null;hover=null;previewPhase=-1;floor=SURFACE;$<HTMLSelectElement>('floor').value=String(SURFACE);setSpeed(1);redraw(true);choose('inspect');}
+$('gecko-follow').onclick=()=>{if(selectedAgentId===null)return;followAgent=!followAgent;updateHUD();};
+$('gecko-home').onclick=()=>{const info=selectedAgentId!==null?inspectGecko(world,selectedAgentId):null;if(info?.homePos)focusTile(info.homePos);};
+$('gecko-dest').onclick=()=>{const info=selectedAgentId!==null?inspectGecko(world,selectedAgentId):null;if(info?.destinationPos)focusTile(info.destinationPos);};
+$('gecko-list').onclick=e=>{
+ const row=(e.target as HTMLElement).closest<HTMLElement>('.gecko-row[data-gecko]');
+ if(row)selectGecko(Number(row.dataset.gecko),true);
+};
+function startFreshColony(){world=restartColony();setPopup(null);selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);hover=null;previewPhase=-1;floor=SURFACE;$<HTMLSelectElement>('floor').value=String(SURFACE);setSpeed(1);redraw(true);choose('inspect');}
 $('reset').onclick=()=>{if(!window.confirm('Start a fresh colony? This replaces the current settlement.'))return;startFreshColony();};
 $('restart-colony').onclick=()=>startFreshColony();
 document.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach(el=>el.onclick=()=>{erasePath=el.dataset.brush==='erase';placement();});
@@ -321,7 +377,7 @@ function toggleSunTint(){if(previewPhase>=0){previewPhase=-1;overlay=false;}else
 $('sun-tint').onclick=toggleSunTint;
 for(const [id,button] of Object.entries(popupIds))$(button).onclick=()=>setPopup(popup===id?null:id as Popover);
 document.querySelectorAll<HTMLButtonElement>('[data-close]').forEach(el=>el.onclick=()=>setPopup(null,true));
-$('inspect-close').onclick=()=>{selected=null;hover=null;placement();updateHUD();};
+$('inspect-close').onclick=()=>{selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);hover=null;placement();updateHUD();};
 $('labels-toggle').onclick=()=>{showLabels=!showLabels;$('labels-toggle').setAttribute('aria-pressed',String(showLabels));$('labels-toggle').textContent=showLabels?'Hide facility labels':'Show facility labels';rebuildPins();};
 document.querySelectorAll<HTMLButtonElement>('[data-category]').forEach(el=>el.onclick=()=>{
  const next=el.dataset.category as Category;
@@ -370,7 +426,7 @@ if(scene){
    return;
   }
   if(!drag.move&&Math.hypot(x-drag.ox,y-drag.oy)>5){drag.move=true;hover=null;placement();}
-  if(drag.move){const dx=x-drag.x,dy=y-drag.y,s=scene!;if(drag.pan){const q=.016/s.zoom;s.target.x-=Math.cos(s.az)*dx*q+Math.sin(s.az)*dy*q;s.target.z+=Math.sin(s.az)*dx*q-Math.cos(s.az)*dy*q;}else{s.az-=dx*.008;s.elevation=Math.max(.29,Math.min(1.27,s.elevation+dy*.007));}s.cameraUpdate();}
+  if(drag.move){const dx=x-drag.x,dy=y-drag.y,s=scene!;if(drag.pan){followAgent=false;const q=.016/s.zoom;s.target.x-=Math.cos(s.az)*dx*q+Math.sin(s.az)*dy*q;s.target.z+=Math.sin(s.az)*dx*q-Math.cos(s.az)*dy*q;}else{s.az-=dx*.008;s.elevation=Math.max(.29,Math.min(1.27,s.elevation+dy*.007));}s.cameraUpdate();}
   drag.x=x;drag.y=y;
  });
  const finish=(e:PointerEvent,cancel=false)=>{
@@ -381,7 +437,14 @@ if(scene){
    const tiles=stroke?[...stroke.values()]:[];stroke=null;strokeLast=null;
    if(!cancel&&tiles.length)applyPath(tiles);else placement();return;
   }
-  if(click){if(popup){setPopup(null);return;}sample(e.clientX,e.clientY);if(hover)apply(hover);else if(tool==='inspect'){selected=null;updateHUD();placement();}else if(isBuild(tool))flash('Choose a marked tile inside the grid.',true);}
+  if(click){
+   if(popup){setPopup(null);return;}
+   if(tool==='inspect'){
+    const hitAgent=scene!.pickAgent(e.clientX,e.clientY,world);
+    if(hitAgent!==null){selectGecko(hitAgent);return;}
+   }
+   sample(e.clientX,e.clientY);if(hover)apply(hover);else if(tool==='inspect'){selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);updateHUD();placement();}else if(isBuild(tool))flash('Choose a marked tile inside the grid.',true);
+  }
  };
  canvas.addEventListener('pointerup',e=>finish(e));canvas.addEventListener('pointercancel',e=>finish(e,true));canvas.addEventListener('lostpointercapture',e=>finish(e,true));canvas.addEventListener('pointerleave',()=>{if(!drag){cursor=undefined;hover=null;placement();}});
  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0011));},{passive:false});
@@ -397,6 +460,7 @@ function loop(t:number){
  if(scene&&heldPan.size&&!pointerHeld){
   const delta=keyboardPan(heldPan,scene.az,scene.zoom,panSeconds,fastPan);
   if(delta){
+   followAgent=false;
    scene.target.x+=delta.x;scene.target.z+=delta.z;scene.cameraUpdate();
    if(cursor){const next=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);
     if((next?key(next):'')!==(hover?key(hover):'')){hover=next;placement();}
@@ -404,6 +468,11 @@ function loop(t:number){
   }
  }
  if(speed){acc+=dt*speed;let n=0;while(acc>=.125&&n++<6){tick(world,.125);acc-=.125;}}
+ if(scene&&followAgent&&selectedAgentId!==null){
+  const pos=scene.agentPosition(world,selectedAgentId);
+  if(pos){scene.target.lerp(scene.target.clone().set(pos.x,pos.y,pos.z),Math.min(1,dt*8+.12));scene.cameraUpdate();}
+  else followAgent=false;
+ }
  if(shownBlocks!==world.blocks||shownPhase!==visualPhase()){if(cursor&&scene&&!stroke)hover=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);redraw();placement();}
  if(t-refreshAt>220){updateHUD();refreshAt=t;}
  if(t-lastSave>5000){save();lastSave=t;}
@@ -411,4 +480,4 @@ function loop(t:number){
  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-if(test)Object.assign(window,{sunbrick:{state:()=>({world,tool,facing,speed,selected,openCategory,popup,previewPhase,overlay}),camera:()=>scene?{x:scene.target.x,z:scene.target.z,az:scene.az,zoom:scene.zoom}:null,advance:(seconds:number)=>{for(let i=0;i<Math.round(seconds*8);i++)tick(world,.125);redraw(true);updateHUD();placement();},tile:(x:number,y:number,z:number)=>{const r=stage.getBoundingClientRect(),p=scene!.project(x,y,z);return {x:Math.round(r.x+p.x),y:Math.round(r.y+p.y)};}}});
+if(test)Object.assign(window,{sunbrick:{state:()=>({world,tool,facing,speed,selected,selectedAgentId,followAgent,openCategory,popup,previewPhase,overlay}),selectGecko:(id:number|null)=>selectGecko(id),camera:()=>scene?{x:scene.target.x,z:scene.target.z,az:scene.az,zoom:scene.zoom}:null,advance:(seconds:number)=>{for(let i=0;i<Math.round(seconds*8);i++)tick(world,.125);redraw(true);updateHUD();placement();},tile:(x:number,y:number,z:number)=>{const r=stage.getBoundingClientRect(),p=scene!.project(x,y,z);return {x:Math.round(r.x+p.x),y:Math.round(r.y+p.y)};}}});

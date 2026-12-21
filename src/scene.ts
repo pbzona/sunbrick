@@ -236,6 +236,8 @@ function gecko(c:number){
 }
 export class Scene{
  stream=canyonStream();
+ selectedAgentId:number|null=null;
+ private agentRing=new T.Mesh(new T.RingGeometry(.33,.394,48),new T.MeshBasicMaterial({color:0x42e3cc,transparent:true,opacity:.94,depthWrite:false,toneMapped:false}));
  scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX-.35,-.25,CZ+.68); viewWidth=1; viewHeight=1;
@@ -245,6 +247,8 @@ export class Scene{
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
   this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.zone,this.trailMesh,this.trailGhost,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
+  this.agentRing.rotation.x=-Math.PI/2;this.agentRing.renderOrder=6;this.agentRing.visible=false;
+  this.scene.add(this.agentRing);
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
   this.land();batch(this.terr);
   this.population(6);
@@ -320,6 +324,29 @@ export class Scene{
  }
  home(){this.az=-.58;this.elevation=.66;this.zoom=.89;this.target.set(CX-.35,-.25,CZ+.68);this.cameraUpdate();}
  project(x:number,y:number,z:number){const p=new T.Vector3(x,y,z).project(this.camera);return {x:(p.x*.5+.5)*this.viewWidth,y:(.5-p.y*.5)*this.viewHeight};}
+ setSelectedAgent(agentId:number|null){
+  this.selectedAgentId=agentId;
+  if(agentId===null)this.agentRing.visible=false;
+ }
+ agentPosition(world:World,agentId:number):Pos|null{
+  const i=world.agents.findIndex(a=>a.id===agentId);
+  if(i<0)return null;
+  const g=this.agents[i]?.g;
+  const {x,y,z}=g?.visible?g.position:world.agents[i].pos;
+  return {x,y,z};
+ }
+ pickAgent(cx:number,cy:number,world:World):number|null{
+  const rect=this.renderer.domElement.getBoundingClientRect();
+  const x=cx-rect.left,y=cy-rect.top;
+  let nearest:number|null=null,radius=24;
+  for(const [i,agent] of world.agents.entries()){
+   const g=this.agents[i]?.g;if(!g?.visible)continue;
+   const p=this.project(g.position.x,g.position.y+.14,g.position.z);
+   const distance=Math.hypot(x-p.x*rect.width/this.viewWidth,y-p.y*rect.height/this.viewHeight);
+   if(distance<=radius){nearest=agent.id;radius=distance;}
+  }
+  return nearest;
+ }
  pick(cx:number,cy:number,bs:Block[],tool:Tool,level:number):Pos|null{
   const b=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera(new T.Vector2((cx-b.left)/b.width*2-1,1-(cy-b.top)/b.height*2),this.camera);
   const ray=this.ray.ray,out=new T.Vector3(),lo=new T.Vector3(),hi=new T.Vector3(),box=new T.Box3(lo,hi);
@@ -557,12 +584,22 @@ export class Scene{
    const count=work.kind==='rack'?(f.drying?5:0)+Math.min(4,f.stock.green):work.kind==='kiln'?(f.firing?3:0):Math.min(4,Math.ceil(f.stock.brick/4));
    work.items.forEach((item,i)=>{item.visible=i<count;if(work.kind==='kiln'&&item.visible)item.scale.y=.062+Math.sin(t*8+i)*.015;});
   }
+  if(this.settlers!==workers.length)this.population(workers.length);
+  this.agentRing.visible=false;
   for(let i=0;i<this.settlers;i++){
    const worker=workers[i];if(!worker)continue;const a=this.agents[i],p=worker.pos,q=worker.route[0]??p;
    const active=worker.route.length>0, step=active?Math.min(.999,worker.step+(moving?fraction*1.25:0)):0;
    a.g.visible=this.level===SURFACE||Math.min(p.y,q.y)<=this.level;
    const pt=sampleWalk(this.blocks,p,q,step),wiggle=active&&moving?Math.sin(t*15+i):0;
    a.g.position.set(pt.x,pt.y+Math.abs(wiggle)*.022,pt.z);
+   if(worker.id===this.selectedAgentId&&a.g.visible){
+    this.agentRing.visible=true;
+    // Follow the walk surface rather than the body's vertical bob.
+    this.agentRing.position.set(pt.x,pt.y+.06,pt.z);
+    // Aim for at least 24 screen pixels per unit on narrow viewports.
+    const scale=T.MathUtils.clamp(24*(this.camera.top-this.camera.bottom)/this.viewHeight,1,1.8);
+    this.agentRing.scale.setScalar(scale*(active&&moving?1+.04*Math.sin(t*4):1));
+   }
    const from=walkPoint(this.blocks,p),to=walkPoint(this.blocks,q);if(to.x!==from.x||to.z!==from.z)a.g.rotation.y=Math.atan2(to.x-from.x,to.z-from.z);
    for(let j=0;j<4;j++)a.feet[j].rotation.y=wiggle*(j%2?-.47:.47);
    a.cargo.visible=!!worker.cargo;if(worker.cargo)a.cargo.material=mat(loads[worker.cargo.good]);

@@ -187,7 +187,9 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 .role-stepper .square:hover {background:var(--hover);border-color:var(--active)}
 .role-stepper .square:active {background:var(--active);color:var(--face)}
 .gecko-list {list-style:none;margin:0;padding:0}
-.gecko-row {padding:7px 0}
+.gecko-row {padding:7px 5px;margin-inline:-5px;cursor:pointer}
+.gecko-row:hover {background:var(--well)}
+.gecko-row:active {background:var(--hover)}
 .gecko-row+.gecko-row {border-top:1px solid var(--line)}
 .gecko-head {display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .gecko-head strong {font-size:13px;line-height:1.2}
@@ -278,12 +280,18 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 #inspector progress::-webkit-progress-bar {background:var(--line)}
 #inspector progress::-webkit-progress-value {background:var(--water)}
 #inspector progress::-moz-progress-bar {background:var(--water)}
-.inspect-actions {display:flex;gap:6px}
-.inspect-actions .soft-button {flex:1;margin-top:9px;min-height:33px;padding:5px;color:var(--active);background:var(--well)}
+.gecko-meta {margin:6px 0 9px;padding:4px 0;border-block:1px solid var(--line);font-size:12px}
+.gecko-meta>div {display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;padding:2px 0;align-items:baseline}
+.gecko-meta dt {color:var(--muted)}
+.gecko-meta dd {overflow-wrap:anywhere;text-wrap:pretty}
+.inspect-actions {display:flex;flex-wrap:wrap;gap:5px 6px}
+.inspect-actions:has(button:not([hidden])) {margin-top:9px}
+.inspect-actions .soft-button {flex:1;min-height:33px;padding:5px;color:var(--active);background:var(--well)}
 .inspect-actions .soft-button:hover {border-color:var(--active);background:var(--hover)}
 #facility-priority {flex-grow:1.2}
 #facility-pause[aria-pressed="true"] {color:#783d0d;background:#f9dfaa;border-color:#cd974d}
-#facility-priority[aria-pressed="true"] {color:var(--face);background:var(--active);border-color:var(--active)}
+#gecko-follow:has(~ #gecko-home:not([hidden]) + #gecko-dest:not([hidden])) {flex-basis:100%}
+#gecko-follow[aria-pressed="true"],#facility-priority[aria-pressed="true"] {color:var(--face);background:var(--active);border-color:var(--active)}
 @media(max-width:800px),(pointer:coarse){
  .role-stepper .square {width:36px;height:36px}
  .inspect-actions .soft-button {min-height:38px}
@@ -319,6 +327,7 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 }
 @media(max-width:800px),(max-height:535px){
  .inspect-card {top:auto!important;left:var(--left)!important;bottom:calc(var(--bottom) + 70px);width:min(244px,calc(100% - var(--left) - var(--right)));z-index:6}
+ .inspect-card:has(.gecko-meta) {max-height:calc(100% - var(--top) - var(--bottom) - 70px);overflow:auto;touch-action:pan-y;z-index:7}
  .inspect-leader {display:none}
 }
 @media(max-width:800px){
@@ -350,6 +359,24 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
  .tool-advice {max-width:calc(100vw - 2 * var(--gutter))}
  .tool {font-size:10px;padding:5px 5px;gap:2px 4px}
  .tool-icon svg {width:15px;height:15px}
+}
+@media(max-width:520px) and (orientation:portrait){
+ /* Keep the followed gecko visible at screen center on short portrait screens. */
+ .inspect-card:has(.gecko-meta) {
+  display:grid;grid-template-columns:1fr auto;width:calc(100% - var(--left) - var(--right));
+  max-height:calc(50% - var(--bottom) - 80px);padding-block:4px 0;
+ }
+ .inspect-card:has(.gecko-meta) .inspect-meta {grid-area:1/2;margin:0}
+ #inspector:has(.gecko-meta) {display:contents}
+ #inspector:has(.gecko-meta) .inspect-title {grid-area:1/1}
+ #inspector:has(.gecko-meta)>:not(.inspect-title),.inspect-actions {grid-column:1/-1}
+ #inspector:has(.gecko-meta) small {font-size:11px;margin-top:2px}
+ #inspector:has(.gecko-meta) p {margin:3px 0}
+ .gecko-meta {margin:0 0 3px;padding:1px 0}
+ .gecko-meta>div {padding:1px 0}
+ .inspect-actions:has(#gecko-follow:not([hidden])) {padding:5px 0;margin-top:0}
+ #gecko-follow:has(~ #gecko-home:not([hidden]) + #gecko-dest:not([hidden])) {flex-basis:0}
+ .inspect-actions :is(#gecko-home,#gecko-dest) {flex-basis:80px;white-space:nowrap}
 }
 @media(max-width:370px){
  .stock {min-width:44px;padding-inline:2px;column-gap:2px}

@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type Pos,type Tool,type Facing, key,sides,links,paths,validation,lit,META, orientation,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type Pos,type Tool,type Facing, address,key,sides,links,paths,validation,lit,META, orientation,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','green','brick','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -924,4 +924,50 @@ export const buildingStatus=(w:World,b:Block)=>{
  }
  return b.kind==='pit'?`${f.stock.clay} clay ready to haul${pri}`:b.kind==='brush'?`${f.stock.fuel} fuel ready to haul${pri}`:b.kind==='stairs'?'Geckos can climb from the lower end':'Connected to the gate';
 };
+export type GeckoInspection={
+ id:number,name:string,pos:Pos,
+ homePos:Pos|null,homeLabel:string,
+ jobLabel:string,destinationPos:Pos|null,destinationLabel:string,
+ cargoLabel:string,unmetNeeds:string[],workFactorPct:number
+};
+export function inspectGecko(w:World,agentId:number):GeckoInspection|null{
+ const a=w.agents.find(x=>x.id===agentId);
+ if(!a)return null;
+ const n=nav(w);
+ const homeBlock=a.homeKey?n.byKey.get(a.homeKey):undefined;
+ const validHome=homeBlock&&!homeBlock.site&&homeBlock.kind==='room'?homeBlock:undefined;
+ const homePos=validHome?{x:validHome.x,y:validHome.y,z:validHome.z}:null;
+ const homeLabel=validHome?`${META[validHome.kind].name} (${address(validHome)} · L${validHome.y})`:'No assigned home';
+ let jobLabel=isWorkHour(w)?'Idle':'Off-duty';
+ let destKey:string|null=null;
+ const j=a.job;
+ if(j){
+  if(j.type==='haul'){
+   destKey=j.picked?j.to:j.from;
+   jobLabel=j.picked?`Hauling ${j.amount} ${j.good}`:`Fetching ${j.amount} ${j.good}`;
+  }else if(j.type==='work'){
+   destKey=j.at;
+   const b=n.byKey.get(j.at);
+   jobLabel=b?.site?`Building ${META[b.kind].name}`:b?`Working at ${META[b.kind].name}`:'Working';
+  }else if(j.type==='drink'){destKey=j.at;jobLabel='Seeking drinking water';}
+  else if(j.type==='eat'){destKey=j.at;jobLabel='Going to eat';}
+  else if(j.type==='socialize'){destKey=j.at;jobLabel='Socializing';}
+  else if(j.type==='sleep'){destKey=j.at;jobLabel='Sleeping at home';}
+ }
+ const destBlock=destKey?n.byKey.get(destKey):undefined;
+ const destinationPos=destBlock?{x:destBlock.x,y:destBlock.y,z:destBlock.z}:null;
+ const destinationLabel=destBlock?`${META[destBlock.kind].name}${destBlock.site?' plan':''} (${address(destBlock)} · L${destBlock.y})`:destKey?'Destination removed':'None';
+ const unmetNeeds:string[]=[];
+ if(a.needs.thirst<40)unmetNeeds.push(`${a.needs.thirst<15?'Dehydrated':'Thirsty'} (${Math.round(a.needs.thirst)}%)`);
+ if(a.needs.hunger<40)unmetNeeds.push(`${a.needs.hunger<15?'Starving':'Hungry'} (${Math.round(a.needs.hunger)}%)`);
+ if(a.needs.warmth<40)unmetNeeds.push(`${a.needs.warmth<15?'Freezing':'Cold'} (${Math.round(a.needs.warmth)}%)`);
+ if(a.needs.rest<35)unmetNeeds.push(`${a.needs.rest<15?'Exhausted':'Tired'} (${Math.round(a.needs.rest)}%)`);
+ if(!validHome)unmetNeeds.push('No home');
+ return {
+  id:a.id,name:a.name,pos:{...a.pos},
+  homePos,homeLabel,jobLabel,destinationPos,destinationLabel,
+  cargoLabel:a.cargo?`${a.cargo.amount} ${a.cargo.good}`:'',
+  unmetNeeds,workFactorPct:Math.round(geckoWorkFactor(a)*100),
+ };
+}
 export const foodDays=(w:World)=>w.agents.length?stored(w,'food')/w.agents.length:0;

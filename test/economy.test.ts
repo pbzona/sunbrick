@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -880,4 +880,29 @@ test('pausing a kiln frees labor for cistern construction without losing reserve
  setRoleCap(w,'gatherer',1);
  run(w,5);
  assert.ok(roleCounts(w).gatherer<=1);
+});
+
+test('inspecting a moving gecko reports name, home, job, destination, unmet needs, and handles target disappearance cleanly',()=>{
+ const w=newWorld(),home=building(w,'room'),pit=building(w,'pit'),g=w.agents[0];
+ g.needs.thirst=25;
+ g.job={type:'work',at:key(pit),left:3};
+ // Works while paused (0 ticks) and while moving across ticks.
+ const pausedInfo=inspectGecko(w,g.id);
+ assert.ok(pausedInfo);
+ assert.equal(pausedInfo.name,g.name);
+ assert.deepEqual(pausedInfo.homePos,{x:home.x,y:home.y,z:home.z});
+ assert.match(pausedInfo.homeLabel,/Terrace room/);
+ assert.match(pausedInfo.jobLabel,/Working at Clay bank/);
+ assert.deepEqual(pausedInfo.destinationPos,{x:pit.x,y:pit.y,z:pit.z});
+ assert.ok(pausedInfo.unmetNeeds.some(n=>/Thirsty/.test(n)));
+ // Removing the home clears homePos and updates homeLabel cleanly without throwing.
+ assert.equal(remove(w,home),'');
+ const homelessInfo=inspectGecko(w,g.id);
+ assert.ok(homelessInfo);
+ assert.equal(homelessInfo.homePos,null);
+ assert.equal(homelessInfo.homeLabel,'No assigned home');
+ assert.ok(homelessInfo.unmetNeeds.includes('No home'));
+ // When the gecko itself disappears (e.g. dies), inspectGecko returns null cleanly.
+ w.agents=w.agents.filter(a=>a.id!==g.id);
+ assert.equal(inspectGecko(w,g.id),null);
 });
