@@ -9,6 +9,11 @@ export type Facing=0|1|2|3;
 export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing,site?:boolean};
 export const FACINGS=[{label:'North',mark:'N',dx:0,dz:-1},{label:'East',mark:'E',dx:1,dz:0},{label:'South',mark:'S',dx:0,dz:1},{label:'West',mark:'W',dx:-1,dz:0}] as const;
 export const orientation=(b:Pick<Block,'kind'|'facing'>):Facing=>b.facing??(b.kind==='stairs'?0:2);
+export const hasDirectionalEntrance=(kind:Kind)=>kind==='room'||kind==='kiln'||kind==='depot'||kind==='nursery'||kind==='study';
+export function entranceTile(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos{
+ const {dx,dz}=FACINGS[orientation(b)];
+ return {x:b.x+dx,y:b.y,z:b.z+dz};
+}
 export const turn=(f:Facing,delta=1)=>((f+delta+4)%4) as Facing;
 export const address=(p:Pos)=>`${String.fromCharCode(65+p.x)}${p.z+1}`;
 export const TREADS=8, STAIR_EDGE=.5;

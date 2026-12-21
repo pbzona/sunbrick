@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type Kind,type Pos,type Tool,type Facing, address,isBuild,key,sides,links,paths,validation,lit,META, orientation,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type Kind,type Pos,type Tool,type Facing, address,isBuild,key,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','green','brick','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -29,6 +29,7 @@ export const TECHS:readonly TechDef[]=[
  {id:'mechanics',name:'Wind Mechanics',cost:20,requires:['masonry','hydrology'],summary:'Speeds up walking and hauling by 12%.'},
 ] as const;
 export const STUDY_KNOWLEDGE=5;
+export const OFF_PATH_GATHER_RANGE=2, OFF_PATH_CONSTRUCTION_RANGE=4;
 export type Job={type:'haul',from:string,to:string,good:Good,amount:number,picked:boolean}|{type:'work',at:string,left:number}|{type:'drink',at:string}|{type:'eat',at:string}|{type:'socialize',at:string,left:number}|{type:'sleep',at:string};
 export type RoutinePhase='work'|'evening'|'sleep';
 export type GeckoNeeds={hunger:number,thirst:number,rest:number,warmth:number,happiness:number};
@@ -128,7 +129,17 @@ export function newWorld():World{
   {...pos(1,-1,10),kind:'stairs',facing:0},{...pos(1,-2,11),kind:'deck'},{...pos(2,-2,11),kind:'stairs',facing:3},
   {...pos(3,-2,12),kind:'intake',facing:2,fixed:true},
  ];
- const starterTrail=[pos(5,0,8),pos(5,0,7),pos(5,0,6),pos(4,0,6)];
+ const starterTrail=[
+  // Gate & eastern supply street (depot doorway, cistern, starting farms)
+  pos(5,0,8),pos(6,0,8),pos(7,0,8),pos(8,0,8),pos(9,0,8),
+  // Central avenue (starting room doorway, kiln doorway, brushwood spur)
+  pos(5,0,7),pos(5,0,6),pos(4,0,6),pos(6,0,6),pos(6,0,5),pos(7,0,5),pos(8,0,5),
+  // Western workshop spur (rack & clay bank)
+  pos(3,0,6),pos(3,0,5),
+  // South-west stair switchback to the canyon stream intake
+  pos(4,0,8),pos(3,0,8),pos(2,0,8),pos(1,0,8),pos(1,0,9),
+  pos(1,-1,11),pos(3,-2,11),
+ ];
  const starterPos=[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]];
  const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z))),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
  for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
@@ -327,19 +338,49 @@ export function addSite(w:World,p:Pos,tool:Block['kind'],facing:Facing){
  w.blocks=[...w.blocks,{...p,kind:tool,facing,site:true}];w.sites[key(p)]={delivered:0,progress:0,priority:false};return '';
 }
 const mapCache=new WeakMap<Block[],Nav>();
-type Nav={reachable:Map<string,Pos>,edges:Map<string,Pos[]>,door:Map<string,Pos[]>,byKey:Map<string,Block>};
+type Nav={trailVersion:number,reachable:Map<string,Pos>,edges:Map<string,Pos[]>,door:Map<string,Pos[]>,paved:Set<string>,pavedDist:Map<string,number>,byKey:Map<string,Block>};
 function nav(w:World){
- const prior=mapCache.get(w.blocks);if(prior)return prior;
+ const tv=w.trailVersion??0;
+ const prior=mapCache.get(w.blocks);if(prior&&prior.trailVersion===tv)return prior;
  const reachable=paths(w.blocks),edges=new Map<string,Pos[]>();for(const p of reachable.values())edges.set(key(p),links(w.blocks,p));
+ const byKey=new Map(w.blocks.map(b=>[key(b),b]));
+ const trails=trailsOf(w);
+ const isStairNode=(p:Pos)=>{
+  const here=byKey.get(key(p)),below=byKey.get(key(up(p,-1)));
+  return !!(here?.kind==='stairs'&&!here.site||below?.kind==='stairs'&&!below.site);
+ };
+ // Continuous paved network from the gate via path tiles, stairs, and paved roofs.
+ const paved=new Set<string>([key(camp)]),pq:Pos[]=[camp];
+ for(let i=0;i<pq.length;i++){
+  for(const q of edges.get(key(pq[i]))??[]){
+   const id=key(q);
+   if(paved.has(id))continue;
+   if(trails[id]||id===key(camp)||isStairNode(q)){paved.add(id);pq.push(q);}
+  }
+ }
+ // Bounded off-path walking distance from the paved gate network.
+ const pavedDist=new Map<string,number>();
+ const dq:Pos[]=[];
+ for(const id of paved){const p=reachable.get(id);if(p){pavedDist.set(id,0);dq.push(p);}}
+ for(let i=0;i<dq.length;i++){
+  const cur=dq[i],d=pavedDist.get(key(cur))!;
+  if(d>=OFF_PATH_CONSTRUCTION_RANGE)continue;
+  for(const q of edges.get(key(cur))??[]){
+   const id=key(q);
+   if(pavedDist.has(id))continue;
+   pavedDist.set(id,d+1);dq.push(q);
+  }
+ }
  const door=new Map<string,Pos[]>();
  for(const b of w.blocks){
-  // Occupied doors can be approached from a flat tile, or from a stair facing the door.
-  const candidates=[...sides(b),b].filter(p=>reachable.has(key(p))).filter(p=>{
+  // Walled buildings expose a rotated doorway; open sites can be approached from adjacent edges.
+  const baseApproach=!b.site&&hasDirectionalEntrance(b.kind)?[entranceTile(b)]:[...sides(b),b];
+  const candidates=baseApproach.filter(p=>reachable.has(key(p))).filter(p=>{
    if(key(p)===key(b))return true;
-   const blocks=w.blocks, upper=blocks.find(n=>n.x===p.x&&n.z===p.z&&n.y===p.y-1&&n.kind==='stairs'&&!n.site);
-   const lower=blocks.find(n=>key(n)===key(p)&&n.kind==='stairs'&&!n.site);
-   if(!upper&&!lower)return true;
-   const land=stairEnds((upper??lower)!);return key(b)===key(upper?land.high:land.low);
+   const upper=byKey.get(key(up(p,-1))),lower=byKey.get(key(p));
+   const stair=(upper?.kind==='stairs'&&!upper.site)?upper:(lower?.kind==='stairs'&&!lower.site)?lower:undefined;
+   if(!stair)return true;
+   const land=stairEnds(stair);return key(b)===key(stair===upper?land.high:land.low);
   });
   // A descending stair can be supplied and built from the reachable upper
   // landing without allowing traffic through the unfinished flight.
@@ -349,11 +390,22 @@ function nav(w:World){
   }
   door.set(key(b),candidates);
  }
- const result={reachable,edges,door,byKey:new Map(w.blocks.map(b=>[key(b),b]))};mapCache.set(w.blocks,result);return result;
+ const result={trailVersion:tv,reachable,edges,door,paved,pavedDist,byKey};mapCache.set(w.blocks,result);return result;
 }
 import { landings } from './sim';
 const stairEnds=(b:Block)=>landings(b,orientation(b));
-export const reach=(w:World,b:Block)=>!!nav(w).door.get(key(b))?.length;
+export const pathConnected=(w:World,b:Block)=>{
+ const n=nav(w),doors=n.door.get(key(b))??[];
+ return doors.some(p=>n.paved.has(key(p)));
+};
+export const reach=(w:World,b:Block)=>{
+ const n=nav(w),doors=n.door.get(key(b))??[];
+ if(!doors.length)return false;
+ if(b.site)return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_CONSTRUCTION_RANGE);
+ if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_GATHER_RANGE);
+ if(b.kind==='stairs'||b.kind==='deck'||b.kind==='awning'||b.kind==='heat')return true;
+ return doors.some(p=>n.paved.has(key(p)));
+};
 const emptyTrails:TrailMap={};
 export const trailsOf=(w:World)=>w.trails??emptyTrails;
 export function paintTrail(w:World,tiles:Pos[],erase=false){
@@ -363,7 +415,17 @@ export function paintTrail(w:World,tiles:Pos[],erase=false){
   if(trailCheck(w.blocks,p)){blocked++;continue;}
   if(!next[id]){next[id]={x:p.x,y:p.y,z:p.z};count++;}
  }
- if(count){w.trails=next;w.trailVersion=(w.trailVersion??0)+1;}
+ if(count){
+  w.trails=next;w.trailVersion=(w.trailVersion??0)+1;
+  if(erase){
+   const n=nav(w);
+   for(const a of w.agents){
+    const j=a.job;if(!j)continue;
+    if(j.type==='work'){const b=n.byKey.get(j.at);if(b&&!reach(w,b)){a.job=undefined;a.route=[];a.step=0;}}
+    else if(j.type==='haul'&&!j.picked){const fb=n.byKey.get(j.from),tb=n.byKey.get(j.to);if((fb&&!reach(w,fb))||(tb&&!reach(w,tb))){a.job=undefined;a.route=[];a.step=0;}}
+   }
+  }
+ }
  return {count,blocked};
 }
 function pruneTrails(w:World){
@@ -496,7 +558,7 @@ function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
  type Offer={score:number,first:string,j:Job,role:Role};const offers:Offer[]=[];
  const activeRoles=roleCounts(w);
  const canRole=(role:Role)=>activeRoles[role]<(w.roleCaps[role]??MAX_POP);
- const bs=w.blocks.filter(b=>n.door.get(key(b))?.length);
+ const bs=w.blocks.filter(b=>reach(w,b));
  const sourcePool=(g:Good)=>bs.filter(b=>!b.site&&(b.kind==='depot'||sourceFor[g].includes(b.kind)));
  const demand=(b:Block,g:Good,goal:number,score:number,depot=false)=>{
   if(!canRole('hauler'))return;
@@ -918,7 +980,16 @@ export const cisternSummary=(w:World,f:Facility)=>{
  return `${fmtQty(vol)} / ${CISTERN_CAPACITY} water · ${days.toFixed(1)} days at current demand`;
 };
 export const buildingStatus=(w:World,b:Block)=>{
- const id=key(b),s=w.sites[id],f=w.facilities[id];if(!reach(w,b))return 'No walking route from the gate';
+ const id=key(b),s=w.sites[id],f=w.facilities[id],n=nav(w),doors=n.door.get(id)??[];
+ if(!doors.length){
+  if(!b.site&&hasDirectionalEntrance(b.kind)&&sides(b).some(p=>n.reachable.has(key(p))))return 'Doorway blocked · face it toward a walkable path';
+  return 'No walking route from the gate';
+ }
+ if(!reach(w,b)){
+  if(b.site)return `Too far off-path · extend a path within ${OFF_PATH_CONSTRUCTION_RANGE} tiles to build`;
+  if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return `Too far off-path · extend a path within ${OFF_PATH_GATHER_RANGE} tiles to gather`;
+  return hasDirectionalEntrance(b.kind)?'No path from the gate to the doorway':'No path from the gate';
+ }
  if(b.site){
   const capNote=s.delivered>=META[b.kind].cost?(w.roleCaps.builder===0?' · idle: builders capped at 0':' · waiting for a builder'):(w.roleCaps.hauler===0?' · idle: haulers capped at 0':'');
   return `${s.delivered} / ${META[b.kind].cost} bricks delivered${capNote}`;

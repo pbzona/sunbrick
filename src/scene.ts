@@ -2,9 +2,9 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
-import { landCells } from './land';
+import { inBounds,landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,SURFACE,isVisibleAtCutaway,cutawayPickable,elevation,ground,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,SURFACE,isVisibleAtCutaway,cutawayPickable,elevation,ground,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 const fogNear=32,fogFar=76;
 // Tint targets for daylight and dusk, with horizon colors ordered by phase.
@@ -544,6 +544,8 @@ export class Scene{
   if(trails===this.lastTrails&&this.trailLevel===level&&this.trailBlocks===this.blocks)return;this.lastTrails=trails;this.trailLevel=level;this.trailBlocks=this.blocks;
   // All meshes in this group own their baked geometry and share palette materials.
   this.trailMesh.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});this.trailMesh.clear();
+  const doors=new Map<string,string>();
+  for(const b of this.blocks)if(!b.site&&hasDirectionalEntrance(b.kind))doors.set(key(b),key(entranceTile(b)));
   for(const p of Object.values(trails)){
    if(!isVisibleAtCutaway(p.y,level))continue;
    const {x,y,z}=p,h=y+.034,upper=y>elevation(x,z);
@@ -554,9 +556,18 @@ export class Scene{
     const low=lookup(this.blocks,{x:x+dx,y,z:z+dz}),high=lookup(this.blocks,{x:x+dx,y:y-1,z:z+dz});
     return [low,high].some((b,i)=>b?.kind==='stairs'&&!b.site&&key(landings(b,orientation(b))[i?'high':'low'])===key(p));
    };
-   for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]])if(trails[key({x:x+dx,y,z:z+dz})]||joinsStair(dx,dz)){
-    slab(this.trailMesh,x+dx*.39,h,z+dz*.39,dx?.223:.64,.016,dz?.223:.64,trim);
-    slab(this.trailMesh,x+dx*.382,h+.007,z+dz*.382,dx?.239:.565,.015,dz?.239:.565,color);
+   const joinsDoorway=(dx:number,dz:number)=>doors.get(key({x:x+dx,y,z:z+dz}))===key(p);
+   for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    const doorway=joinsDoorway(dx,dz);
+    if(!doorway&&!trails[key({x:x+dx,y,z:z+dz})]&&!joinsStair(dx,dz))continue;
+    // Run the last stone just past the tile edge, under the recessed arch sill.
+    const end=doorway?.52:.5015;
+    const join=(start:number,width:number,offset:number,thickness:number,tone:number)=>{
+     const mid=(start+end)/2,length=end-start;
+     slab(this.trailMesh,x+dx*mid,h+offset,z+dz*mid,dx?length:width,thickness,dz?length:width,tone);
+    };
+    join(.2785,.64,0,.016,trim);
+    join(.2625,.565,.007,.015,color);
    }
    for(let i=0;i<3;i++){
     const v=(x*17+z*7+i*13)%11;
@@ -580,16 +591,21 @@ export class Scene{
   let source=this.buildingCache.get(kind);if(!source){source=model(kind);batch(source);this.buildingCache.set(kind,source);}return source;
  }
  preview(p:Pos|null,tool:Tool,valid:boolean,facing:Facing,status?:{low:boolean,high:boolean}){
-  const id=p?`${key(p)}/${tool}/${valid}/${facing}/${status?.low}/${status?.high}`:'';if(id===this.previewId)return;this.previewId=id;
+  const door=p&&isBuild(tool)&&hasDirectionalEntrance(tool)?entranceTile({...p,kind:tool,facing}):null;
+  const doorColor=!door||!walkable(this.blocks,door)?0xff8977:this.lastTrails?.[key(door)]?0xbcf2ce:0xf3cc8b;
+  const id=p?`${key(p)}/${tool}/${valid}/${facing}/${status?.low}/${status?.high}/${doorColor}`:'';if(id===this.previewId)return;this.previewId=id;
   freeOverlay(this.ghost);
   this.shell.traverse(o=>{if(o instanceof T.Mesh&&!Array.isArray(o.material))o.material.dispose();});this.shell.clear();
   if(!p||!isVisibleAtCutaway(p.y,this.level))return;
   const color=valid?0xffe9b5:0xff8977;
-  const floor=(x:number,y:number,z:number,size:number,c:number)=>{
+  const floor=(x:number,y:number,z:number,size:number,c:number,marker=false)=>{
    const d=size/2,pts=[new T.Vector3(x-d,y,z-d),new T.Vector3(x+d,y,z-d),new T.Vector3(x+d,y,z+d),new T.Vector3(x-d,y,z+d)];
-   const loop=new T.LineLoop(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:c,depthTest:false,transparent:true,opacity:.92}));loop.renderOrder=5;this.ghost.add(loop);
-   const tile=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshBasicMaterial({color:c,transparent:true,opacity:.14,depthWrite:false}));tile.rotation.x=-Math.PI/2;tile.position.set(x,y,z);this.ghost.add(tile);
+   const loop=new T.LineLoop(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:c,depthTest:false,toneMapped:!marker,transparent:true,opacity:.92}));loop.renderOrder=5;this.ghost.add(loop);
+   // A doorway marker must stay readable through paving and blocking structures.
+   const tile=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshBasicMaterial({color:c,transparent:true,opacity:marker?.26:.14,depthTest:!marker,depthWrite:false,toneMapped:!marker}));
+   tile.rotation.x=-Math.PI/2;tile.position.set(x,y,z);if(marker)tile.renderOrder=4;this.ghost.add(tile);
   };
+  if(door&&inBounds(door.x,door.z))floor(door.x,door.y+.03,door.z,.68,doorColor,true);
   if(tool==='cistern'){
    const reach:Pos[]=[];
    for(let dx=-IRRIGATION_RANGE;dx<=IRRIGATION_RANGE;dx++){
@@ -617,8 +633,9 @@ export class Scene{
    const {dx,dz}=FACINGS[facing];
    // Readable from any orbit angle: a filled arrow points at the upper landing.
    const shape=new T.Shape();shape.moveTo(-.083,-.34);shape.lineTo(.083,-.34);shape.lineTo(.083,.14);shape.lineTo(.23,.14);shape.lineTo(0,.46);shape.lineTo(-.23,.14);shape.lineTo(-.083,.14);shape.closePath();
+   const arrowColor=door?doorColor:tool==='stairs'&&!status?.high?0xffdbb0:0xc7f4d1;
    for(const edge of [true,false]){
-    const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:edge?0x302a24:status?.high||tool!=='stairs'?0xc7f4d1:0xffdbb0,side:T.DoubleSide,transparent:true,opacity:1,depthTest:false,depthWrite:false}));
+    const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:edge?0x302a24:arrowColor,toneMapped:!door,side:T.DoubleSide,transparent:true,opacity:1,depthTest:false,depthWrite:false}));
     m.rotation.x=-Math.PI/2;m.rotateZ(-facing*Math.PI/2);if(edge)m.scale.setScalar(1.15);
     m.position.set(p.x+dx*.06,p.y+1.17,p.z+dz*.06);m.renderOrder=edge?6:7;this.ghost.add(m);
    }
