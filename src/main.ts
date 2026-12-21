@@ -2,8 +2,8 @@ import './style.css';
 import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
-import { W,H,MAX,PHASES,META,FACINGS,address,key,up,isBuild,lookup,orientation,turn,landings,lit,walkable, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
-import { newWorld,addSite,remove,rotateAt,unsupported,tick,day,phase,clock,stock,nextCold,isCold,buildingStatus,reach,foodDays,paintTrail,trailsOf,type World,type Good } from './economy';
+import { W,H,MAX,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
+import { newWorld,addSite,remove,unsupported,tick,day,phase,clock,stock,nextCold,isCold,buildingStatus,reach,foodDays,paintTrail,trailsOf,type World,type Good } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20h18V4h-5v5h-4v5H8v5H3Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="M3 6h18v12H3zM3 12h18M9 6v6m6 0v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
@@ -17,7 +17,7 @@ $('app').innerHTML=`
 <header class="mast"><div class="brand"><span class="brandmark">${icon('sun')}</span><div><div class="wordmark">Sunbrick<span>.</span></div><div class="tag">A CLIFFSIDE COLONY</div></div></div><div class="ledger"><span id="day">DAY 01</span><i></i><span id="time">07:00</span></div><div class="resources wallet">${(['brick','food','clay','fuel'] as const).map(g=>`<div class="resource-chip ${g}" title="${nameGood[g]} across the colony, excluding goods in transit"><b id="stock-${g}">0</b><span>${nameGood[g]}</span></div>`).join('')}<button id="reset" class="icon-btn" title="Reset settlement" aria-label="Reset settlement">${icon('reset')}</button></div></header>
 <main class="layout"><section class="game" aria-label="Settlement view">
  <div class="timebar"><div class="speeds" role="group" aria-label="Simulation speed"><button data-speed="0" aria-label="Pause (Space)">${icon('pause')}</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></div><span id="weather-chip" class="weather-chip"></span><span class="local-time" id="mobile-time"></span></div>
- <div class="builders"><div class="tools" role="toolbar" aria-label="Construction tools">${tools.map(t=>`<button class="tool" data-tool="${t}" title="${names[t]} (${keys[t]})"><span class="tool-icon">${icon(t)}</span><span>${names[t]}${isBuild(t)?`<small>${META[t].cost}</small>`:''}</span></button>`).join('')}</div><div class="workbench"><p id="hint" class="hint" aria-live="polite"></p><div class="work-actions"><div id="path-mode" class="path-mode" role="group" aria-label="Path brush" hidden><button data-brush="lay">Lay</button><button data-brush="erase">Erase</button></div><button id="facing" class="work-btn" title="Rotate building (R / Shift+R)" hidden>${icon('rotate')} <span></span><kbd>R</kbd></button></div></div></div>
+ <div class="builders"><div class="tools" role="toolbar" aria-label="Construction tools">${tools.map(t=>`<button class="tool" data-tool="${t}" title="${names[t]} (${keys[t]})"><span class="tool-icon">${icon(t)}</span><span>${names[t]}${isBuild(t)?`<small>${META[t].cost}</small>`:''}</span></button>`).join('')}</div><div class="workbench"><p id="hint" class="hint" aria-live="polite"></p><div class="work-actions"><div id="path-mode" class="path-mode" role="group" aria-label="Path brush" hidden><button data-brush="lay">Lay</button><button data-brush="erase">Erase</button></div><button id="facing" class="work-btn" title="Rotate placement preview (R / Shift+R)" hidden>${icon('rotate')} <span></span><kbd>R</kbd></button></div></div></div>
  <div id="stage" class="stage" data-phase="0">
   <div class="top-hud"><span class="section-num">CANYON SETTLEMENT</span><strong>Ochre Shelf</strong></div>
   <div class="cam"><button id="left" title="Orbit left (Q)" aria-label="Orbit left">${icon('rotate')}</button><button id="right" title="Orbit right (E)" aria-label="Orbit right"><span class="flip">${icon('rotate')}</span></button><button id="zoom-in" aria-label="Zoom in">${icon('plus')}</button><button id="zoom-out" aria-label="Zoom out">${icon('minus')}</button><button id="home" aria-label="Reset camera">${icon('home')}</button></div>
@@ -26,7 +26,7 @@ $('app').innerHTML=`
   <div class="viewopts"><button id="overlay" title="Toggle sun map (H)">${icon('eye')} Sun map</button><div class="layer">${icon('layers')}<select id="floor" aria-label="Build level"><option value="-1">Surface</option>${Array.from({length:MAX+1},(_,i)=>`<option value="${i}">${i===0?'Ground only':'Level '+i}</option>`).join('')}</select></div></div>
   <div id="tile-legend" class="tile-legend" hidden><i></i> Open ground <i></i> Roof <i></i> Blocked</div>
  </div>
- <div class="bottomline"><span><b>VIEW</b> <span class="keyboard-hint">WASD pan <i>·</i> </span>Drag to orbit <i>·</i> Scroll to zoom</span><span><b>SETTLERS</b> <span id="settler-count">6 geckos</span></span></div>
+ <div class="bottomline"><span><b>VIEW</b> <span class="keyboard-hint">WASD pan / Shift faster <i>·</i> </span>Drag to orbit <i>·</i> Scroll to zoom</span><span><b>SETTLERS</b> <span id="settler-count">6 geckos</span></span></div>
  </section><aside class="panel">
  <div class="panel-head"><span class="eyebrow">COLONY LOG / OCHRE SHELF</span><h1>From clay<br>to town</h1><p id="notice" role="status"></p></div>
  <div class="panel-body">
@@ -109,8 +109,8 @@ function placement(){
  }else $('hint').textContent=isBuild(tool)?`${names[tool]} · ${META[tool].cost} bricks · ${tip[tool]}`:tip[tool]??'';
  $('path-mode').hidden=tool!=='path';
  document.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach(el=>el.setAttribute('aria-pressed',String((el.dataset.brush==='erase')===erasePath)));
- const select=selected&&lookup(world.blocks,selected),turnBtn=$('facing');turnBtn.hidden=!(isBuild(tool)||tool==='inspect'&&select);
- turnBtn.querySelector('span')!.textContent=isBuild(tool)?`${tool==='stairs'?'Uphill':'Face'} ${FACINGS[facing].mark}`:select?`Turn ${names[select.kind]} · ${FACINGS[orientation(select)].mark}`:'Turn';
+ const turnBtn=$('facing');turnBtn.hidden=!isBuild(tool);
+ turnBtn.querySelector('span')!.textContent=`${tool==='stairs'?'Uphill':'Face'} ${FACINGS[facing].mark}`;
  scene?.placementGrid(world.blocks,tool,Infinity,floor,facing);
  scene?.preview(tool==='path'||!isBuild(tool)&&!b?null:target,tool,!why,facing,ends);
  scene?.previewTrail(tool==='path'?(stroke?[...stroke.values()]:hover?[hover]:[]):[],erasePath,trailMap);
@@ -119,8 +119,8 @@ function choose(t:Tool){tool=t;stroke=null;strokeLast=null;hover=cursor&&scene?s
  if(isBuild(t)){selected=null;facing=orientations[t]??2;}
  document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.tool===tool)));placement();updateHUD();}
 function changeFacing(delta=1){
- if(isBuild(tool)){facing=turn(facing,delta);orientations[tool]=facing;placement();return;}
- if(tool==='inspect'&&selected){const b=lookup(world.blocks,selected);if(!b)return;const result=rotateAt(world,selected,turn(orientation(b),delta));if(result)flash(result,true);else{save();redraw();updateHUD();placement();}}
+ if(!isBuild(tool))return;
+ facing=turn(facing,delta);orientations[tool]=facing;placement();
 }
 function applyPath(tiles:Pos[]){
  const result=paintTrail(world,tiles,erasePath);
@@ -156,15 +156,17 @@ $('floor').onchange=e=>{floor=Number((e.target as HTMLSelectElement).value);hove
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(el=>el.onclick=()=>setSpeed(Number(el.dataset.speed)));
 document.querySelectorAll<HTMLButtonElement>('.phases [data-phase]').forEach(el=>el.onclick=()=>{previewPhase=Number(el.dataset.phase);redraw(true);updateHUD();placement();});
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(el=>el.onclick=()=>choose(el.dataset.tool as Tool));
-const heldPan=new Set<string>();let pointerHeld=false;
+const heldPan=new Set<string>();let pointerHeld=false,fastPan=false,panAt:number|null=null;
+const clearPan=()=>{heldPan.clear();fastPan=false;panAt=null;};
 const textControl=(target:EventTarget|null)=>target instanceof HTMLElement&&!!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]');
-window.addEventListener('keyup',e=>heldPan.delete(e.code));
-window.addEventListener('blur',()=>heldPan.clear());
-document.addEventListener('visibilitychange',()=>{if(document.hidden)heldPan.clear();});
-document.addEventListener('focusin',e=>{if(textControl(e.target))heldPan.clear();});
+window.addEventListener('keyup',e=>{heldPan.delete(e.code);fastPan=e.shiftKey;if(!heldPan.size)panAt=null;});
+window.addEventListener('blur',clearPan);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearPan();});
+document.addEventListener('focusin',e=>{if(textControl(e.target))clearPan();});
 window.addEventListener('keydown',e=>{
  if(textControl(e.target)||e.altKey||e.ctrlKey||e.metaKey)return;
- if(isPanKey(e.code)){e.preventDefault();heldPan.add(e.code);return;}
+ fastPan=e.shiftKey;
+ if(isPanKey(e.code)){e.preventDefault();if(!heldPan.size)panAt=performance.now();heldPan.add(e.code);return;}
  const k=e.key.toUpperCase();
  if(k===' '){e.preventDefault();setSpeed(speed?0:beforePause);return;}
  if(e.repeat)return;const t=tools.find(t=>keys[t]===k);if(t)choose(t);
@@ -208,8 +210,11 @@ let previous=0,lastDraw=0,acc=0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function loop(t:number){
  const dt=previous?Math.min(.1,(t-previous)/1000):0;previous=t;
+ // The colony caps catch-up time; camera movement is driven by elapsed hold time instead.
+ const panSeconds=panAt===null?0:Math.max(0,(t-panAt)/1000);
+ if(panAt!==null)panAt=Math.max(panAt,t);
  if(scene&&heldPan.size&&!pointerHeld){
-  const delta=keyboardPan(heldPan,scene.az,scene.zoom,dt);
+  const delta=keyboardPan(heldPan,scene.az,scene.zoom,panSeconds,fastPan);
   if(delta){
    scene.target.x+=delta.x;scene.target.z+=delta.z;scene.cameraUpdate();
    if(cursor){const next=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);

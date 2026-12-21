@@ -96,13 +96,6 @@ export function remove(w:World,p:Pos){
  storeAtCamp(w,c);
  w.blocks=w.blocks.filter(x=>key(x)!==id);delete w.facilities[id];delete w.sites[id];pruneTrails(w);return '';
 }
-export function rotateAt(w:World,p:Pos,facing:Facing){
- const b=nav(w).byKey.get(key(p));if(!b)return 'Select a building or plan.';
- if(b.kind==='stairs'){
-  const why=validation(w.blocks.filter(x=>x!==b),b,'stairs',Infinity,facing);if(why)return why;
- }
- w.blocks=w.blocks.map(x=>x===b?{...x,facing}:x);return '';
-}
 function assignPath(w:World,a:Agent,n:Nav,target:string){const r=route(w,n,a.pos,target);if(!r)return false;a.route=r.slice(1);a.step=0;a.trailVersion=w.trailVersion??0;return true;}
 function reserves(w:World){const from:Record<string,number>={},to:Record<string,number>={},busy=new Set<string>();
  for(const a of w.agents){const j=a.job;if(j?.type==='haul'){if(!j.picked)from[`${j.from}/${j.good}`]=(from[`${j.from}/${j.good}`]??0)+j.amount;to[`${j.to}/${j.good}`]=(to[`${j.to}/${j.good}`]??0)+j.amount;}else if(j)busy.add(j.at);}
