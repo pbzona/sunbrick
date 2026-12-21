@@ -69,7 +69,7 @@ function batch(root:T.Group){
  const groups=new Map<string,{m:T.Material,cast:boolean,geos:T.BufferGeometry[]}>();
  root.traverse(obj=>{
   if(!(obj instanceof T.Mesh)||Array.isArray(obj.material))return;
-  const id=`${obj.material.id}/${obj.castShadow}`, g=obj.geometry.clone();
+  const id=`${obj.material.id}/${obj.castShadow}`, g=obj.geometry.index?obj.geometry.toNonIndexed():obj.geometry.clone();
   // The baked group is at the world origin when called.
   g.applyMatrix4(obj.matrixWorld);
   const entry=groups.get(id)??{m:obj.material,cast:obj.castShadow,geos:[] as T.BufferGeometry[]};entry.geos.push(g);groups.set(id,entry);
