@@ -4,7 +4,7 @@ import { CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,e
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { inBounds,landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,SURFACE,isVisibleAtCutaway,cutawayPickable,elevation,ground,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 const fogNear=32,fogFar=76;
 // Tint targets for daylight and dusk, with horizon colors ordered by phase.
@@ -14,7 +14,7 @@ const weatherLight={
  heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
-export const height=(kind:Block['kind'])=>(({intake:.82,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
+export const height=(kind:Block['kind'])=>(({intake:.82,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
@@ -112,8 +112,66 @@ function glazeKiln(g:T.Group){
   slab(g,x*.177,.989,z*.177,.166,.022,.166,[ivory,turquoise,cobalt,ivory,turquoise][ring]);
  }
 }
+function terraceHall(g:T.Group){
+ const stone=0xf4cc95,sand=0xd99b69,glaze=0x35766c;
+ // The left bay owns the entrance. The second bay extends along local +X.
+ slab(g,.5,.045,0,1.96,.09,.96,palette.brick);
+ slab(g,.5,.122,0,1.88,.065,.87,sand);
+ slab(g,.5,.53,0,1.79,.83,.78,0xad553b);
+ for(const z of [-.392,.392])for(let row=0;row<4;row++)for(let j=0;j<8;j++){
+  const x=(j-1.5)*.22+.06*(row%2);
+  if(z>0&&Math.abs(x)<.22&&row<3)continue;
+  slab(g,x,.25+row*.187,z,.209,.165,.036,(row+j)%3?palette.clay:0xb96d4a);
+ }
+ arch(g,stone,0);
+ for(const x of [-.395,.5,1.395])for(const z of [-.395,.395]){
+  slab(g,x,.527,z,.109,.84,.105,sand);
+  slab(g,x,.206,z,.145,.123,.147,stone);
+ }
+ for(const x of [.78,1.16]){
+  slab(g,x,.49,.419,.215,.346,.03,palette.dark);
+  for(const dx of [-.055,.055])slab(g,x+dx,.49,.443,.038,.318,.03,glaze);
+  slab(g,x,.304,.436,.256,.049,.078,stone);
+ }
+ slab(g,.5,.915,0,1.91,.061,.9,glaze);
+ slab(g,.5,.974,0,1.96,.092,.96,stone);
+ // Recessed gallery with four vaulted bays and open stone balustrades.
+ slab(g,.5,1.435,0,1.72,.85,.48,0x8c4333);
+ for(const x of [-.38,1.38])slab(g,x,1.435,0,.095,.85,.76,palette.clay);
+ for(const side of [-1,1]){
+  for(const z of [-.146,.146]){
+   slab(g,.5+side*.432,1.505,z,.022,.29,.16,palette.dark);
+   slab(g,.5+side*.45,1.505,z,.018,.29,.026,glaze);
+   slab(g,.5+side*.446,1.34,z,.062,.043,.218,stone);
+  }
+  const wall=new T.Group();wall.position.x=.5;wall.rotation.y=side===1?0:Math.PI;g.add(wall);
+  for(let i=-2;i<=2;i++){
+   const x=i*.44;
+   slab(wall,x,1.312,.39,.081,.605,.113,sand);
+   slab(wall,x,1.59,.39,.116,.071,.149,stone);
+   if(i===2)continue;
+   const mid=x+.22;
+   slab(wall,mid,1.358,.245,.235,.49,.036,palette.dark);
+   for(const dx of [-.105,0,.105])slab(wall,mid+dx,1.126,.391,.043,.195,.047,stone);
+   for(let j=0;j<7;j++){
+    const a=(j+.5)*Math.PI/7;
+    slab(wall,mid+.216*Math.cos(a),1.6+.216*Math.sin(a),.39,.108,.068,.118,j===3?stone:sand).rotation.z=a-Math.PI/2;
+   }
+  }
+  slab(wall,0,1.224,.406,1.84,.048,.083,glaze);
+ }
+ slab(g,.5,1.855,0,1.93,.09,.915,sand);
+ slab(g,.5,1.924,0,1.96,.052,.96,glaze);
+ slab(g,.5,1.965,0,1.96,.03,.96,stone);
+ for(const z of [-.463,.463])slab(g,.5,1.99,z,1.96,.02,.034,stone);
+ for(const x of [-.454,1.454])slab(g,x,1.99,0,.052,.02,.892,stone);
+ for(let i=0;i<6;i++)for(let j=0;j<3;j++){
+  slab(g,.5+(i-2.5)*.31,1.99,(j-1)*.30,.3,.02,.29,(i+j)%2?0xe8b183:0xdba071);
+ }
+}
 function model(kind:Block['kind']){
  const g=new T.Group();
+ if(kind==='hall'){terraceHall(g);return g;}
  if(kind==='stairs'){
   const run=1/TREADS;
   for(let i=0;i<TREADS;i++){
@@ -454,23 +512,26 @@ export class Scene{
    const distance=ray.origin.distanceToSquared(p);
    if(distance<dist){dist=distance;groundTile=p.y>=y-.001?tile:null;}
   }
-  let selected:Block|undefined;
+  let selected:Pos|null=null;
   if(!cutting||tool==='inspect'||tool==='remove')for(const bl of bs){
-   if(cutting&&bl.y!==level)continue;
-   const {x,y,z}=bl;
-   lo.set(x-.48,y,z-.48);hi.set(x+.48,y+(bl.site?.29:height(bl.kind)),z+.48);
-   const p=ray.intersectBox(box,out);if(p&&ray.origin.distanceToSquared(p)<dist){dist=ray.origin.distanceToSquared(p);selected=bl;}
+   const {minX,maxX,minY,maxY,minZ,maxZ}=blockBounds(bl);
+   if(cutting&&(level<minY||level>=maxY))continue;
+   lo.set(minX-.48,minY,minZ-.48);hi.set(maxX+.48,minY+(bl.site?.29:height(bl.kind)),maxZ+.48);
+   const hit=ray.intersectBox(box,out);if(!hit)continue;
+   const distance=ray.origin.distanceToSquared(hit);if(distance>=dist)continue;
+   dist=distance;selected={x:bl.x,y:bl.y,z:bl.z};
+   if(!cutting&&!bl.site&&META[bl.kind].roof){
+    // Keep the exact hit column before the next intersection overwrites out.
+    const top={x:T.MathUtils.clamp(Math.round(hit.x),minX,maxX),y:maxY,z:T.MathUtils.clamp(Math.round(hit.z),minZ,maxZ)};
+    if(tool==='path'||isBuild(tool)||(tool==='inspect'&&this.lastTrails?.[key(top)]))selected=top;
+   }
   }
+  if(selected)return selected;
   if(cutting){
-   if(selected)return {x:selected.x,y:level,z:selected.z};
    const p=ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-level),out);
    if(!p)return null;
    const tile={x:Math.round(p.x),y:level,z:Math.round(p.z)};
    return cutawayPickable(tile,level)?tile:null;
-  }
-  if(selected){
-   const top={x:selected.x,y:selected.y+1,z:selected.z}, roof=!selected.site&&META[selected.kind].roof;
-   return (tool==='path'&&roof||tool==='inspect'&&roof&&!!this.lastTrails?.[key(top)]||isBuild(tool))?top:{x:selected.x,y:selected.y,z:selected.z};
   }
   return groundTile;
  }
@@ -491,9 +552,12 @@ export class Scene{
   for(const b of bs){
    const plot=!b.site&&b.kind==='farm'?farmPlot():undefined;
    const m=b.site?new T.Group():plot?.group??this.building(b.kind).clone();
-   if(b.site){for(const x of [-.405,.405])for(const z of [-.405,.405])slab(m,x,.148,z,.049,.3,.049,0x724d38);
-    for(const x of [-.41,.41])slab(m,x,.18,0,.025,.025,.82,0xefbd80);
-    for(const z of [-.41,.41])slab(m,0,.18,z,.82,.025,.025,0xefbd80);
+   if(b.site){
+    // Build the frame in local coordinates; the parent rotates around the anchor.
+    const [w,,d]=blockSize(b.kind),cx=(w-1)/2,cz=(d-1)/2;
+    for(const x of [-.41,w-.59])for(const z of [-.41,d-.59])slab(m,x,.148,z,.049,.3,.049,0x724d38);
+    for(const x of [-.41,w-.59])slab(m,x,.18,cz,.025,.025,d-.18,0xefbd80);
+    for(const z of [-.41,d-.59])slab(m,cx,.18,z,w-.18,.025,.025,0xefbd80);
     for(let i=0;i<3;i++)slab(m,-.17+i*.15,.026,.075,.128,.05,.33,0xb78661);
    }
    if(!b.site){
@@ -548,8 +612,12 @@ export class Scene{
    }
    for(const b of bs){
     if(b.site||!isVisibleAtCutaway(b.y,floor))continue;
-    if(META[b.kind].roof)tile(b.x,b.y,b.z,1.006,lit(bs,b,phase)?0:1);
-    else if(b.kind==='cistern'||b.kind==='farm'||b.kind==='rack'){
+    if(META[b.kind].roof){
+     for(const c of roofCells(b))if(isVisibleAtCutaway(c.y-1,floor)){
+      const below={...c,y:c.y-1};
+      tile(c.x,c.y,c.z,.006,lit(bs,below,phase)?0:1);
+     }
+    }else if(b.kind==='cistern'||b.kind==='farm'||b.kind==='rack'){
      // Sample at the working surface, but draw above the whole model.
      const sensor=b.kind==='cistern'?CISTERN_SUN_SENSOR:b.kind==='farm'?.19:.28;
      tile(b.x,b.y,b.z,height(b.kind)+.02,lit(bs,b,phase,sensor)?0:1);
@@ -563,10 +631,14 @@ export class Scene{
   const id=`${bs.map(b=>key(b)+b.kind+orientation(b)+(b.site?'plan':'')).join(';')}/${tool}/${bricks}/${level}/${facing}`;
   if(id===this.zoneId)return;this.zoneId=id;freeOverlay(this.zone);if(!isBuild(tool))return;
   const tones=[[],[],[]] as number[][],irrigated:Pos[]=[];
-  for(let z=0;z<H;z++)for(let x=0;x<W;x++){
-   const stack=bs.filter(b=>b.x===x&&b.z===z);const base=elevation(x,z),top=stack.reduce((v,b)=>Math.max(v,b.y+1),base);
-   const y=level===SURFACE?top:level;const p={x,y,z}, why=validation(bs,p,tool,bricks,facing);
-   if(level!==SURFACE&&(y<base||stack.some(b=>b.y===y)||!ground(bs,p)))continue;
+  const tops=landCells.map(c=>c.y);
+  if(level===SURFACE)for(const b of bs)for(const c of occupiedCells(b)){
+   const i=c.z*W+c.x;tops[i]=Math.max(tops[i],c.y+1);
+  }
+  for(const {x,z,y:base} of landCells){
+   const y=level===SURFACE?tops[z*W+x]:level,p={x,y,z};
+   if(level!==SURFACE&&(lookup(bs,p)||!ground(bs,p)))continue;
+   const why=validation(bs,p,tool,bricks,facing);
    if(tool==='farm'&&!why&&isIrrigatedTile(bs,p))irrigated.push(p);
    const tone=tones[why?2:y>base?1:0], d=.445, k=.115, h=y+.024;
    for(const dx of [-1,1])for(const dz of [-1,1]){
@@ -697,28 +769,33 @@ export class Scene{
    }
    irrigationOverlay(this.ghost,reach);
   }
-  const placing=isBuild(tool);
-  floor(p.x,p.y+(placing?.038:1.027),p.z,.96,color);
-  if(!placing){const box=new T.EdgesGeometry(new T.BoxGeometry(.98,.98,.98));const edge=new T.LineSegments(box,new T.LineBasicMaterial({color:tool==='remove'?0xfea18a:color,transparent:true,opacity:.88}));edge.position.set(p.x,p.y+.5,p.z);this.ghost.add(edge);return;}
+  if(!isBuild(tool)){
+   const owner=lookup(this.blocks,p);if(!owner)return;
+   const {minX,maxX,minY,maxY,minZ,maxZ}=blockBounds(owner);
+   const h=owner.site?.3:maxY-minY;
+   for(const c of baseCells(owner))floor(c.x,minY+h+.027,c.z,.96,color);
+   const box=new T.EdgesGeometry(new T.BoxGeometry(maxX-minX+.98,h,maxZ-minZ+.98));
+   const edge=new T.LineSegments(box,new T.LineBasicMaterial({color:tool==='remove'?0xfea18a:color,transparent:true,opacity:.88}));
+   edge.position.set((minX+maxX)/2,minY+h/2,(minZ+maxZ)/2);this.ghost.add(edge);return;
+  }
+  for(const c of baseCells({...p,kind:tool,facing}))floor(c.x,c.y+.038,c.z,.96,color);
   const build=this.building(tool).clone();build.position.set(p.x,p.y+.018,p.z);build.rotation.y=this.angle(tool,facing);
   build.traverse(o=>{if(!(o instanceof T.Mesh)||Array.isArray(o.material))return;const old=o.material as T.MeshStandardMaterial;const c=old.color.clone().lerp(new T.Color(color),valid?.26:.74);
     o.material=new T.MeshStandardMaterial({color:c,roughness:.9,transparent:true,opacity:valid?.79:.37,depthWrite:valid});o.castShadow=false;o.receiveShadow=false;});
   this.shell.add(build);
-  if(isBuild(tool)){
-   if(tool==='stairs'){
+  if(tool==='stairs'){
    const {low,high}=landings(p,facing);
    if(low.x>=0&&low.x<W&&low.z>=0&&low.z<H)floor(low.x,low.y+.028,low.z,.65,status?.low?0xf3cc8b:0xff8977);
    if(high.x>=0&&high.x<W&&high.z>=0&&high.z<H)floor(high.x,high.y+.025,high.z,.72,status?.high?0xbcf2ce:0xff8977);
-   }
-   const {dx,dz}=FACINGS[facing];
-   // Readable from any orbit angle: a filled arrow points at the upper landing.
-   const shape=new T.Shape();shape.moveTo(-.083,-.34);shape.lineTo(.083,-.34);shape.lineTo(.083,.14);shape.lineTo(.23,.14);shape.lineTo(0,.46);shape.lineTo(-.23,.14);shape.lineTo(-.083,.14);shape.closePath();
-   const arrowColor=door?doorColor:tool==='stairs'&&!status?.high?0xffdbb0:0xc7f4d1;
-   for(const edge of [true,false]){
-    const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:edge?0x302a24:arrowColor,toneMapped:!door,side:T.DoubleSide,transparent:true,opacity:1,depthTest:false,depthWrite:false}));
-    m.rotation.x=-Math.PI/2;m.rotateZ(-facing*Math.PI/2);if(edge)m.scale.setScalar(1.15);
-    m.position.set(p.x+dx*.06,p.y+1.17,p.z+dz*.06);m.renderOrder=edge?6:7;this.ghost.add(m);
-   }
+  }
+  const {dx,dz}=FACINGS[facing];
+  // Keep the arrow over the anchor bay, even for wider buildings.
+  const shape=new T.Shape();shape.moveTo(-.083,-.34);shape.lineTo(.083,-.34);shape.lineTo(.083,.14);shape.lineTo(.23,.14);shape.lineTo(0,.46);shape.lineTo(-.23,.14);shape.lineTo(-.083,.14);shape.closePath();
+  const arrowColor=door?doorColor:tool==='stairs'&&!status?.high?0xffdbb0:0xc7f4d1;
+  for(const edge of [true,false]){
+   const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:edge?0x302a24:arrowColor,toneMapped:!door,side:T.DoubleSide,transparent:true,opacity:1,depthTest:false,depthWrite:false}));
+   m.rotation.x=-Math.PI/2;m.rotateZ(-facing*Math.PI/2);if(edge)m.scale.setScalar(1.15);
+   m.position.set(p.x+dx*.06,p.y+height(tool)+.17,p.z+dz*.06);m.renderOrder=edge?6:7;this.ghost.add(m);
   }
  }
  orient(delta:number){this.az+=delta;this.cameraUpdate();}

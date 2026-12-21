@@ -1120,3 +1120,21 @@ test('staged construction: fresh settlement reaches first kiln with mudbricks, m
  assert.equal(stock(w).brick,brBefore+2,'reclaiming nursery salvages half its fired bricks');
  assert.equal(stock(w).glazed,glBefore+1,'reclaiming nursery salvages half its glazed ceramics');
 });
+
+test('multi-tile hall can be constructed, provides 14 beds, and removes cleanly from any occupied tile',()=>{
+ const w=newWorld();
+ const depotId=key(building(w,'depot'));
+ w.facilities[depotId].stock.brick=12;
+ w.facilities[depotId].stock.green=4;
+ // Place a 2x1x2 Terrace hall at (7, 0, 4) facing South (occupies (7,0,4), (8,0,4), (7,1,4), (8,1,4); doorway on paved (7,0,5)!).
+ assert.equal(addSite(w,{x:7,y:0,z:4},'hall',2),'');
+ run(w,90);
+ const hall=w.blocks.find(b=>b.kind==='hall');
+ assert.ok(hall&&!hall.site,'2x1x2 Terrace hall constructed cleanly');
+ // Removing from its second upper cell (8, 1, 4) removes the entire owner and salvages half of each material (4 brick + 1 green)!
+ const brBefore=stock(w).brick,grBefore=stock(w).green;
+ assert.equal(remove(w,{x:8,y:1,z:4}),'');
+ assert.equal(w.blocks.some(b=>b.kind==='hall'),false);
+ assert.equal(stock(w).brick,brBefore+4);
+ assert.equal(stock(w).green,grBefore+1);
+});

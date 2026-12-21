@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {accessible,lit,paths,report,start,validation,links,landings,sampleWalk,turn,orientation,colony,type Block,type Facing} from '../src/sim';
+import {accessible,baseCells,blockBounds,entranceTile,ground,lit,lookup,occupiedCells,paths,report,roofCells,start,validation,links,landings,sampleWalk,turn,orientation,colony,type Block,type Facing} from '../src/sim';
 const west:Block={x:2,y:1,z:3,kind:'room'};
 const stairs:Block={x:2,y:0,z:4,kind:'stairs'};
 const initial=start();
@@ -103,4 +103,44 @@ test('firing scales with sunlight and available kiln staff',()=>{
  assert.equal(colony(bs,1).working[1],0);
  assert.equal(colony(bs,2).working[1],1);
  assert.equal(colony(bs,4).working[1],2);
+});
+
+test('rotated multi-tile and multi-height buildings share occupied cells, roof heights, entrances, shadows, and owner lookup',()=>{
+ // Test all 4 rotations of the 2x1x2 Terrace hall anchored at (6, 0, 5).
+ const expectedSecond:Record<Facing,[number,number]>={2:[7,5],1:[6,4],0:[5,5],3:[6,6]};
+ const expectedDoor:Record<Facing,[number,number]>={2:[6,6],1:[7,5],0:[6,4],3:[5,5]};
+ for(const facing of [0,1,2,3] as Facing[]){
+  const hall:Block={x:6,y:0,z:5,kind:'hall',facing};
+  const base=baseCells(hall),occ=occupiedCells(hall),roof=roofCells(hall);
+  assert.equal(base.length,2);
+  assert.equal(occ.length,4,'2x1x2 hall occupies 4 voxel cells');
+  assert.equal(roof.length,2,'roof has 2 cells at y+2');
+  assert.deepEqual([base[1].x,base[1].z],expectedSecond[facing]);
+  const door=entranceTile(hall);
+  assert.deepEqual([door.x,door.z],expectedDoor[facing]);
+  assert.ok(!base.some(c=>c.x===door.x&&c.z===door.z),'doorway never points into own footprint');
+  // Every occupied cell selects the exact same owner block!
+  for(const c of occ)assert.equal(lookup([hall],c),hall);
+  // Roof ground exists ONLY at y+2, never inside at y+1!
+  for(const r of roof){
+   assert.equal(r.y,2);
+   assert.equal(ground([hall],r),true);
+   assert.equal(ground([hall],{x:r.x,y:1,z:r.z}),false);
+  }
+ }
+ // Uneven ground rejection: at (11, 0, 5) facing 2, second tile is (12, 0, 5) whose elevation is 1 (cliff)!
+ assert.match(validation([],{x:11,y:0,z:5},'hall',20,2),/Solid terrain/);
+ // Adjacent structure collision: a room at (7, 0, 5) collides with hall at (6, 0, 5) facing 2, but NOT facing 0 (extends west to (5,0,5)).
+ const neighbor:Block={x:7,y:0,z:5,kind:'room',facing:2};
+ assert.match(validation([neighbor],{x:6,y:0,z:5},'hall',20,2),/already occupies/);
+ assert.equal(validation([neighbor],{x:6,y:0,z:5},'hall',20,0),'');
+ // Tall 2-story hall casts shade farther across adjacent tiles than a 1-story room!
+ const tallHall:Block={x:4,y:0,z:5,kind:'hall',facing:2}; // spans x=4..5, y=0..2
+ const bounds=blockBounds(tallHall);
+ assert.deepEqual(bounds,{minX:4,maxX:5,minY:0,maxY:2,minZ:5,maxZ:5});
+ assert.equal(lit([tallHall],{x:6,y:1,z:5},2,.07),false,'2-story hall shades an upper level tile to its east at afternoon');
+ // Removal is blocked if any tile on its roof (y+2) has a building, and allowed once cleared from ANY occupied tile!
+ const roofRoom:Block={x:5,y:2,z:5,kind:'room',facing:2};
+ assert.match(validation([tallHall,roofRoom],{x:4,y:0,z:5},'remove',0),/above/);
+ assert.equal(validation([tallHall],{x:5,y:1,z:5},'remove',0),'','can reclaim multi-tile hall from any of its occupied cells');
 });

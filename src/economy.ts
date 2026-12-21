@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,buildMaterials,isBuild,key,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,baseCells,blockSize,buildMaterials,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -19,7 +19,9 @@ export const DEPOT_CAPACITY=80;
 export const DEFAULT_DEPOT_TARGETS:Record<DepotGood,number>={brick:32,glazed:12,food:28,clay:8,fuel:6,green:8};
 export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, moisture?:number, supply?:number, paused?:boolean, priority?:boolean, staffCap?:number, accepts?:Partial<Record<DepotGood,boolean>>, targets?:Partial<Record<DepotGood,number>>, capacity?:number};
 export type Site={delivered:number,deliveredByGood:Partial<Record<BuildMaterial,number>>,progress:number,priority:boolean};
-export const ROOM_BEDS=6, DEFAULT_SHIFT_HOURS=14;
+export const ROOM_BEDS=6, HALL_BEDS=14, DEFAULT_SHIFT_HOURS=14;
+export const isHousing=(kind:Kind)=>kind==='room'||kind==='hall';
+export const bedsForBlock=(b:Pick<Block,'kind'>)=>b.kind==='hall'?HALL_BEDS:b.kind==='room'?ROOM_BEDS:0;
 export const ROLES=['farmer','gatherer','kiln','builder','hauler'] as const;
 export type Role=typeof ROLES[number];
 export type RoleCaps=Record<Role,number>;
@@ -385,14 +387,15 @@ function nav(w:World){
  }
  const door=new Map<string,Pos[]>();
  for(const b of w.blocks){
-  // Walled buildings expose a rotated doorway; open sites can be approached from adjacent edges.
-  const baseApproach=!b.site&&hasDirectionalEntrance(b.kind)?[entranceTile(b)]:[...sides(b),b];
+  // Walled buildings expose a rotated doorway; open/site footprints can be approached from any perimeter edge.
+  const baseApproach=!b.site&&hasDirectionalEntrance(b.kind)?[entranceTile(b)]:[...adjacentPerimeter(b),...baseCells(b)];
+  const ownBase=new Set(baseCells(b).map(key));
   const candidates=baseApproach.filter(p=>reachable.has(key(p))).filter(p=>{
-   if(key(p)===key(b))return true;
+   if(ownBase.has(key(p)))return true;
    const upper=byKey.get(key(up(p,-1))),lower=byKey.get(key(p));
    const stair=(upper?.kind==='stairs'&&!upper.site)?upper:(lower?.kind==='stairs'&&!lower.site)?lower:undefined;
    if(!stair)return true;
-   const land=stairEnds(stair);return key(b)===key(stair===upper?land.high:land.low);
+   const land=stairEnds(stair);return ownBase.has(key(stair===upper?land.high:land.low));
   });
   // A descending stair can be supplied and built from the reachable upper
   // landing without allowing traffic through the unfinished flight.
@@ -491,7 +494,8 @@ const primaryDepot=(w:World)=>w.blocks.find(b=>b.kind==='depot'&&b.fixed)!;
 function storeAtCamp(w:World,c:Stock){const s=w.facilities[key(primaryDepot(w))].stock;for(const good of GOODS)s[good]+=c[good];}
 export function remove(w:World,p:Pos){
  const why=unsupported(w,p,'remove',0);if(why)return why;
- const id=key(p),b=nav(w).byKey.get(id)!;
+ const b=lookup(w.blocks,p)!;
+ const id=key(b);
  // Cancelled plans return delivered bricks. Demolition salvages half the bricks used.
  const c={...(w.facilities[id]?.stock??blank())};
  if(b.site){
@@ -607,7 +611,7 @@ function assignRoutine(w:World,a:Agent,n:Nav,mode:'evening'|'sleep'){
   if(spot&&assignPath(w,a,n,key(spot))){a.job={type:'socialize',at:key(spot),left:3.5};return true;}
   return false;
  }
- if(a.homeKey&&n.byKey.get(a.homeKey)?.kind==='room'&&!n.byKey.get(a.homeKey)?.site&&assignPath(w,a,n,a.homeKey)){
+ if(a.homeKey&&n.byKey.get(a.homeKey)&&isHousing(n.byKey.get(a.homeKey)!.kind)&&!n.byKey.get(a.homeKey)?.site&&assignPath(w,a,n,a.homeKey)){
   a.job={type:'sleep',at:a.homeKey};return true;
  }
  return false;
@@ -811,8 +815,8 @@ function componentFrom(blocks:Block[],startPos:Pos){
  return seen;
 }
 function canReachBlock(blocks:Block[],area:{has(k:string):boolean},b:Block){
- if(area.has(key(b)))return true;
- return sides(b).some(s=>area.has(key(s)));
+ if(hasDirectionalEntrance(b.kind)&&!b.site)return area.has(key(entranceTile(b)));
+ return baseCells(b).some(c=>area.has(key(c)))||adjacentPerimeter(b).some(s=>area.has(key(s)));
 }
 export function canAnyGeckoDrink(w:World){
  if(!w.agents.length)return false;
@@ -850,7 +854,7 @@ function releaseAgentOnDeath(w:World,a:Agent,cause:ShortageCause){
  w.deaths.push({id:a.id,name:a.name,cause,day:day(w)});
 }
 export function assignHomes(w:World){
- const n=nav(w),rooms=complete(w).filter(b=>b.kind==='room');
+ const n=nav(w),rooms=complete(w).filter(b=>isHousing(b.kind));
  const counts=new Map<string,number>(rooms.map(r=>[key(r),0]));
  const areaCache=new Map<string,Set<string>>();
  const areaOf=(a:Agent):{has(k:string):boolean}=>{
@@ -862,16 +866,16 @@ export function assignHomes(w:World){
  // Keep existing valid reachable home assignments first.
  for(const a of w.agents){
   if(!a.homeKey)continue;
-  const b=n.byKey.get(a.homeKey),used=counts.get(a.homeKey)??ROOM_BEDS;
-  if(b&&!b.site&&b.kind==='room'&&used<ROOM_BEDS&&canReachBlock(w.blocks,areaOf(a),b)){
+  const b=n.byKey.get(a.homeKey),cap=b?bedsForBlock(b):0,used=counts.get(a.homeKey)??cap;
+  if(b&&!b.site&&isHousing(b.kind)&&used<cap&&canReachBlock(w.blocks,areaOf(a),b)){
    counts.set(a.homeKey,used+1);
   }else a.homeKey=undefined;
  }
- // Assign any homeless geckos to the nearest reachable room with an open bed.
+ // Assign any homeless geckos to the nearest reachable housing block with an open bed.
  for(const a of w.agents){
   if(a.homeKey)continue;
   const area=areaOf(a);
-  const open=rooms.filter(r=>(counts.get(key(r))??ROOM_BEDS)<ROOM_BEDS&&canReachBlock(w.blocks,area,r));
+  const open=rooms.filter(r=>(counts.get(key(r))??bedsForBlock(r))<bedsForBlock(r)&&canReachBlock(w.blocks,area,r));
   if(!open.length)continue;
   open.sort((x,y)=>(Math.abs(x.x-a.pos.x)+Math.abs(x.z-a.pos.z)+Math.abs(x.y-a.pos.y)*2)-(Math.abs(y.x-a.pos.x)+Math.abs(y.z-a.pos.z)+Math.abs(y.y-a.pos.y)*2));
   const chosen=key(open[0]);
@@ -920,8 +924,8 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel
   if(needs.thirst<=THIRST_SEEK_THRESHOLD&&a.job?.type!=='drink')assignDrink(w,a,n);
   // Individual warmth: depends on whether THIS gecko's assigned home is warm.
   const home=a.homeKey?n.byKey.get(a.homeKey):undefined;
-  const hasWarmBed=!!home&&!home.site&&home.kind==='room'&&(w.facilities[a.homeKey!]?.heat??0)>=warmThreshold;
-  const hasAnyRoom=!!home&&!home.site&&home.kind==='room';
+  const hasWarmBed=!!home&&!home.site&&isHousing(home.kind)&&(w.facilities[a.homeKey!]?.heat??0)>=warmThreshold;
+  const hasAnyRoom=!!home&&!home.site&&isHousing(home.kind);
   if(hasWarmBed)warmCount++;
   const warmDelta=hasWarmBed
    ? (sun?1.2:.9)
@@ -968,7 +972,7 @@ function dawn(w:World){
  const coldCount=w.agents.filter(a=>a.needs.warmth<45).length;
  w.hungry=hungryCount>0;
  w.cold=coldCount;
- const beds=complete(w).filter(b=>b.kind==='room'&&reach(w,b)).length*6;
+ const beds=complete(w).filter(b=>isHousing(b.kind)&&reach(w,b)).reduce((n,b)=>n+bedsForBlock(b),0);
  if(!w.hungry&&thirstyCount===0&&w.cold===0&&beds>w.agents.length&&w.agents.length<MAX_POP&&stored(w,'food')>=w.agents.length){
   const nurseries=complete(w).filter(b=>b.kind==='nursery'&&reach(w,b)&&!lit(w.blocks,b,2)).length;
   const n=Math.min(1+nurseries,beds-w.agents.length,MAX_POP-w.agents.length);
@@ -1044,12 +1048,14 @@ export function tick(w:World,dt:number){
     else{f.stock.brick+=BATCH;w.produced+=BATCH;}
    }
   }
-  if(b.kind==='room'||b.kind==='heat'){
-   const charged=sun&&lit(bs,b,p);const adjacent=b.kind==='room'?bs.filter(n=>n.kind==='heat'&&Math.abs(n.x-b.x)+Math.abs(n.y-b.y)+Math.abs(n.z-b.z)===1):[];
+  if(isHousing(b.kind)||b.kind==='heat'){
+   const charged=sun&&lit(bs,b,p);
+   const peri=isHousing(b.kind)?new Set(adjacentPerimeter(b).map(key)):null;
+   const adjacent=peri?bs.filter(n=>n.kind==='heat'&&peri.has(key(n))):[];
    const buffer=adjacent.some(n=>w.facilities[key(n)].heat>=16);
    const change=(charged?(b.kind==='heat'?4.3:2.2)*chargeScale:0)-(b.kind==='heat'?.58:!sun&&buffer?.33:!sun?nightLoss:.46);
    f.heat=Math.max(0,Math.min(b.kind==='heat'?130:75,f.heat+change*dt));
-   if(b.kind==='room'&&coldLevel>0&&w.coldFuelBackup&&reach(w,b)&&f.heat<warmThreshold+4){
+   if(isHousing(b.kind)&&coldLevel>0&&w.coldFuelBackup&&reach(w,b)&&f.heat<warmThreshold+4){
     const supplier=fuelDepots.find(d=>(w.facilities[key(d)]?.stock.fuel??0)>=1);
     if(supplier){
      w.facilities[key(supplier)].stock.fuel-=1;
@@ -1125,14 +1131,14 @@ export const buildingStatus=(w:World,b:Block)=>{
  if(b.kind==='intake')return `${intakeSummary(w,f)}${f.stock.water>0?` · ${f.stock.water} ready to haul`:''}${pri}`;
  if(b.kind==='heat'){
   const bs=complete(w),p=phase(w),charging=p!==3&&lit(bs,b,p);
-  const homeNearby=bs.some(n=>n.kind==='room'&&Math.abs(n.x-b.x)+Math.abs(n.y-b.y)+Math.abs(n.z-b.z)===1);
+  const homeNearby=bs.some(n=>isHousing(n.kind)&&adjacentPerimeter(n).some(c=>key(c)===id));
   const state=charging?'Charging in sun':p===3?(f.heat>=16?'Radiating stored heat':'Cool'):'Shaded (not charging)';
   const buf=homeNearby?(f.heat>=16?'buffering adjacent home':'too cool to buffer home'):'place beside a room to buffer nights';
   return `${Math.round(f.heat)} / 130 warmth · ${state} · ${buf}`;
  }
- if(b.kind==='room'){
-  const occ=roomOccupants(w,b);
-  return `${Math.round(f.heat)} warmth · ${occ.length} / ${ROOM_BEDS} beds${occ.length?` (${occ.map(a=>a.name).join(', ')})`:''}`;
+ if(isHousing(b.kind)){
+  const occ=roomOccupants(w,b),cap=bedsForBlock(b);
+  return `${Math.round(f.heat)} warmth · ${occ.length} / ${cap} beds${occ.length?` (${occ.map(a=>a.name).join(', ')})`:''}`;
  }
  if(b.kind==='nursery')return lit(complete(w),b,2)?'Afternoon sun · no growth bonus':'Afternoon shade · supports one extra newcomer per day';
  if(b.kind==='farm'){
@@ -1159,7 +1165,7 @@ export function inspectGecko(w:World,agentId:number):GeckoInspection|null{
  if(!a)return null;
  const n=nav(w);
  const homeBlock=a.homeKey?n.byKey.get(a.homeKey):undefined;
- const validHome=homeBlock&&!homeBlock.site&&homeBlock.kind==='room'?homeBlock:undefined;
+ const validHome=homeBlock&&!homeBlock.site&&isHousing(homeBlock.kind)?homeBlock:undefined;
  const homePos=validHome?{x:validHome.x,y:validHome.y,z:validHome.z}:null;
  const homeLabel=validHome?`${META[validHome.kind].name} (${address(validHome)} · L${validHome.y})`:'No assigned home';
  let jobLabel=isWorkHour(w)?'Idle':'Off-duty';

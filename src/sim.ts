@@ -1,7 +1,7 @@
 import { elevation, inBounds, isStreamBank, landCells, MIN, SURFACE, W, H } from './land';
 export { elevation, isStreamBank, W, H, MIN, SURFACE } from './land';
 export const MAX=4;
-export type Kind='room'|'stairs'|'awning'|'kiln'|'glazer'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'intake'|'cistern'|'study';
+export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'intake'|'cistern'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
@@ -10,7 +10,10 @@ export type Facing=0|1|2|3;
 export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing,site?:boolean};
 export const FACINGS=[{label:'North',mark:'N',dx:0,dz:-1},{label:'East',mark:'E',dx:1,dz:0},{label:'South',mark:'S',dx:0,dz:1},{label:'West',mark:'W',dx:-1,dz:0}] as const;
 export const orientation=(b:Pick<Block,'kind'|'facing'>):Facing=>b.facing??(b.kind==='stairs'?0:2);
-export const hasDirectionalEntrance=(kind:Kind)=>kind==='room'||kind==='kiln'||kind==='glazer'||kind==='depot'||kind==='nursery'||kind==='study';
+export const hasDirectionalEntrance=(kind:Kind)=>kind==='room'||kind==='hall'||kind==='kiln'||kind==='glazer'||kind==='depot'||kind==='nursery'||kind==='study';
+export function rotateOffset(lx:number,lz:number,facing:Facing):[number,number]{
+ return facing===2?[lx,lz]:facing===1?[lz,-lx]:facing===0?[-lx,-lz]:[-lz,lx];
+}
 export function entranceTile(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos{
  const {dx,dz}=FACINGS[orientation(b)];
  return {x:b.x+dx,y:b.y,z:b.z+dz};
@@ -22,9 +25,10 @@ export function landings(p:Pos,facing:Facing=0){
  const {dx,dz}=FACINGS[facing];
  return {low:{x:p.x-dx,y:p.y,z:p.z-dz},high:{x:p.x+dx,y:p.y+1,z:p.z+dz}};
 }
-type MetaEntry={name:string,cost:number,roof:boolean,materials:Partial<Record<BuildMaterial,number>>};
+type MetaEntry={name:string,cost:number,roof:boolean,size?:readonly [number,number],levels?:number,materials:Partial<Record<BuildMaterial,number>>};
 export const META:Record<Kind,MetaEntry>={
  room:{name:'Terrace room',cost:4,roof:true,materials:{brick:4}},
+ hall:{name:'Terrace hall',cost:10,roof:true,size:[2,1],levels:2,materials:{brick:8,green:2}},
  stairs:{name:'Stairs',cost:2,roof:false,materials:{brick:2}},
  awning:{name:'Shade sail',cost:2,roof:false,materials:{green:2}},
  kiln:{name:'Sun kiln',cost:6,roof:true,materials:{green:6}},
@@ -42,6 +46,40 @@ export const META:Record<Kind,MetaEntry>={
  study:{name:'Survey study',cost:5,roof:true,materials:{green:2,brick:3}},
 };
 export const buildMaterials=(kind:Kind)=>(Object.entries(META[kind].materials) as [BuildMaterial,number][]).filter(([,n])=>n>0);
+export const blockSize=(kind:Kind):[number,number,number]=>{const [w,d]=META[kind].size??[1,1];return [w,META[kind].levels??1,d];};
+export function baseCells(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos[]{
+ const [w,,d]=blockSize(b.kind),f=orientation(b),out:Pos[]=[];
+ for(let lx=0;lx<w;lx++)for(let lz=0;lz<d;lz++){
+  const [dx,dz]=rotateOffset(lx,lz,f);
+  out.push({x:b.x+dx,y:b.y,z:b.z+dz});
+ }
+ return out;
+}
+export function occupiedCells(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos[]{
+ const [,h]=blockSize(b.kind),base=baseCells(b),out:Pos[]=[];
+ for(let ly=0;ly<h;ly++)for(const c of base)out.push({x:c.x,y:c.y+ly,z:c.z});
+ return out;
+}
+export function roofCells(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'|'site'>):Pos[]{
+ if(b.site||!META[b.kind].roof)return [];
+ const [,h]=blockSize(b.kind);
+ return baseCells(b).map(c=>({x:c.x,y:c.y+h,z:c.z}));
+}
+export function blockBounds(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>){
+ const cells=baseCells(b),[,h]=blockSize(b.kind);
+ let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+ for(const c of cells){if(c.x<minX)minX=c.x;if(c.x>maxX)maxX=c.x;if(c.z<minZ)minZ=c.z;if(c.z>maxZ)maxZ=c.z;}
+ return {minX,maxX,minY:b.y,maxY:b.y+h,minZ,maxZ};
+}
+export function adjacentPerimeter(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos[]{
+ const base=baseCells(b),own=new Set(base.map(key)),seen=new Set<string>(),out:Pos[]=[];
+ for(const c of base)for(const s of sides(c)){
+  const k=key(s);
+  if(own.has(k)||seen.has(k))continue;
+  seen.add(k);out.push(s);
+ }
+ return out;
+}
 export const PHASES=[{label:'Dawn',hour:'07:00',sun:[1,.75,.18]},{label:'Noon',hour:'12:00',sun:[.16,1,.66]},{label:'Afternoon',hour:'16:00',sun:[-1,.64,.10]},{label:'Dusk',hour:'19:00',sun:null}] as const;
 export const key=(p:Pos)=>`${p.x},${p.y},${p.z}`;
 export const up=(p:Pos,n=1)=>({...p,y:p.y+n});
@@ -55,18 +93,42 @@ export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:
 export const IRRIGATION_RANGE=3;
 export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&b.y===p.y&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=IRRIGATION_RANGE);
 export const isIrrigatedTile=(bs:Block[],p:Pos)=>irrigationSources(bs,p).length>0;
-export const lookup=(bs:Block[],p:Pos)=>bs.find(b=>key(b)===key(p));
-export const ground=(bs:Block[],p:Pos)=>{const below=lookup(bs,up(p,-1));return inBounds(p.x,p.z)&&(p.y===elevation(p.x,p.z)||p.y>elevation(p.x,p.z)&&!!(below&&!below.site&&META[below.kind].roof));};
+export const lookup=(bs:Block[],p:Pos)=>bs.find(b=>{
+ if(b.x===p.x&&b.y===p.y&&b.z===p.z)return true;
+ const [w,h,d]=blockSize(b.kind);
+ if(w===1&&h===1&&d===1)return false;
+ return occupiedCells(b).some(c=>c.x===p.x&&c.y===p.y&&c.z===p.z);
+});
+export const ground=(bs:Block[],p:Pos)=>{
+ if(!inBounds(p.x,p.z))return false;
+ const e=elevation(p.x,p.z);
+ if(p.y===e)return true;
+ if(p.y<e)return false;
+ const below=lookup(bs,up(p,-1));
+ if(!below||below.site||!META[below.kind].roof)return false;
+ return p.y===below.y+blockSize(below.kind)[1];
+};
 export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0){
  const b=lookup(bs,p);
  if(t==='inspect'||t==='path')return '';
- if(p.y>MAX)return `The build limit is level ${MAX}.`;
- if(!inside(p))return 'Choose a tile inside the grid.';
- if(p.y<elevation(p.x,p.z))return 'Solid terrain occupies this level.';
- if(t==='remove')return !b?'Nothing to reclaim.':b.fixed?'This original settlement feature stays in place.':lookup(bs,up(p))?'Reclaim the piece above it first.':'';
- if(b)return 'A building already occupies this tile. Use Surface to build on its roof.';
- if(key(p)===key(camp))return 'Keep the settlement gate clear.';
- if(!ground(bs,p))return 'Needs solid ground or a flat roof directly below.';
+ if(t==='remove'){
+  if(!b)return 'Nothing to reclaim.';
+  if(b.fixed)return 'This original settlement feature stays in place.';
+  if(roofCells(b).some(c=>!!lookup(bs,c)))return 'Reclaim the piece above it first.';
+  return '';
+ }
+ const probe={...p,kind:t,facing};
+ const cells=occupiedCells(probe),base=baseCells(probe);
+ for(const c of cells){
+  if(c.y>MAX)return `The build limit is level ${MAX}.`;
+  if(!inside(c))return 'Choose a tile inside the grid.';
+  if(c.y<elevation(c.x,c.z))return 'Solid terrain occupies this level.';
+  if(lookup(bs,c))return 'A building already occupies this tile. Use Surface to build on its roof.';
+  if(key(c)===key(camp))return 'Keep the settlement gate clear.';
+ }
+ for(const c of base){
+  if(!ground(bs,c))return base.length>1?'Needs level solid ground or flat roof under the entire footprint.':'Needs solid ground or a flat roof directly below.';
+ }
  if(t==='intake'&&!isStreamBank(p.x,p.y,p.z))return 'Place a stream intake on the lowest southern bank overlooking the stream.';
  if(t==='stairs'&&Object.values(landings(p,facing)).some(n=>n.x<0||n.x>=W||n.z<0||n.z>=H))return 'Turn the stairs: a landing would be off the grid.';
  if(bricks<META[t].cost)return `Not enough bricks: ${bricks} available, ${META[t].cost} needed. Reclaim or run the day.`;
@@ -139,10 +201,12 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
  const d=PHASES[phase].sun;if(!d)return false;
  const o=[p.x,p.y+sensor,p.z];
  if(terrainInShade(o,d))return false;
+ const self=lookup(bs,p);
  return !bs.some(b=>{
-  if(b.site||(key(b)===key(p)&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','intake'].includes(b.kind))return false;
-  const low=b.kind==='awning'?.68:.02, high=b.kind==='awning'?.79:1, side=b.kind==='awning'?.49:.47;
-  return hit(o,d,[b.x-side,b.y+low,b.z-side],[b.x+side,b.y+high,b.z+side]);
+  if(b.site||(self===b&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','intake'].includes(b.kind))return false;
+  const {minX,maxX,minY,maxY,minZ,maxZ}=blockBounds(b);
+  const low=b.kind==='awning'?minY+.68:minY+.02, high=b.kind==='awning'?minY+.79:maxY, side=b.kind==='awning'?.49:.47;
+  return hit(o,d,[minX-side,low,minZ-side],[maxX+side,high,maxZ+side]);
  });
 }
 export function report(bs:Block[]){
