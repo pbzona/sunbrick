@@ -3,7 +3,7 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
 import { W,H,MIN,MAX,SURFACE,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable,IRRIGATION_RANGE,isIrrigatedTile, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
-import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,cisternSummary,INTAKE_CAPACITY,CISTERN_CAPACITY,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good } from './economy';
+import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,cisternSummary,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
@@ -60,11 +60,11 @@ $('app').innerHTML=`
   </div>
   <div class="site-label"><strong>Sunbrick</strong><div id="tile-legend" class="tile-legend" hidden><i></i> Terrain <i></i> Roof <i></i> Blocked</div></div>
   <div class="viewtools plate" role="group" aria-label="Map and build levels"><button id="overlay" class="square sun-toggle" title="Sun map and forecast (H toggles overlay)" aria-label="Sun map and forecast" aria-controls="sun-panel" aria-expanded="false">${icon('sun')}</button><label class="layer">${icon('layers')}<select id="floor" aria-label="Build level"><option value="${SURFACE}">Surface</option>${Array.from({length:MAX-MIN+1},(_,i)=>`<option value="${i+MIN}">Level ${i+MIN}</option>`).join('')}</select></label></div>
-  <section id="sun-panel" class="popover plate sun-panel" aria-label="Sun map and forecast" hidden><div class="popover-head"><div><span id="forecast-mode" class="kicker"></span><h2>Sun map &amp; forecast</h2></div><button class="square small" data-close="sun" aria-label="Close sun map">${icon('close')}</button></div><div id="phases" class="phases"><button data-phase="-1">Live</button>${PHASES.map((p,i)=>`<button data-phase="${i}">${p.label}</button>`).join('')}</div><div class="sun-foot"><button id="sun-tint" class="soft-button" aria-pressed="false">Show sun overlay</button><span>Preview doesn’t change time.</span></div><div class="ledger-label">Seasonal forecast <span id="forecast-status"></span></div><ul id="forecast-list" class="forecast-list"></ul></section>
+  <section id="sun-panel" class="popover plate sun-panel" aria-label="Sun map and forecast" hidden><div class="popover-head"><div><span id="forecast-mode" class="kicker"></span><h2>Sun map &amp; forecast</h2></div><button class="square small" data-close="sun" aria-label="Close sun map">${icon('close')}</button></div><div id="phases" class="phases"><button data-phase="-1">Live</button>${PHASES.map((p,i)=>`<button data-phase="${i}">${p.label}</button>`).join('')}</div><div class="sun-foot"><button id="sun-tint" class="soft-button" aria-pressed="false">Show sun overlay</button><span>Preview doesn’t change time.</span></div><div class="ledger-label">Sun vs. shade <span>Daytime rates</span></div><dl class="metrics sun-effects"><div><dt>Cistern evaporation</dt><dd>1.9/d sun · 0.5/d shade</dd></div><div><dt>Food plot growth</dt><dd>100% sun · 55% shade</dd></div><div><dt>Drying rack speed</dt><dd>100% sun · 34% shade</dd></div><div><dt>Sun wall storage</dt><dd>Charges sun · cools shade</dd></div></dl><div class="ledger-label">Seasonal forecast <span id="forecast-status"></span></div><ul id="forecast-list" class="forecast-list"></ul></section>
   <section id="colony-lost" class="colony-lost plate" role="alertdialog" aria-labelledby="colony-lost-title" hidden><span class="kicker">SETTLEMENT FALLEN</span><h2 id="colony-lost-title">No settlers remain</h2><p id="colony-lost-detail"></p><button id="restart-colony" class="soft-button" type="button">${icon('reset')} Start a fresh colony</button></section>
  </div>
 </main>`;
-const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v7';
+const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v8';
 let world=newWorld();
 if(!test){const saved=deserializeWorld(localStorage.getItem(STORE));if(saved)world=saved;}
 let speed=test?0:1, beforePause=1, tool:Tool='inspect',facing:Facing=2,floor=SURFACE,previewPhase=-1,overlay=false;
@@ -135,8 +135,8 @@ $('chain').innerHTML=chainKinds.map(k=>`<div class="chain-row ${k}"><span class=
 function updateHUD(){
  const s=stock(world),fc=weatherForecast(world,3),today=day(world),wVol=waterStored(world,true),wCap=waterCapacity(world,true),wDays=waterDays(world);
  for(const g of ['brick','food','clay','fuel'] as const)$('stock-'+g).textContent=String(s[g]);
- $('stock-water').textContent=String(wVol);
- $('stock-water').parentElement?.setAttribute('title',`Drinking water in reachable cisterns: ${wVol} / ${wCap} (${wDays.toFixed(1)} days at current demand)`);
+ $('stock-water').textContent=fmtQty(wVol);
+ $('stock-water').parentElement?.setAttribute('title',`Drinking water in reachable cisterns: ${fmtQty(wVol)} / ${wCap} (${wDays.toFixed(1)} days at current demand)`);
  $('day').textContent=`DAY ${String(today).padStart(2,'0')}`;$('time').textContent=clock(world);
  const temp=ambientTemp(world),band=tempBand(temp),tempEl=$('temp-readout');
  tempEl.textContent=`${temp}°C`;tempEl.dataset.band=band;
@@ -172,7 +172,7 @@ function updateHUD(){
  ].join('');
  const fList=$('forecast-list');if(fList.dataset.content!==rows){fList.innerHTML=rows;fList.dataset.content=rows;}
  $('settler-count').textContent=String(world.agents.length);$('lifetime').textContent=`${world.produced} fired`;
- $('notice').textContent=world.notice;$('food-days').textContent=`${foodDays(world).toFixed(1)} days`;$('water-store').textContent=`${wVol} / ${wCap} · ${wDays.toFixed(1)} days`;
+ $('notice').textContent=world.notice;$('food-days').textContent=`${foodDays(world).toFixed(1)} days`;$('water-store').textContent=`${fmtQty(wVol)} / ${wCap} · ${wDays.toFixed(1)} days`;
  $<HTMLSelectElement>('water-reserve').value=String(world.waterReserve);
  $('warmth').textContent=`${world.warm} of ${world.agents.length} (last night)`;$('plans').textContent=String(Object.keys(world.sites).length);
  const beds=world.blocks.filter(b=>b.kind==='room'&&!b.site&&reach(world,b)).length*6;$('housing').textContent=`${world.agents.length} / ${beds} beds`;
@@ -199,7 +199,7 @@ function updateHUD(){
    const id=key(chosen),f=world.facilities[id],site=world.sites[id],jobs=world.agents.filter(a=>a.job&&(a.job.type==='haul'?[a.job.from,a.job.to].includes(id):a.job.at===id));
    const progress=site?site.delivered/META[chosen.kind].cost:f?.firing?1-f.firing/7:f?.drying?f.drying/11:chosen.kind==='intake'&&f?(f.supply??0)/INTAKE_CAPACITY:chosen.kind==='cistern'&&f?f.stock.water/CISTERN_CAPACITY:null;
    const titleIcon=chosen.kind==='pit'?'clay':chosen.kind==='brush'?'wood':chosen.kind;
-   const entries=f?Object.entries(f.stock).filter(([,n])=>n>0).map(([g,n])=>`${n} ${nameGood[g as Good].toLowerCase()}`).join(' · '):'';
+   const entries=f?Object.entries(f.stock).filter(([,n])=>n>0).map(([g,n])=>`${fmtQty(n)} ${nameGood[g as Good].toLowerCase()}`).join(' · '):'';
    const extra=chosen.kind==='intake'&&f&&!reach(world,chosen)?intakeSummary(world,f):chosen.kind==='cistern'&&f?(!reach(world,chosen)?`${cisternSummary(world,f)} (isolated)`:world.waterReserve>0?`Drinking reserve: ${world.waterReserve} water protected from irrigation`:''):'';
    content=`<div class="inspect-title">${icon(titleIcon)}<h2>${META[chosen.kind].name}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
   }else if(trail)content=`<div class="inspect-title">${icon('path')}<h2>Settlement path</h2></div><p>Geckos travel faster along connected path tiles.</p>`;
@@ -223,7 +223,11 @@ function placement(){
  else if(tool==='inspect'&&target&&trailMap[key(target)]&&!b)$('hint').textContent='Settlement path · faster hauling and walking.';
  else if(tool==='inspect'&&b)$('hint').textContent=`${META[b.kind].name} · ${buildingStatus(world,b)}`;
  else if(hover&&isBuild(tool)){
-  const shade=tool==='rack'?` · ${lit(world.blocks,hover,visualPhase(),.28)?'In direct sun':'No direct sun'} at ${PHASES[visualPhase()].label.toLowerCase()}`:'';
+  const ph=visualPhase(),phName=PHASES[ph].label.toLowerCase();
+  const shade=tool==='rack'?` · ${lit(world.blocks,hover,ph,.28)?'Direct sun (fast drying)':'Shaded (34% drying)'} at ${phName}`
+   :tool==='cistern'?` · ${lit(world.blocks,hover,ph,CISTERN_SUN_SENSOR)?'Exposed to sun (higher evap)':'Shaded (conserves water)'} at ${phName}`
+   :tool==='farm'?` · ${lit(world.blocks,hover,ph,.19)?'Direct sun (100% growth)':'Shaded (55% growth)'} at ${phName}`
+   :tool==='heat'?` · ${lit(world.blocks,hover,ph)?'Direct sun (charges heat)':'Shaded (no heat charge)'} at ${phName}`:'';
   const irrig=tool==='farm'?` · ${isIrrigatedTile(world.blocks,hover)?'Irrigated (near cistern)':`Dry (place within ${IRRIGATION_RANGE} tiles of a cistern)`}`:tool==='cistern'?` · Irrigates plots within ${IRRIGATION_RANGE} tiles`:'';
   $('hint').textContent=`${names[tool]} · ${META[tool].cost} bricks to deliver${shade}${irrig}${ends?` · ${ends.high?'Upper end lines up':'No upper landing yet'}`:''}`;
  }else $('hint').textContent=isBuild(tool)?`${names[tool]} · ${META[tool].cost} bricks · ${tip[tool]}`:tip[tool]??'';

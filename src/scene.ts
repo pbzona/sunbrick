@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CISTERN_CAPACITY,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,type WeatherEvent,type Agent,type Good,type World } from './economy';
+import { CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
@@ -388,7 +388,15 @@ export class Scene{
    for(let z=0;z<H;z++)for(let x=0;x<W;x++){
     const y=elevation(x,z);const here=lookup(bs,{x,y,z});if(!here&&(floor===SURFACE||floor===y))tile(x,y,z,.024,lit(bs,{x,y,z},phase,.07)?0:1);
    }
-   for(const b of bs)if((floor===SURFACE||b.y<=floor)&&!b.site&&META[b.kind].roof)tile(b.x,b.y,b.z,1.006,lit(bs,b,phase)?0:1);
+   for(const b of bs){
+    if(b.site||(floor!==SURFACE&&b.y>floor))continue;
+    if(META[b.kind].roof)tile(b.x,b.y,b.z,1.006,lit(bs,b,phase)?0:1);
+    else if(b.kind==='cistern'||b.kind==='farm'||b.kind==='rack'){
+     // Sample at the working surface, but draw above the whole model.
+     const sensor=b.kind==='cistern'?CISTERN_SUN_SENSOR:b.kind==='farm'?.19:.28;
+     tile(b.x,b.y,b.z,height(b.kind)+.02,lit(bs,b,phase,sensor)?0:1);
+    }
+   }
    combined.forEach((a,i)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(a,3)); const m=new T.Mesh(g,new T.MeshBasicMaterial({color:colors[i],transparent:true,opacity:i?.31:.26,depthWrite:false,side:T.DoubleSide}));this.highlights.add(m);});
   }
  }

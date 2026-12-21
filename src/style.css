@@ -220,8 +220,12 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 .phases button[aria-pressed="true"] {background:#f6cd78}
 .sun-foot {display:flex;justify-content:space-between;align-items:center;gap:4px;margin-top:8px;color:var(--muted);font-size:11px}
 .sun-foot .soft-button {flex:none}
-.sun-panel .ledger-label {align-items:baseline;flex-wrap:wrap;gap:3px 8px;margin:15px 0 7px}
-#forecast-status {font-size:11px;color:var(--leaf)}
+.sun-panel .ledger-label {align-items:baseline;flex-wrap:wrap;gap:3px 8px;margin:14px 0 6px}
+.sun-panel .ledger-label span {font-size:11px}
+.sun-effects>div {align-items:baseline;gap:10px;padding:4px 0;line-height:1.35}
+.sun-effects dd {font-size:11px;font-variant-numeric:tabular-nums;text-wrap:balance}
+.sun-effects+.ledger-label {margin-top:12px}
+#forecast-status {color:var(--leaf)}
 .sun-panel:has(.forecast-row.active) #forecast-status {color:var(--muted)}
 .forecast-list {list-style:none;padding:0;margin:0;border-top:1px solid var(--line)}
 .forecast-row {
