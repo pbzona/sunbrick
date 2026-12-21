@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -407,4 +407,49 @@ test('drought stops stream replenishment, preserves cistern water, warns on low 
  run(w,16);
  assert.ok((w.facilities[intakeId].supply??0)>=4,'dry intake refills automatically after drought ends');
  assert.match(buildingStatus(w,intake),/Refill \+2\/hr/);
+});
+
+test('geckos have stable IDs, names, individual needs diverging by food and warmth access, work impact, and reload preservation',()=>{
+ const w=newWorld();
+ const ids=new Set(w.agents.map(a=>a.id));
+ const names=new Set(w.agents.map(a=>a.name));
+ assert.equal(ids.size,w.agents.length,'every gecko has a unique stable ID');
+ assert.equal(names.size,w.agents.length,'every starting gecko has a distinct name');
+ // Isolate gecko #1 on the unreachable eastern terrace (13, 1, 5) while gecko #0 stays near food and warm room on y=0.
+ const connected=w.agents[0],isolated=w.agents[1];
+ isolated.pos={x:13,y:1,z:5};isolated.job=undefined;isolated.route=[];
+ connected.needs={hunger:50,rest:85,warmth:80,happiness:80};
+ isolated.needs={hunger:50,rest:85,warmth:80,happiness:80};
+ // Run overnight (dusk) so hunger drops and warmth requires a reachable warm room.
+ w.time=20*HOUR;
+ run(w,24);
+ // Connected gecko ate from the reachable depot and stayed warm in the reachable room; isolated gecko could not.
+ assert.ok(connected.needs.hunger>70,`connected gecko (${connected.name}) should eat from reachable depot`);
+ assert.ok(isolated.needs.hunger<45,`isolated gecko (${isolated.name}) should get hungry without depot access`);
+ assert.ok(connected.needs.warmth>80,'connected gecko should stay warm with reachable room');
+ assert.ok(isolated.needs.warmth<60,'isolated gecko should lose warmth without reachable room');
+ assert.ok(connected.needs.happiness>isolated.needs.happiness,'happiness reflects individual needs');
+ assert.ok(geckoWorkFactor(connected)>geckoWorkFactor(isolated),'unmet needs reduce individual work speed');
+ assert.match(geckoNeedSummary(isolated),/Hungry/);
+ // Save and reload preserves stable IDs, names, and divergent needs identically.
+ const reloaded=deserializeWorld(serializeWorld(w));
+ assert.ok(reloaded);
+ const r0=reloaded.agents.find(a=>a.id===connected.id)!;
+ const r1=reloaded.agents.find(a=>a.id===isolated.id)!;
+ assert.equal(r0.name,connected.name);
+ assert.equal(r1.name,isolated.name);
+ assert.deepEqual(r0.needs,connected.needs);
+ assert.deepEqual(r1.needs,isolated.needs);
+ assert.equal(geckoWorkFactor(r0),geckoWorkFactor(connected));
+ assert.equal(geckoWorkFactor(r1),geckoWorkFactor(isolated));
+ // Finite food ration competition on the same terrace: 1 food ration feeds only one gecko, not everyone.
+ const comp=newWorld();
+ const depot=building(comp,'depot');
+ comp.facilities[key(depot)].stock.food=1;
+ comp.agents[0].needs.hunger=50;
+ comp.agents[1].needs.hunger=50;
+ tick(comp,.125);
+ assert.ok(comp.agents[0].needs.hunger>90);
+ assert.ok(comp.agents[1].needs.hunger<51);
+ assert.equal(comp.facilities[key(depot)].stock.food,0);
 });
