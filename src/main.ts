@@ -79,7 +79,7 @@ $('app').innerHTML=`
   <section id="colony-lost" class="colony-lost plate" role="alertdialog" aria-labelledby="colony-lost-title" hidden><span class="kicker">SETTLEMENT FALLEN</span><h2 id="colony-lost-title">No settlers remain</h2><p id="colony-lost-detail"></p><button id="restart-colony" class="soft-button" type="button">${icon('reset')} Start a fresh colony</button></section>
  </div>
 </main>`;
-const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v15';
+ const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v17';
 let world=newWorld();
 if(!test){const saved=deserializeWorld(localStorage.getItem(STORE));if(saved)world=saved;}
 let speed=test?0:1, beforePause=1, tool:Tool='inspect',facing:Facing=2,floor=SURFACE,previewPhase=-1,overlay=false;
@@ -276,7 +276,7 @@ function updateHUD(){
   let content='';
   if(geckoInfo){
    const a=world.agents.find(x=>x.id===geckoInfo.id)!;
-   $('inspected-tile').textContent=`SETTLER · ${address(geckoInfo.pos)} · L${geckoInfo.pos.y}`;
+   $('inspected-tile').textContent=`${a.stage.toUpperCase()} · DAY ${Math.floor(a.ageDays)} · ${address(geckoInfo.pos)} · L${geckoInfo.pos.y}`;
    const {hunger,thirst,rest,warmth,happiness}=a.needs;
    const meter=(code:string,label:string,v:number)=>`<span class="need-bar" title="${label}: ${Math.round(v)}%"><em>${code}</em><i style="--v:${Math.round(v)}%" data-low="${v<40}"></i></span>`;
    const needsLine=geckoInfo.unmetNeeds.length?`Unmet: ${geckoInfo.unmetNeeds.join(' · ')}`:'All needs met';

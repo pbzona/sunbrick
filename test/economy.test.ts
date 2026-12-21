@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -1200,4 +1200,56 @@ test('aqueduct gravity flow conserves water across a split, blocked outlet, and 
  for(let i=0;i<20;i++)stepAqueducts(w,.125);
  assert.ok((w.facilities[key(dryFarm)].moisture??0)>.8,'elevated aqueduct irrigates lower dry food plot');
  assert.ok(w.facilities[key(aqF)].stock.water<2,'exact water deducted from aqueduct channel to irrigate farm');
+});
+
+test('nursery hatching replaces instant newcomers: hatchlings consume supplies, cannot work, mature, age out with stable IDs, and persist on reload',()=>{
+ const w=newWorld();
+ // Without a shaded nursery (even with spare beds), dawn does NOT spawn instant newcomers.
+ const extraRoom:Block={x:4,y:0,z:5,kind:'room',facing:2};
+ w.blocks=[...w.blocks,extraRoom];
+ w.facilities[key(extraRoom)]={stock:blank(),drying:0,firing:0,heat:60};
+ w.facilities[key(building(w,'cistern'))].stock.water=20;
+ w.facilities[key(building(w,'depot'))].stock.food=24;
+ w.time=6.9*HOUR;
+ run(w,2); // cross 07:00 dawn
+ assert.equal(w.agents.length,6,'no instant newcomers without a shaded nursery');
+ // Add a shaded reachable nursery at (7, 0, 4) facing South (doorway on paved (7,0,5)) shaded by an upper room on kiln (6,1,4)!
+ const nur:Block={x:7,y:0,z:4,kind:'nursery',facing:2};
+ const shadeTop:Block={x:6,y:1,z:4,kind:'room',facing:2};
+ w.blocks=[...w.blocks,nur,shadeTop];
+ w.facilities[key(nur)]={stock:blank(),drying:0,firing:0,heat:50};
+ w.facilities[key(shadeTop)]={stock:blank(),drying:0,firing:0,heat:50};
+ assert.equal(reach(w,nur),true);
+ assert.equal(lit(w.blocks,nur,2),false,'nursery is shaded in afternoon');
+ // Cross next dawn: 1 hatchling hatches!
+ w.time=(24+6.9)*HOUR;
+ for(const a of w.agents)a.needs={hunger:90,thirst:90,rest:90,warmth:90,happiness:90};
+ run(w,2);
+ assert.equal(w.agents.length,7,'shaded nursery hatches 1 hatchling when housing, food, water, warmth, and well-being are met');
+ const child=w.agents[6];
+ assert.equal(child.stage,'hatchling');
+ assert.equal(geckoWorkFactor(child),0);
+ // Hatchling cannot take work/haul jobs and consumes food before adulthood.
+ const foodBefore=stored(w,'food');
+ child.needs.hunger=50;
+ tick(w,.125);
+ assert.equal(stored(w,'food'),foodBefore-1,'hatchling consumes supplies before adulthood');
+ run(w,8);
+ assert.notEqual(child.job?.type,'work','hatchling cannot take work jobs');
+ assert.notEqual(child.job?.type,'haul','hatchling cannot take haul jobs');
+ // Reload preserves hatchling age, stage, and stable ID, and continues maturation cleanly!
+ const reloaded=deserializeWorld(serializeWorld(w));
+ assert.ok(reloaded);
+ const rChild=reloaded.agents.find(a=>a.id===child.id)!;
+ assert.equal(rChild.stage,'hatchling');
+ rChild.ageDays=HATCHLING_MATURE_DAYS-.01;
+ run(reloaded,2);
+ assert.equal(rChild.stage,'adult','hatchling matures into working adult');
+ assert.ok(geckoWorkFactor(rChild)>0);
+ // Old age death frees bed and preserves stable non-reused nextAgentId.
+ const elder=reloaded.agents[0],deadId=elder.id;
+ elder.ageDays=MAX_LIFESPAN_DAYS-.01;
+ run(reloaded,2);
+ assert.ok(reloaded.deaths.some(d=>d.id===deadId&&d.cause==='old_age'));
+ assert.ok(reloaded.nextAgentId>deadId,'dead IDs are never reused');
 });
