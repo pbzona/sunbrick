@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CISTERN_CAPACITY,INTAKE_CAPACITY,type Agent,type Good,type World } from './economy';
+import { CISTERN_CAPACITY,INTAKE_CAPACITY,effectiveStreamFlow,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
@@ -479,7 +479,7 @@ export class Scene{
  orient(delta:number){this.az+=delta;this.cameraUpdate();}
  draw(t:number,world:World,fraction:number,moving:boolean){
   const workers=world.agents;
-  this.stream.visible=world.streamFlow>0;
+  this.stream.visible=effectiveStreamFlow(world)>0;
   if(moving)this.stream.current.value=t;
   for(const [key,work] of this.industry){const f=world.facilities[key];if(!f)continue;
    if(work.plot){

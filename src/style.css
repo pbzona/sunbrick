@@ -54,7 +54,13 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 .speeds button[aria-pressed="true"] {background:var(--active);color:var(--face)}
 #weather-chip[data-weather="temperate"] {--weather:var(--leaf)}
 #weather-chip[data-weather="cold"],.forecast-row.cold {--weather:#246585;--wash:#dfedf2}
-#weather-chip[data-weather="drought"],.forecast-row.drought {--weather:#97451e;--wash:#f9e6ce}
+#weather-chip[data-weather="drought"],.forecast-row.drought,.drought-warning {--weather:#97451e;--wash:#f9e6ce}
+.drought-warning {
+  contain:inline-size;max-width:28ch;margin:6px 0 0;padding:5px 7px;
+  border-left:3px solid var(--weather);border-radius:0 3px 3px 0;
+  background:var(--wash);color:#7b3417;font-size:12px;font-weight:600;line-height:1.35;
+  text-wrap:pretty;
+}
 #weather-chip {
   contain:inline-size;display:flex;align-items:center;gap:7px;margin:6px 0 0;padding-top:5px;
   border-top:1px solid var(--line);font-size:11px;line-height:1.35;font-weight:550;color:var(--weather);

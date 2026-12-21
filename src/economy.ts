@@ -96,6 +96,27 @@ export const weatherKindLabel=(k:WeatherKind)=>k==='cold'?'Cold snap':k==='droug
 export const weatherSeverityLabel=(s:WeatherSeverity)=>s===1?'Mild':s===2?'Moderate':'Severe';
 export const isCold=(w:World)=>activeWeather(w)?.kind==='cold';
 export const isDrought=(w:World)=>activeWeather(w)?.kind==='drought';
+export const effectiveStreamFlow=(w:World)=>isDrought(w)?0:Math.max(0,w.streamFlow);
+export function droughtDaysRemaining(w:World){
+ const ev=activeWeather(w);
+ if(ev?.kind!=='drought')return 0;
+ const endHours=(ev.startDay+ev.duration-1)*24;
+ return Math.max(0,(endHours-w.time/HOUR)/24);
+}
+export function droughtReserveWarning(w:World){
+ const days=waterDays(w);
+ const active=activeWeather(w);
+ if(active?.kind==='drought'){
+  const left=droughtDaysRemaining(w);
+  if(days<left)return `Water reserves (${days.toFixed(1)}d) will run out before stream flow resumes in ${left.toFixed(1)}d.`;
+  return '';
+ }
+ const fc=weatherForecast(w,1);
+ if(fc.next.kind==='drought'&&fc.daysUntilNext<=2&&days<fc.next.duration){
+  return `Drought in ${fc.daysUntilNext}d (${fc.next.duration}d dry): reserves (${days.toFixed(1)}d) below drought length.`;
+ }
+ return '';
+}
 export const nextCold=(w:World)=>{
  if(isCold(w))return 0;
  const d=day(w);
@@ -308,6 +329,7 @@ function dawn(w:World){
  }
  else if(w.hungry)w.notice='Food ran short at dawn. Geckos work more slowly; add food plots or shorten food routes.';
  else if(w.cold)w.notice=`${w.cold} geckos slept cold. A sun-facing wall beside a home can store extra warmth.`;
+ else if(droughtReserveWarning(w))w.notice=droughtReserveWarning(w);
  else w.notice='The colony is fed and warm.';
 }
 export function irrigatePlot(w:World,plot:Block){
@@ -344,7 +366,7 @@ export function tick(w:World,dt:number){
     }
    }
   }
-  if(b.kind==='intake'&&w.streamFlow>0)f.supply=Math.min(INTAKE_CAPACITY,(f.supply??0)+INTAKE_REFILL_RATE*w.streamFlow*dt);
+  if(b.kind==='intake'&&effectiveStreamFlow(w)>0)f.supply=Math.min(INTAKE_CAPACITY,(f.supply??0)+INTAKE_REFILL_RATE*effectiveStreamFlow(w)*dt);
   if(f.drying>0){f.drying+=dt*(sun?(lit(bs,b,p,.28)?1:.34)*dryScale:.12);if(f.drying>=11){f.drying=0;f.stock.green+=BATCH;}}
   if(f.firing>0){f.firing-=dt;if(f.firing<=0){f.firing=0;f.stock.brick+=BATCH;w.produced+=BATCH;}}
   if(b.kind==='room'||b.kind==='heat'){
@@ -361,10 +383,11 @@ export function tick(w:World,dt:number){
  for(const a of w.agents)if(!a.job)assign(w,a,nav(w),reserves(w));
 }
 const fmtQty=(n:number)=>{const r=Math.round(n*10)/10;return Number.isInteger(r)?String(r):r.toFixed(1);};
-export const intakeRefillPerHour=(w:World)=>Math.max(0,w.streamFlow)*INTAKE_REFILL_RATE*HOUR;
+export const intakeRefillPerHour=(w:World)=>effectiveStreamFlow(w)*INTAKE_REFILL_RATE*HOUR;
 export const intakeSummary=(w:World,f:Facility)=>{
  const supply=Math.max(0,f.supply??0),rate=intakeRefillPerHour(w);
- const refill=rate<=0?'Refill 0/hr (stream dry)':supply>=INTAKE_CAPACITY?`Refill +${fmtQty(rate)}/hr (basin full)`:`Refill +${fmtQty(rate)}/hr`;
+ const dryReason=isDrought(w)?'drought':'stream dry';
+ const refill=rate<=0?`Refill 0/hr (${dryReason})`:supply>=INTAKE_CAPACITY?`Refill +${fmtQty(rate)}/hr (basin full)`:`Refill +${fmtQty(rate)}/hr`;
  return `${fmtQty(supply)} / ${INTAKE_CAPACITY} basin supply · ${refill}`;
 };
 export const cisternSummary=(w:World,f:Facility)=>{

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,buildingStatus,intakeSummary,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -370,4 +370,41 @@ test('seasonal schedule matches identically at 1x, 4x, after reload, and freezes
  run(reloaded,7*24*HOUR);
  assert.equal(snap(reloaded),snap(mid));
  assert.equal(isDrought(reloaded),isDrought(mid));
+});
+
+test('drought stops stream replenishment, preserves cistern water, warns on low reserves, and recovers automatically',()=>{
+ const w=newWorld(),intake=building(w,'intake'),tank=building(w,'cistern');
+ const intakeId=key(intake),tankId=key(tank);
+ const drought=weatherSchedule(4).find(e=>e.kind==='drought')!;
+ assert.equal(drought.startDay,9);
+ // Put the colony at the start of the drought with 6 water in the intake basin and 6 water in the cistern.
+ w.time=(drought.startDay-1)*24*HOUR;
+ w.waterReserve=100; // Protect cistern water from irrigation so we test pure drought preservation & drawdown.
+ w.facilities[intakeId].supply=6;
+ w.facilities[tankId].stock.water=6;
+ assert.equal(isDrought(w),true);
+ assert.equal(effectiveStreamFlow(w),0);
+ assert.equal(intakeRefillPerHour(w),0);
+ assert.match(buildingStatus(w,intake),/Refill 0\/hr \(drought\)/);
+ // 6 water for 6 geckos = 1.0 days < 2.0 days remaining in drought -> warning fires!
+ assert.match(droughtReserveWarning(w),/will run out before stream flow resumes/);
+ // Existing cistern water is NOT deleted when drought begins, and existing basin water runs down naturally into cistern.
+ run(w,96); // 1 full game day inside drought
+ assert.equal(isDrought(w),true);
+ assert.equal(w.facilities[intakeId].supply,0,'intake basin runs dry without refilling during drought');
+ assert.equal(w.facilities[tankId].stock.water,12,'existing 6 cistern water preserved plus 6 drawn from intake');
+ // With 12 water (2.0 days) and 1.0 day left in drought, warning clears!
+ assert.equal(droughtReserveWarning(w),'');
+ // Staying dry for the rest of the drought never mints new basin supply.
+ run(w,48);
+ assert.equal(w.facilities[intakeId].supply,0);
+ assert.equal(w.facilities[tankId].stock.water,12);
+ // Advance into temperate recovery after the drought: flow resumes and dry intake automatically refills.
+ w.time=(drought.startDay+drought.duration-1)*24*HOUR+1;
+ assert.equal(isDrought(w),false);
+ assert.equal(effectiveStreamFlow(w),1);
+ assert.ok(intakeRefillPerHour(w)>0);
+ run(w,16);
+ assert.ok((w.facilities[intakeId].supply??0)>=4,'dry intake refills automatically after drought ends');
+ assert.match(buildingStatus(w,intake),/Refill \+2\/hr/);
 });
