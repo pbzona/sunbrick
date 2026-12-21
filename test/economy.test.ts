@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -838,4 +838,46 @@ test('geckos get assigned reachable homes, reassign on removal, follow off-duty 
  run(std,14);run(ot,14);
  const avgRest=(world:World)=>world.agents.reduce((n,a)=>n+a.needs.rest,0)/world.agents.length;
  assert.ok(avgRest(ot)<avgRest(std)-5,'overtime shift significantly reduces gecko rest');
+});
+
+test('pausing a kiln frees labor for cistern construction without losing reserved cargo, and role caps explain idle sites',()=>{
+ const w=newWorld(),kiln=building(w,'kiln'),kilnId=key(kiln),depotId=key(building(w,'depot'));
+ // Limit to 2 workers so labor is genuinely scarce between kiln work and building a new cistern.
+ w.agents=w.agents.slice(0,2);
+ const cisPos={x:7,y:0,z:6};
+ assert.equal(addSite(w,cisPos,'cistern',2),'');
+ // Give kiln ready materials, assign worker 0 to kiln work and worker 1 carrying 2 brushwood to kiln.
+ w.facilities[kilnId].stock.green=4;w.facilities[kilnId].stock.fuel=2;
+ w.agents[0].job={type:'work',at:kilnId,left:3};
+ w.agents[1].cargo={good:'fuel',amount:2};
+ w.agents[1].job={type:'haul',from:depotId,to:kilnId,good:'fuel',amount:2,picked:true};
+ // Pause the kiln: both workers are released cleanly, fuel cargo is NOT lost (returned to depot), and labor builds the cistern!
+ setFacilityPaused(w,kilnId,true);
+ assert.equal(w.agents[0].job,undefined,'kiln worker released safely on pause');
+ assert.equal(w.agents[1].cargo?.amount,2,'picked-up cargo preserved on pause');
+ assert.match(buildingStatus(w,kiln),/Paused · workers released/);
+ run(w,40);
+ assert.equal(w.facilities[kilnId].firing,0,'paused kiln does not start firing');
+ assert.equal(w.facilities[depotId].stock.fuel,2,'reserved cargo safely returned to storehouse instead of lost');
+ assert.equal(w.sites[key(cisPos)],undefined,'freed labor completes the cistern construction');
+ assert.ok(w.blocks.some(b=>key(b)===key(cisPos)&&!b.site));
+ // Role caps explain idle sites and prevent hiring over the cap.
+ setFacilityPaused(w,kilnId,false);
+ setRoleCap(w,'kiln',0);
+ assert.match(buildingStatus(w,kiln),/Idle · kiln role capped at 0/);
+ const sitePos={x:5,y:0,z:6};
+ assert.equal(addSite(w,sitePos,'room',2),'');
+ setRoleCap(w,'builder',0);
+ w.sites[key(sitePos)].delivered=4;
+ assert.match(buildingStatus(w,w.blocks.find(b=>key(b)===key(sitePos))!),/idle: builders capped at 0/);
+ // Staff cap 0 also explains idle site; operating priority draws scarce labor first.
+ const pit=building(w,'pit'),brush=building(w,'brush');
+ setFacilityStaffCap(w,key(pit),0);
+ assert.match(buildingStatus(w,pit),/Idle · staffing set to 0/);
+ setFacilityPriority(w,key(brush),true);
+ assert.match(buildingStatus(w,brush),/High priority/);
+ // Verify roleCounts stays within caps.
+ setRoleCap(w,'gatherer',1);
+ run(w,5);
+ assert.ok(roleCounts(w).gatherer<=1);
 });

@@ -178,6 +178,14 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 #water-store {color:var(--water)}
 .ledger-label:has(#morale-avg) {position:sticky;top:-12px;background:var(--face);padding:7px 0;margin:7px 0 0;border-bottom:1px solid var(--line)}
+.role-list {border-top:1px solid var(--line)}
+.role-row {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;font-size:12px;font-weight:550}
+.role-row+.role-row {border-top:1px solid var(--line)}
+.role-stepper {display:grid;grid-template-columns:auto 64px auto;align-items:center;text-align:center}
+.role-stepper b {font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.role-stepper .square {width:30px;height:30px;background:var(--well);border-color:var(--line);color:var(--active);font-size:18px;line-height:1}
+.role-stepper .square:hover {background:var(--hover);border-color:var(--active)}
+.role-stepper .square:active {background:var(--active);color:var(--face)}
 .gecko-list {list-style:none;margin:0;padding:0}
 .gecko-row {padding:7px 0}
 .gecko-row+.gecko-row {border-top:1px solid var(--line)}
@@ -270,7 +278,16 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 #inspector progress::-webkit-progress-bar {background:var(--line)}
 #inspector progress::-webkit-progress-value {background:var(--water)}
 #inspector progress::-moz-progress-bar {background:var(--water)}
-.priority {margin-top:6px}
+.inspect-actions {display:flex;gap:6px}
+.inspect-actions .soft-button {flex:1;margin-top:9px;min-height:33px;padding:5px;color:var(--active);background:var(--well)}
+.inspect-actions .soft-button:hover {border-color:var(--active);background:var(--hover)}
+#facility-priority {flex-grow:1.2}
+#facility-pause[aria-pressed="true"] {color:#783d0d;background:#f9dfaa;border-color:#cd974d}
+#facility-priority[aria-pressed="true"] {color:var(--face);background:var(--active);border-color:var(--active)}
+@media(max-width:800px),(pointer:coarse){
+ .role-stepper .square {width:36px;height:36px}
+ .inspect-actions .soft-button {min-height:38px}
+}
 .inspect-leader {position:absolute;inset:0;z-index:3;pointer-events:none;overflow:visible}
 .inspect-leader path {fill:none;stroke:var(--face);stroke-width:1.5;filter:drop-shadow(0 1px 1px #292115aa)}
 .inspect-leader circle {fill:var(--active);stroke:var(--face);stroke-width:1.5}
