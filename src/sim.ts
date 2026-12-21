@@ -1,10 +1,12 @@
 export const W=8,H=7,MAX=3;
 export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery';
-export type Tool='inspect'|'room'|'stairs'|'awning'|'remove';
+export type Tool=Kind|'inspect'|'remove';
+export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove';
 export type Pos={x:number,y:number,z:number};
 export type Facing=0|1|2|3;
 export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing};
 export const FACINGS=[{label:'North',mark:'N',dx:0,dz:-1},{label:'East',mark:'E',dx:1,dz:0},{label:'South',mark:'S',dx:0,dz:1},{label:'West',mark:'W',dx:-1,dz:0}] as const;
+export const orientation=(b:Pick<Block,'kind'|'facing'>):Facing=>b.facing??(b.kind==='stairs'?0:2);
 export const turn=(f:Facing,delta=1)=>((f+delta+4)%4) as Facing;
 export const address=(p:Pos)=>`${'ABCDEFGH'[p.x]}${p.z+1}`;
 export const TREADS=8, STAIR_EDGE=.5;
@@ -12,7 +14,7 @@ export function landings(p:Pos,facing:Facing=0){
  const {dx,dz}=FACINGS[facing];
  return {low:{x:p.x-dx,y:p.y,z:p.z-dz},high:{x:p.x+dx,y:p.y+1,z:p.z+dz}};
 }
-export const META={room:{name:'Terrace room',cost:4,roof:true},stairs:{name:'Stairs',cost:2,roof:false},awning:{name:'Shade sail',cost:2,roof:false},kiln:{name:'Sun kiln',cost:0,roof:true},nursery:{name:'Nursery',cost:0,roof:true}};
+export const META={room:{name:'Terrace room',cost:4,roof:true},stairs:{name:'Stairs',cost:2,roof:false},awning:{name:'Shade sail',cost:2,roof:false},kiln:{name:'Sun kiln',cost:6,roof:true},nursery:{name:'Nursery',cost:6,roof:true}};
 export const PHASES=[{label:'Dawn',hour:'07:00',sun:[1,.75,.18]},{label:'Noon',hour:'12:00',sun:[.16,1,.66]},{label:'Afternoon',hour:'16:00',sun:[-1,.64,.10]},{label:'Dusk',hour:'19:00',sun:null}] as const;
 export const key=(p:Pos)=>`${p.x},${p.y},${p.z}`;
 export const up=(p:Pos,n=1)=>({...p,y:p.y+n});
@@ -25,13 +27,14 @@ export const ground=(bs:Block[],p:Pos)=>p.y===0||!!META[lookup(bs,up(p,-1))?.kin
 export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0){
  const b=lookup(bs,p);
  if(t==='inspect')return '';
- if(!inside(p))return 'Outside the building grid.';
+ if(p.y>MAX)return `The build limit is level ${MAX}.`;
+ if(!inside(p))return 'Choose a tile inside the grid.';
  if(t==='remove')return !b?'Nothing to reclaim.':b.fixed?'This is an original settlement building.':lookup(bs,up(p))?'Reclaim the piece above it first.':'';
- if(b)return 'That cell is occupied. Try the level above.';
+ if(b)return 'A building already occupies this tile. Use Surface to build on its roof.';
  if(key(p)===key(camp))return 'Keep the settlement gate clear.';
  if(!ground(bs,p))return 'Needs solid ground or a flat roof directly below.';
  if(t==='stairs'&&Object.values(landings(p,facing)).some(n=>n.x<0||n.x>=W||n.z<0||n.z>=H))return 'Turn the stairs: a landing would be off the grid.';
- if(bricks<META[t].cost)return `Needs ${META[t].cost} bricks.`;
+ if(bricks<META[t].cost)return `Not enough bricks: ${bricks} available, ${META[t].cost} needed. Reclaim or run the day.`;
  return '';
 }
 // A stair tile has two ports, one at each end of its run, not four edges on each floor.
@@ -94,9 +97,19 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
  });
 }
 export function report(bs:Block[]){
- const n=bs.find(b=>b.kind==='nursery')!,k=bs.find(b=>b.kind==='kiln')!, route=paths(bs);
- const kiln=PHASES.map((_,i)=>(i===1||i===2)&&accessible(k,route,bs)&&lit(bs,k,i));
- const cool=accessible(n,route,bs)&&!lit(bs,n,2);
+ const route=paths(bs), nurseries=bs.filter(b=>b.kind==='nursery'),kilns=bs.filter(b=>b.kind==='kiln');
+ const active=PHASES.map((_,i)=>i===1||i===2?kilns.filter(k=>accessible(k,route,bs)&&lit(bs,k,i)).length:0);
+ const kiln=active.map(n=>n>0), shaded=nurseries.filter(n=>accessible(n,route,bs)&&!lit(bs,n,2)).length;
+ const cool=nurseries.length>0&&shaded===nurseries.length;
  const upper=bs.some(b=>b.kind==='room'&&b.y>0&&accessible(b,route,bs));
- return {kiln,cool,upper,pass:kiln[1]&&kiln[2]&&cool&&upper};
+ return {kiln,cool,upper,pass:kiln[1]&&kiln[2]&&cool&&upper,active,shaded};
+}
+
+export function colony(bs:Block[],settlers:number){
+ const r=report(bs),route=paths(bs);
+ const capacity=bs.filter(b=>b.kind==='room'&&accessible(b,route,bs)).length*6;
+ const labor=Math.floor(settlers/2);
+ const working=r.active.map(n=>Math.min(n,labor));
+ const arrivals=Math.max(0,Math.min(capacity-settlers,r.shaded*2));
+ return {capacity,working,arrivals};
 }

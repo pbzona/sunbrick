@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { W,H,PHASES, META, lookup, paths, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, links, sampleWalk, walkPoint, type Facing } from './sim';
+import { W,H,PHASES, META, lookup, paths, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, links, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
 const box=new T.BoxGeometry(1,1,1), sphere=new T.SphereGeometry(1,12,8), cyl=new T.CylinderGeometry(1,1,1,12), rock=new T.DodecahedronGeometry(1,0);
@@ -55,6 +55,8 @@ function model(kind:Block['kind']){
   struts(g,0x79503f);
   for(let i=0;i<7;i++)slab(g,.12*(i-3),.735+Math.abs(i-3)*.011,0,.123,.035,.94,i%2?0xd8a66c:0xa3a67c);
   for(const x of [-.431,.431])slab(g,x,.765,0,.024,.08,.965,palette.cream);
+  slab(g,0,.712,.471,.91,.094,.026,0x54796f);
+  for(let i=0;i<5;i++)slab(g,(i-2)*.163,.677,.487,.029,.038,.013,0xf1c48c);
   return g;
  }
  slab(g,0,.044,0,.92,.088,.92,0x9e644e);
@@ -108,15 +110,15 @@ export class Scene{
  scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
  az=.58; elevation=.66; zoom=1; target=new T.Vector3(3.5,.18,3.05); viewWidth=1; viewHeight=1;
- objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; nodes:Pos[][]=[]; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=-1; phase=2; previewId=''; buildingCache=new Map<Block['kind'],T.Group>();
+ objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; nodes:Pos[][]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
+ overlay=true; level=-1; phase=2; previewId=''; zoneId=''; buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
-  this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
+  this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.zone,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
   this.land();batch(this.terr);
-  for(let i=0;i<6;i++){const a=gecko([0xa8a968,0xd7ab62,0x88a087,0xc09861,0xbab87a,0x85a077][i]);this.agents.push(a);this.scene.add(a.g);}
+  this.population(6);
   this.setPhase(2);new ResizeObserver(()=>this.resize()).observe(host);this.resize();
  }
  land(){
@@ -147,6 +149,11 @@ export class Scene{
   for(let i=0;i<23;i++){const x=-.8+rng()*9,z=6.6+rng()*1.02;const m=part(g,rock,x,-1.81-rng()*.11,z,.10+rng()*.38,.095+rng()*.21,.12+rng()*.30,[0xb27c64,0x916557,0xc38f71][i%3]);m.rotation.y=rng()*6;}
  }
  setPhase(p:number){this.phase=p;const s=PHASES[p].sun??[-.65,.52,-.3];this.sun.target.position.set(3.5,0,3);this.sun.position.set(3.5+s[0]*11,s[1]*11,3+s[2]*11);this.sun.intensity=[2.25,2.55,2.7,.55][p];this.sun.color.setHex([0xffc48e,0xffe9cb,0xffbf81,0xa7b7f9][p]);this.hemi.color.setHex(p===3?0xabb6ee:0xffe3c3);this.hemi.intensity=p===3?1.6:2.08;}
+ population(settlers:number){
+  this.settlers=Math.min(18,settlers);
+  while(this.agents.length<this.settlers){const a=gecko([0xa8a968,0xd7ab62,0x88a087,0xc09861,0xbab87a,0x85a077][this.agents.length%6]);this.agents.push(a);this.scene.add(a.g);}
+  this.agents.forEach((a,i)=>a.g.visible=i<this.settlers);
+ }
  resize(){
   const w=this.host.clientWidth,h=this.host.clientHeight;if(!w||!h)return;
   this.viewWidth=w;this.viewHeight=h;this.renderer.setSize(w,h,false);this.cameraUpdate();
@@ -169,7 +176,7 @@ export class Scene{
  inGrid(x:number,y:number,z:number){return x>=0&&z>=0&&x<W&&z<H?{x,y,z}:null;}
  rebuild(bs:Block[],phase:number,overlay:boolean,floor:number){
   this.blocks=bs;this.objects.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
-  for(const b of bs){const m=this.building(b.kind).clone();m.position.set(b.x,b.y,b.z);if(b.kind==='stairs')m.rotation.y=-(b.facing??0)*Math.PI/2;this.objects.add(m);if(floor>=0&&b.y>floor)m.visible=false;}
+  for(const b of bs){const m=this.building(b.kind).clone();m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));this.objects.add(m);if(floor>=0&&b.y>floor)m.visible=false;}
   const gridPts=[];const y=(floor<0?0:floor)+.018;
   for(let i=0;i<=W;i++)gridPts.push(i-.5,y,-.5,i-.5,y,H-.5);
   for(let i=0;i<=H;i++)gridPts.push(-.5,y,i-.5,W-.5,y,i-.5);
@@ -184,7 +191,7 @@ export class Scene{
    combined.forEach((a,i)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(a,3)); const m=new T.Mesh(g,new T.MeshBasicMaterial({color:colors[i],transparent:true,opacity:i?.31:.26,depthWrite:false,side:T.DoubleSide}));this.highlights.add(m);});
   }
   const pp=paths(bs);
-  this.nodes=Array.from({length:6},(_,i)=>{
+  this.nodes=Array.from({length:this.settlers},(_,i)=>{
    const locations=[...pp.values()];let p=locations[(i*11+3)%locations.length];const seq=[p];
    for(let j=0;j<7;j++){const previous=seq.at(-2);const near=links(bs,p).filter(d=>!previous||key(d)!==key(previous));if(!near.length)break;p=near[(i*11+j*3)%near.length];seq.push(p);}
    return [...seq,...seq.slice(1,-1).reverse()];
@@ -196,6 +203,25 @@ export class Scene{
    const seq=[goal];while(key(seq.at(-1)!)!==key(origin))seq.push(prev.get(key(seq.at(-1)!))!);
    this.nodes[0]=[...seq.reverse(),...seq.slice(1,-1).reverse()];
   }
+ }
+ angle(kind:Block['kind'],facing:Facing){return (kind==='stairs'?-facing:2-facing)*Math.PI/2;}
+ placementGrid(bs:Block[],tool:Tool,bricks:number,level:number,facing:Facing){
+  const id=`${bs.map(b=>key(b)+b.kind+orientation(b)).join(';')}/${tool}/${bricks}/${level}/${facing}`;
+  if(id===this.zoneId)return;this.zoneId=id;freeOverlay(this.zone);if(!isBuild(tool))return;
+  const tones=[[],[],[]] as number[][];
+  for(let z=0;z<H;z++)for(let x=0;x<W;x++){
+   const stack=bs.filter(b=>b.x===x&&b.z===z);const top=stack.reduce((v,b)=>Math.max(v,b.y+1),0);
+   const y=level<0?top:level;const p={x,y,z}, why=validation(bs,p,tool,bricks,facing);
+   if(level>=0&&stack.some(b=>b.y===level))continue;
+   const tone=tones[why?2:y?1:0], d=.445, k=.115, h=y+.024;
+   for(const dx of [-1,1])for(const dz of [-1,1]){
+    const a=x+dx*d,b=z+dz*d;tone.push(a,h,b,a-dx*k,h,b,a,h,b,a,h,b-dz*k);
+   }
+  }
+  tones.forEach((pts,i)=>{
+   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pts,3));
+   const line=new T.LineSegments(g,new T.LineBasicMaterial({color:[0xe3f5c5,0xb1efd2,0x964e47][i],transparent:true,opacity:[.7,.97,.7][i],depthWrite:false}));line.renderOrder=3;this.zone.add(line);
+  });
  }
  building(kind:Block['kind']){
   let source=this.buildingCache.get(kind);if(!source){source=model(kind);batch(source);this.buildingCache.set(kind,source);}return source;
@@ -211,21 +237,24 @@ export class Scene{
    const loop=new T.LineLoop(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:c,depthTest:false,transparent:true,opacity:.92}));loop.renderOrder=5;this.ghost.add(loop);
    const tile=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshBasicMaterial({color:c,transparent:true,opacity:.14,depthWrite:false}));tile.rotation.x=-Math.PI/2;tile.position.set(x,y,z);this.ghost.add(tile);
   };
-  const placing=tool==='room'||tool==='stairs'||tool==='awning';
+  const placing=isBuild(tool);
   floor(p.x,p.y+(placing?.038:1.027),p.z,.96,color);
   if(!placing){const box=new T.EdgesGeometry(new T.BoxGeometry(.98,.98,.98));const edge=new T.LineSegments(box,new T.LineBasicMaterial({color:tool==='remove'?0xfea18a:color,transparent:true,opacity:.88}));edge.position.set(p.x,p.y+.5,p.z);this.ghost.add(edge);return;}
-  const build=this.building(tool).clone();build.position.set(p.x,p.y+.018,p.z);build.rotation.y=tool==='stairs'?-facing*Math.PI/2:0;
+  const build=this.building(tool).clone();build.position.set(p.x,p.y+.018,p.z);build.rotation.y=this.angle(tool,facing);
   build.traverse(o=>{if(!(o instanceof T.Mesh)||Array.isArray(o.material))return;const old=o.material as T.MeshStandardMaterial;const c=old.color.clone().lerp(new T.Color(color),valid?.26:.74);
     o.material=new T.MeshStandardMaterial({color:c,roughness:.9,transparent:true,opacity:valid?.79:.37,depthWrite:valid});o.castShadow=false;o.receiveShadow=false;});
   this.shell.add(build);
-  if(tool==='stairs'){
-   const {low,high}=landings(p,facing); const {dx,dz}=FACINGS[facing];
+  if(isBuild(tool)){
+   if(tool==='stairs'){
+   const {low,high}=landings(p,facing);
    if(low.x>=0&&low.x<W&&low.z>=0&&low.z<H)floor(low.x,low.y+.028,low.z,.65,status?.low?0xf3cc8b:0xff8977);
    if(high.x>=0&&high.x<W&&high.z>=0&&high.z<H)floor(high.x,high.y+.025,high.z,.72,status?.high?0xbcf2ce:0xff8977);
+   }
+   const {dx,dz}=FACINGS[facing];
    // Readable from any orbit angle: a filled arrow points at the upper landing.
    const shape=new T.Shape();shape.moveTo(-.083,-.34);shape.lineTo(.083,-.34);shape.lineTo(.083,.14);shape.lineTo(.23,.14);shape.lineTo(0,.46);shape.lineTo(-.23,.14);shape.lineTo(-.083,.14);shape.closePath();
    for(const edge of [true,false]){
-    const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:edge?0x302a24:status?.high?0xc7f4d1:0xffdbb0,side:T.DoubleSide,transparent:true,opacity:1,depthTest:false,depthWrite:false}));
+    const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:edge?0x302a24:status?.high||tool!=='stairs'?0xc7f4d1:0xffdbb0,side:T.DoubleSide,transparent:true,opacity:1,depthTest:false,depthWrite:false}));
     m.rotation.x=-Math.PI/2;m.rotateZ(-facing*Math.PI/2);if(edge)m.scale.setScalar(1.15);
     m.position.set(p.x+dx*.06,p.y+1.17,p.z+dz*.06);m.renderOrder=edge?6:7;this.ghost.add(m);
    }
@@ -233,7 +262,7 @@ export class Scene{
  }
  orient(delta:number){this.az+=delta;this.cameraUpdate();}
  draw(t:number){
-  for(let i=0;i<6;i++){
+  for(let i=0;i<this.settlers;i++){
    const ns=this.nodes[i];if(!ns?.length)continue;const a=this.agents[i], k=t*(.49+i*.018)+i*.33,j=Math.floor(k)%ns.length,f=k-Math.floor(k),p=ns[j],q=ns[(j+1)%ns.length];
    a.g.visible=this.level<0||p.y<=this.level;
    const pt=sampleWalk(this.blocks,p,q,f);a.g.position.set(pt.x,pt.y+Math.abs(Math.sin(k*13))*.024,pt.z);
