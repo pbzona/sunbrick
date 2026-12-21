@@ -26,7 +26,7 @@ Select **Path** (**P**) and click or drag to mark a connected strip of ground or
 
 ## Workshop HUD
 
-The canyon fills the screen. Use **Routes**, **Homes**, **Works**, or **Food** in the build dock to open that category, or use a build shortcut directly. **Inspect** opens a card at the selected building, path, or plan. The top-right buttons open the **Colony ledger** and **Camera & controls**; the sun button opens the forecast without changing the simulation. Resource counts are always visible at the top.
+Ochre Shelf is a graded, 12 × 9 building terrace set into a sandstone canyon. The arroyo, lower slopes, and far bank are scenery; the fine grid marks the buildable area. Pan, orbit, or zoom out to see the surrounding terrain. Use **Routes**, **Homes**, **Works**, or **Food** in the build dock to open that category, or use a build shortcut directly. **Inspect** opens a card at the selected building, path, or plan. The top-right buttons open the **Colony ledger** and **Camera & controls**; the sun button opens the forecast without changing the simulation. Resource counts are always visible at the top.
 
 ## Controls
 

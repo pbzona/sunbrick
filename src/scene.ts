@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Agent,Good,World } from './economy';
+import { canyonStream, canyonSurface, channel, groundHeight } from './terrain';
 import { trailCheck,type TrailMap } from './trails';
 import { W,H,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
@@ -168,32 +169,34 @@ export class Scene{
  }
  land(){
   const g=this.terr;
-  const strata=[0xba825e,0xaa6d53,0x915e4e,0xa37157,0x7d574c,0x704d46,0x875b4b];
-  for(let i=0;i<7;i++){
-   const x=CX+(rng()-.5)*.28,z=CZ+(rng()-.5)*.23;
-   slab(g,x,-.18-i*.26,z,W+.30-i*.19,.31,H+.3-i*.16,strata[i]);
-   for(let a=0;a<W-1;a++){const m=part(g,rock,x-W*.44+a*1.16,-.24-i*.26,H-.51-i*.075,.65,.165,.23,strata[(i+a%2)%7]);m.rotation.y=(rng()-.5)*.6;}
-   for(let a=0;a<H-1;a++){const m=part(g,rock,W-.47-i*.09,-.24-i*.26,z-H*.44+a*1.04,.21,.16,.60,strata[(i+a%2)%7]);m.rotation.y=(rng()-.5)*.5;}
-  }
+  this.scene.fog=new T.Fog(0xc89a79,32,76);
+  this.scene.add(canyonSurface(),canyonStream());
   for(let x=0;x<W;x++)for(let z=0;z<H;z++){
-   const n=rng(),col=n>.7?0xd5a178:n>.27?0xd9aa81:0xd2a17c;
-   slab(g,x,-.038,z,.983,.076,.983,col);
-   for(let k=0;k<3;k++){const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;part(g,rock,px,.001,pz,.025+rng()*.06,.009,.018+rng()*.035,k===0?0xbf8e6d:0xe7b892);}
+   for(let k=0;k<3;k++){const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;const m=part(g,rock,px,-.008,pz,.025+rng()*.052,.009,.018+rng()*.026,k===0?0xb68a63:0xd8af86);m.castShadow=false;}
   }
-  for(let i=0;i<W+5;i++){
-   const x=-1.95+i*.93,z=-1.22-rng()*.5, hh=.72+rng()*2.2;
-   const m=part(g,rock,x,hh*.21-1.12,z,.78+rng()*.4,hh,.61+rng()*.48,[0xa36b55,0xb57d5d,0xb88262,0x99614e][i%4]);m.rotation.set(rng()*.17,rng()*5,rng()*.20);
-   m.castShadow=false;
+  // The broken rim behind the work site gives the back of the terrace a landmark.
+  for(const [x,z,s,w] of [[-1.9,-2.3,1.15,1],[.1,-3.9,1.68,1.47],[1.9,-4.4,1.36,1.12],[3.2,-3.3,.72,.86],[9.4,-4.5,1.03,1.04],[11,-5.2,1.63,1.35],[12.9,-4.9,1.03,1.16]]){
+   const y=groundHeight(x,z), m=part(g,rock,x,y+s*.31,z,w,s,.76*w,[0xa4674d,0xb87c54,0xbd885f][Math.floor(x+3)%3]);
+   m.rotation.set(.1,rng()*4,.16);m.castShadow=false;
+  }
+  // Root scree and scattered shrubs in the slopes. Set them back from the plots.
+  for(let i=0;i<410;i++){
+   const x=-24+rng()*(W+48), z=-14+rng()*46;
+   if((x> -1.22&&x<W+.22&&z> -1.22&&z<H+.2)||Math.abs(z-channel(x))<1.18)continue;
+   const y=groundHeight(x,z);
+   if(i%11===0){plant(g,x,y,z,.24+rng()*.29);continue;}
+   const size=.08+rng()**2*.48;
+   const m=part(g,rock,x,y+size*.04,z,size*(1+rng()*.6),size*(.46+rng()*.56),size*(.8+rng()*.48),[0xb47e55,0xc38a61,0xa66f50,0xca9b71][i%4]);
+   m.rotation.set(rng()*.33,rng()*6,rng()*.25);m.castShadow=false;
   }
   for(const [x,z,s] of [[-.36,1.8,.39],[-.34,4.7,.32],[7.35,1.5,.33],[7.37,4.1,.46],[.25,6.25,.29],[6.95,6.27,.31],[.5,-.31,.32],[4,-.35,.42],[6.6,-.29,.28]])plant(g,x,.011,z,s);
   for(const [x,z,s] of [[.33,.4,.26],[.11,.47,.18],[7.23,5.5,.21],[7.15,5.78,.18],[3.63,6.25,.21],[4.39,6.28,.18]])jar(g,x,0,z,s);
   for(const x of [camp.x-.40,camp.x+.40]){slab(g,x,.258,camp.z+.39,.105,.51,.106,0x72503e);slab(g,x,.518,camp.z+.39,.16,.046,.14,0xe3b27d);}
   slab(g,camp.x,.48,camp.z+.39,.91,.051,.08,0x9b654b);
   for(let i=0;i<7;i++){const f=slab(g,camp.x-.27+i*.09,.426-i%2*.027,camp.z+.41,.068,.087,.012,i%2?0xca9861:0x588779);f.rotation.z=(i-3)*.032;}
-  // A few scree fragments on the lower ledge.
-  for(let i=0;i<23;i++){const x=-.8+rng()*(W+1),z=H-.4+rng()*1.02;const m=part(g,rock,x,-1.81-rng()*.11,z,.10+rng()*.38,.095+rng()*.21,.12+rng()*.30,[0xb27c64,0x916557,0xc38f71][i%3]);m.rotation.y=rng()*6;}
+
  }
- setPhase(p:number){this.phase=p;const s=PHASES[p].sun??[-.65,.52,-.3];this.sun.target.position.set(CX,0,CZ);this.sun.position.set(CX+s[0]*11,s[1]*11,CZ+s[2]*11);this.sun.intensity=[2.25,2.55,2.7,.55][p];this.sun.color.setHex([0xffc48e,0xffe9cb,0xffbf81,0xa7b7f9][p]);this.hemi.color.setHex(p===3?0xabb6ee:0xffe3c3);this.hemi.intensity=p===3?1.6:2.08;}
+ setPhase(p:number){this.phase=p;const s=PHASES[p].sun??[-.65,.52,-.3];this.sun.target.position.set(CX,0,CZ);this.sun.position.set(CX+s[0]*11,s[1]*11,CZ+s[2]*11);this.sun.intensity=[2.25,2.55,2.7,.55][p];this.sun.color.setHex([0xffc48e,0xffe9cb,0xffbf81,0xa7b7f9][p]);this.hemi.color.setHex(p===3?0xabb6ee:0xffe3c3);this.hemi.intensity=p===3?1.6:2.08;this.scene.fog?.color.setHex([0xc69a80,0xd7af89,0xcf9677,0x6b6884][p]);}
  population(settlers:number){
   this.settlers=Math.min(18,settlers);
   while(this.agents.length<this.settlers){const a=gecko([0xa8a968,0xd7ab62,0x88a087,0xc09861,0xbab87a,0x85a077][this.agents.length%6]);this.agents.push(a);this.scene.add(a.g);}

@@ -25,7 +25,6 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 .stage[data-phase="0"] {background:radial-gradient(ellipse at 48% 37%,#deb7a0,#a87d78 70%,#765d65)}
 .stage[data-phase="1"] {background:radial-gradient(ellipse at 49% 34%,#f2d3a5,#c2a58c 63%,#957d72)}
 .stage[data-phase="3"] {background:radial-gradient(ellipse at 47% 39%,#808499,#56586b 68%,#3b414f)}
-.stage:before {content:"";position:absolute;inset:0;z-index:-1;background:repeating-radial-gradient(ellipse at 50% 53%,transparent 0 65px,#fee3bf1a 66px 67px,transparent 68px 88px);pointer-events:none}
 .stage canvas {position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none}
 .workshop:has([data-tool]:not([data-tool="inspect"])[aria-pressed="true"]) canvas {cursor:crosshair}
 .stage canvas:active {cursor:grabbing}

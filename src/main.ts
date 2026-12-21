@@ -224,7 +224,7 @@ function apply(p:Pos){
 }
 function setSpeed(value:number){if(value)beforePause=value;speed=value;updateHUD();save();}
 function orbit(delta:number){scene?.orient(delta);hover=null;placement();}
-function zoom(f:number){if(!scene)return;scene.zoom=Math.min(2.8,Math.max(.58,scene.zoom*f));scene.cameraUpdate();hover=null;placement();}
+function zoom(f:number){if(!scene)return;scene.zoom=Math.min(2.8,Math.max(.46,scene.zoom*f));scene.cameraUpdate();hover=null;placement();}
 $('priority').onclick=()=>{if(!selected)return;const s=world.sites[key(selected)];if(!s)return;s.priority=!s.priority;save();rebuildPins();updateHUD();};
 $('reset').onclick=()=>{if(!window.confirm('Start a fresh colony on Ochre Shelf? This replaces the current settlement.'))return;world=newWorld();setPopup(null);selected=null;hover=null;previewPhase=-1;floor=-1;$<HTMLSelectElement>('floor').value='-1';setSpeed(1);redraw(true);choose('inspect');};
 document.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach(el=>el.onclick=()=>{erasePath=el.dataset.brush==='erase';placement();});
