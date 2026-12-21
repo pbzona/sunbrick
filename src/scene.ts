@@ -48,6 +48,42 @@ function arch(g:T.Group,c:number,glow:number){
  for(let i=0;i<7;i++){const a=(i+.5)*Math.PI/7;const m=slab(g,Math.cos(a)*.19,.408+Math.sin(a)*.19,.444,.082,.065,.048,c);m.rotation.z=a-Math.PI/2;}
  slab(g,0,.057,.442,.43,.056,.10,c);
 }
+function surveyStudy(g:T.Group){
+ const glaze=0x286e70,brass=0xe5ad4c,stone=0xffdda4,timber=0x70432d;
+ arch(g,stone,0);
+ // Glazed frieze, inset sighting windows and a scroll desk beside the arch.
+ slab(g,0,.787,0,.91,.126,.91,glaze);
+ for(let side=0;side<4;side++){
+  const wall=new T.Group();wall.rotation.y=side*Math.PI/2;g.add(wall);
+  for(let i=-2;i<=2;i++)slab(wall,i*.16,.787,.457,.049,.049,.012,brass).rotation.z=Math.PI/4;
+  if(side===0)continue;
+  for(const x of [-.15,.15]){
+   slab(wall,x,.49,.416,.178,.29,.037,timber);
+   slab(wall,x,.49,.438,.122,.233,.014,palette.dark);
+   slab(wall,x,.49,.449,.025,.237,.014,brass);
+   slab(wall,x,.333,.435,.218,.044,.094,stone);
+  }
+ }
+ for(const x of [-.395,-.255])slab(g,x,.198,.455,.027,.244,.034,timber);
+ slab(g,-.325,.324,.445,.219,.042,.105,timber);
+ slab(g,-.325,.352,.448,.138,.016,.091,stone);
+ for(const x of [-.397,-.253])part(g,cyl,x,.368,.448,.023,.098,.023,stone).rotation.x=Math.PI/2;
+ for(const z of [.443,.47])slab(g,-.328,.363,z,.076,.006,.007,glaze);
+ // The compass inlay finishes at y=1, below trails and the sun-map tint.
+ slab(g,0,.889,0,.96,.082,.96,stone);
+ slab(g,0,.951,0,.95,.054,.95,glaze);
+ slab(g,0,.983,0,.895,.012,.895,palette.cream);
+ part(g,cyl,0,.988,0,.392,.008,.392,brass);
+ part(g,cyl,0,.991,0,.359,.008,.359,glaze);
+ const rose=new T.Shape();rose.moveTo(0,.33);
+ for(let i=1;i<16;i++){
+  const a=i*Math.PI/8,r=i%2?.103:i%4?.205:.33;
+  rose.lineTo(Math.sin(a)*r,Math.cos(a)*r);
+ }
+ rose.closePath();
+ part(g,new T.ShapeGeometry(rose),0,.998,0,1,1,1,stone).rotation.x=-Math.PI/2;
+ part(g,cyl,0,.997,0,.065,.006,.065,brass);
+}
 function model(kind:Block['kind']){
  const g=new T.Group();
  if(kind==='stairs'){
@@ -153,8 +189,9 @@ function model(kind:Block['kind']){
  }
  slab(g,0,.044,0,.92,.088,.92,0x9e644e);
  slab(g,0,.48,0,.779,.82,.779,kind==='nursery'?0xb97753:0xb56f50);bricks(g);
- arch(g,kind==='nursery'?0xf0c696:0xe0aa7f,kind==='kiln'?0x8f2e13:kind==='nursery'?0x27150d:0);
  for(const x of [-.42,.42])for(const z of [-.42,.42])slab(g,x,.503,z,.075,.82,.075,0xd18d63);
+ if(kind==='study'){surveyStudy(g);return g;}
+ arch(g,kind==='nursery'?0xf0c696:0xe0aa7f,kind==='kiln'?0x8f2e13:kind==='nursery'?0x27150d:0);
  slab(g,0,.895,0,.93,.084,.93,0xdfa67e);
  slab(g,0,.951,0,.96,.055,.96,kind==='nursery'?0x54746a:kind==='kiln'?0xb96e4d:0xc68d6a);
  for(let i=0;i<3;i++)for(let j=0;j<3;j++)slab(g,(i-1)*.279,.982,(j-1)*.279,.267,.01,.267,kind==='nursery'?[0x769487,0x67887d,0x809b8c][(i+j)%3]:[0xe2a981,0xd1a07f,0xd8a486][(i+j)%3]);

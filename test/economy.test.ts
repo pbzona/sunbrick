@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -905,4 +905,50 @@ test('inspecting a moving gecko reports name, home, job, destination, unmet need
  // When the gecko itself disappears (e.g. dies), inspectGecko returns null cleanly.
  w.agents=w.agents.filter(a=>a.id!==g.id);
  assert.equal(inspectGecko(w,g.id),null);
+});
+
+test('staffed survey study earns knowledge, enforces costs/prerequisites/one-time unlock, gates locked tools, and persists on reload',()=>{
+ const w=newWorld();
+ // All survival basics remain available without research.
+ for(const basic of ['room','stairs','deck','rack','kiln','depot','farm','intake','cistern','heat','awning','study','path'] as const){
+  assert.equal(isToolUnlocked(w,basic),true,`${basic} should be available without research`);
+ }
+ // Nursery is locked until Hatchery Craft is researched.
+ assert.equal(isToolUnlocked(w,'nursery'),false);
+ assert.match(addSite(w,{x:5,y:0,z:6},'nursery',2),/Hatchery Craft/);
+ // Insufficient knowledge rejects purchase without spending.
+ assert.match(unlockTech(w,'masonry'),/Need 10 knowledge/);
+ assert.equal(w.knowledge,0);
+ assert.equal(hasTech(w,'masonry'),false);
+ // Add a completed staffed Survey Study and verify workers earn knowledge.
+ const study:Block={x:4,y:0,z:5,kind:'study',facing:2};
+ w.blocks=[...w.blocks,study];
+ w.facilities[key(study)]={stock:blank(),drying:0,firing:0,heat:50,priority:true};
+ run(w,25);
+ assert.ok(w.knowledge>=5,'staffed study generates knowledge');
+ assert.match(buildingStatus(w,study),/Staffed research/);
+ // Prerequisites prevent skipping straight to Hatchery Craft even with enough knowledge.
+ w.knowledge=30;
+ assert.match(canUnlockTech(w,'nursery_craft'),/Requires Kiln Masonry/);
+ assert.match(unlockTech(w,'nursery_craft'),/Requires Kiln Masonry/);
+ assert.equal(w.knowledge,30);
+ // One-time purchase of Kiln Masonry succeeds and rejects duplicate purchase.
+ assert.equal(unlockTech(w,'masonry'),'');
+ assert.equal(w.knowledge,20);
+ assert.equal(hasTech(w,'masonry'),true);
+ assert.match(unlockTech(w,'masonry'),/Already unlocked/);
+ assert.equal(w.knowledge,20);
+ // Now Hatchery Craft can be unlocked, enabling Nursery placement.
+ assert.equal(unlockTech(w,'nursery_craft'),'');
+ assert.equal(w.knowledge,5);
+ assert.equal(isToolUnlocked(w,'nursery'),true);
+ assert.equal(addSite(w,{x:5,y:0,z:6},'nursery',2),'');
+ // Save and reload preserves knowledge and unlocked technologies cleanly.
+ const reloaded=deserializeWorld(serializeWorld(w));
+ assert.ok(reloaded);
+ assert.equal(reloaded.knowledge,5);
+ assert.equal(hasTech(reloaded,'masonry'),true);
+ assert.equal(hasTech(reloaded,'nursery_craft'),true);
+ assert.equal(isToolUnlocked(reloaded,'nursery'),true);
+ assert.equal(TECHS.length,4);
 });
