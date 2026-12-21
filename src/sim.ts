@@ -1,7 +1,7 @@
 import { elevation, inBounds, isStreamBank, landCells, MIN, SURFACE, W, H } from './land';
 export { elevation, isStreamBank, W, H, MIN, SURFACE } from './land';
 export const MAX=4;
-export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
+export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
@@ -33,6 +33,8 @@ export const META:Record<Kind,MetaEntry>={
  awning:{name:'Shade sail',cost:2,roof:false,materials:{green:2}},
  kiln:{name:'Sun kiln',cost:6,roof:true,materials:{green:6}},
  glazer:{name:'Glaze kiln',cost:6,roof:true,materials:{green:2,brick:4}},
+ charburner:{name:'Charcoal clamp',cost:4,roof:false,materials:{green:2,brick:2}},
+ mirror:{name:'Solar concentrator',cost:6,roof:false,materials:{brick:4,glazed:2}},
  nursery:{name:'Nursery',cost:6,roof:true,materials:{brick:4,glazed:2}},
  rack:{name:'Drying rack',cost:3,roof:false,materials:{green:3}},
  depot:{name:'Storehouse',cost:5,roof:true,materials:{brick:5}},

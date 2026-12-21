@@ -14,8 +14,8 @@ const weatherLight={
  heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
-export const height=(kind:Block['kind'])=>(({intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
-const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
+export const height=(kind:Block['kind'])=>(({charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
+const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,charcoal:0x2c2f33,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
 const box=new T.BoxGeometry(1,1,1), sphere=new T.SphereGeometry(1,12,8), cyl=new T.CylinderGeometry(1,1,1,12), rock=new T.DodecahedronGeometry(1,0);
@@ -169,9 +169,70 @@ function terraceHall(g:T.Group){
   slab(g,.5+(i-2.5)*.31,1.99,(j-1)*.30,.3,.02,.29,(i+j)%2?0xe8b183:0xdba071);
  }
 }
+// Both the idle timber frames and the firing slits use the same vent centers.
+function clampVents(g:T.Group,litVents:boolean){
+ const vents=[];
+ for(let i=0;i<6;i++){
+  const a=i*Math.PI/3,vent=new T.Group();vent.position.set(.06,.18,-.065);vent.rotation.y=a;g.add(vent);
+  if(litVents){
+   const ember=slab(vent,0,0,.376,.123,.028,.009,0xff9837,0xff5310);
+   ember.castShadow=false;ember.visible=false;vents.push(ember);
+  }else{
+   slab(vent,0,0,.35,.176,.11,.044,0x2b2422);
+   for(const y of [-.049,.049])slab(vent,0,y,.362,.195,.042,.057,0x50322a);
+  }
+ }
+ return vents;
+}
+function charcoalClamp(g:T.Group){
+ const ash=0xb29a83,timber=0x52372c;
+ for(let i=-1;i<=1;i++)slab(g,i*.307,.029,0,.299,.058,.929,i?ash:0xa18b76);
+ part(g,cyl,.06,.158,-.065,.36,.2,.36,0x9d5038);
+ const dome=new T.SphereGeometry(1,16,7,0,Math.PI*2,0,Math.PI/2);
+ part(g,dome,.06,.248,-.065,.36,.423,.36,0xb46c4c);
+ for(const [y,r] of [[.263,.369],[.427,.334],[.558,.25]])part(g,cyl,.06,y,-.065,r,.034,r,0x985338);
+ clampVents(g,false);
+ for(let i=0;i<3;i++)for(const d of [-.079,.079]){
+  const cross=i===1;
+  slab(g,.06+(cross?d:0),.65+i*.05,-.065+(cross?0:d),cross?.05:.224,.05,cross?.224:.05,timber);
+ }
+ part(g,cyl,.06,.684,-.065,.068,.044,.068,0x2b2422);
+ for(let row=0;row<2;row++)for(let j=0;j<3;j++){
+  const lump=part(g,rock,-.375+j*.124,.109,.236+row*.124,.076,.068,.079,0x2b2d30);
+  lump.rotation.set(j*.46,row+j,.26);
+ }
+ for(const x of [-.31,-.184])part(g,rock,x,.201,.294,.081,.067,.077,0x2b2d30);
+}
+function mirrorHead(g:T.Group){
+ const head=new T.Group();head.position.y=.61;head.rotation.x=.67;g.add(head);return head;
+}
+function solarMirror(g:T.Group){
+ const bronze=0x86532b,brass=0xe4ab50;
+ slab(g,0,.056,0,.62,.112,.6,palette.clay);
+ slab(g,0,.143,0,.49,.068,.48,palette.cream);
+ part(g,cyl,0,.292,0,.158,.25,.158,palette.roof);
+ part(g,cyl,0,.418,0,.19,.074,.19,bronze);
+ for(const x of [-.235,.235]){
+  slab(g,x*.82,.455,-.062,.06,.226,.079,bronze).rotation.z=-Math.sign(x)*.3;
+  part(g,cyl,x,.544,-.062,.059,.099,.059,brass).rotation.z=Math.PI/2;
+ }
+ // A honeycomb of individually tilted silvered ceramics in brass bezels.
+ const head=mirrorHead(g),hex=new T.CylinderGeometry(1,1,1,6);
+ for(let i=0;i<7;i++){
+  const a=i*Math.PI/3,r=i===6?0:.248,facet=new T.Group();
+  facet.position.set(Math.cos(a)*r,0,Math.sin(a)*r);
+  facet.rotation.set(-facet.position.z*.52,0,facet.position.x*.52);head.add(facet);
+  part(facet,hex,0,-.025,0,.153,.054,.153,bronze);
+  part(facet,hex,0,.006,0,.149,.021,.149,brass);
+  const face=part(facet,hex,0,.021,0,.132,.012,.132,[0xc0d9dc,0xeaf3e7,0x95b8c9][i%3]);
+  face.material.roughness=.22;face.material.metalness=.32;
+ }
+}
 function model(kind:Block['kind']){
  const g=new T.Group();
  if(kind==='hall'){terraceHall(g);return g;}
+ if(kind==='charburner'){charcoalClamp(g);return g;}
+ if(kind==='mirror'){solarMirror(g);return g;}
  if(kind==='stairs'){
   const run=1/TREADS;
   for(let i=0;i<TREADS;i++){
@@ -543,7 +604,7 @@ export class Scene{
   let nearest:number|null=null,radius=24;
   for(const [i,agent] of world.agents.entries()){
    const g=this.agents[i]?.g;if(!g?.visible)continue;
-   const p=this.project(g.position.x,g.position.y+.14,g.position.z);
+   const p=this.project(g.position.x,g.position.y+.14*g.scale.y,g.position.z);
    const distance=Math.hypot(x-p.x*rect.width/this.viewWidth,y-p.y*rect.height/this.viewHeight);
    if(distance<=radius){nearest=agent.id;radius=distance;}
   }
@@ -640,7 +701,15 @@ export class Scene{
     for(let i=0;i<3;i++)slab(m,-.17+i*.15,.026,.075,.128,.05,.33,0xb78661);
    }
    if(!b.site){
+    if(b.kind==='mirror'&&phase!==3&&lit(bs,b,phase,.6)){
+     const head=mirrorHead(m);
+     for(const angle of [0,Math.PI/2]){
+      const glint=oval(head,0,.042,0,.165,.009,.018,0xffd979,0xffa122);
+      glint.rotation.y=angle+.3;glint.castShadow=false;
+     }
+    }
     const items:T.Object3D[]=[];
+    if(b.kind==='charburner')items.push(...clampVents(m,true));
     if(b.kind==='rack')for(let x=0;x<3;x++)for(let z=0;z<3;z++)items.push(slab(m,(x-1)*.26,.333,(z-1)*.235,.19,.072,.15,0xcd8d68));
     if(b.kind==='kiln'||b.kind==='glazer')for(let i=0;i<3;i++){
      const hot=b.kind==='glazer'&&i===1;
@@ -982,6 +1051,13 @@ export class Scene{
     }else work.items.forEach((jug,i)=>jug.visible=f.stock.water>2*i);
     continue;
    }
+   if(work.kind==='charburner'){
+    work.items.forEach((ember,i)=>{
+     ember.visible=f.firing>0;
+     if(ember.visible)ember.scale.y=.026+.005*Math.sin(this.stream.current.value*6+i);
+    });
+    continue;
+   }
    if(work.kind==='kiln'||work.kind==='glazer'){
     work.items.forEach((flame,i)=>{
      flame.visible=f.firing>0;
@@ -998,6 +1074,7 @@ export class Scene{
    const worker=workers[i];if(!worker)continue;const a=this.agents[i],p=worker.pos,q=worker.route[0]??p;
    const active=worker.route.length>0, step=active?Math.min(.999,worker.step+(moving?fraction*1.25:0)):0;
    const pt=sampleWalk(this.blocks,p,q,step),wiggle=active&&moving?Math.sin(t*15+i):0;
+   a.g.scale.setScalar(worker.stage==='hatchling'?.65:1);
    a.g.visible=this.level===SURFACE||pt.y<=this.level+.05;
    a.g.position.set(pt.x,pt.y+Math.abs(wiggle)*.022,pt.z);
    if(worker.id===this.selectedAgentId&&a.g.visible){

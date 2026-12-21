@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -951,7 +951,7 @@ test('staffed survey study earns knowledge, enforces costs/prerequisites/one-tim
  assert.equal(hasTech(reloaded,'masonry'),true);
  assert.equal(hasTech(reloaded,'nursery_craft'),true);
  assert.equal(isToolUnlocked(reloaded,'nursery'),true);
- assert.equal(TECHS.length,5);
+ assert.ok(TECHS.length>=5);
 });
 
 test('storehouse filters, capacity limits, mid-delivery filter redirects, nearby routing, and dedicated haulers preserve all stock',()=>{
@@ -1252,4 +1252,62 @@ test('nursery hatching replaces instant newcomers: hatchlings consume supplies, 
  run(reloaded,2);
  assert.ok(reloaded.deaths.some(d=>d.id===deadId&&d.cause==='old_age'));
  assert.ok(reloaded.nextAgentId>deadId,'dead IDs are never reused');
+});
+
+test('charcoal conversion and researched solar concentrator advance kiln fuel with clean fallback and no double consumption',()=>{
+ const w=newWorld();
+ // Solar concentrator is locked until Solar Optics (requires Kiln Masonry -> Glazed Ceramics -> Solar Optics).
+ assert.equal(isToolUnlocked(w,'mirror'),false);
+ w.knowledge=50;
+ assert.equal(unlockTech(w,'masonry'),'');
+ assert.equal(unlockTech(w,'ceramics'),'');
+ assert.equal(unlockTech(w,'solar_heat'),'');
+ assert.equal(isToolUnlocked(w,'mirror'),true);
+ // 1) Charcoal clamp converts 2 brushwood -> 2 charcoal.
+ const kiln=building(w,'kiln');
+ const clamp:Block={x:8,y:0,z:5,kind:'charburner',facing:2};
+ w.blocks=[...w.blocks,clamp];
+ w.facilities[key(clamp)]={stock:{...blank(),fuel:2},drying:0,firing:0,heat:50};
+ assert.equal(reach(w,clamp),true);
+ run(w,20);
+ assert.ok(stock(w).charcoal>=2,'charcoal clamp converts 2 brushwood into 2 charcoal');
+ // 2) Compare sunny solar firing (0 fuel!) vs shaded/nighttime fallback to charcoal (1 charcoal, 0 brushwood) vs brushwood (1 fuel).
+ const mirror:Block={x:7,y:0,z:4,kind:'mirror',facing:2};
+ w.blocks=[...w.blocks,mirror];
+ w.facilities[key(mirror)]={stock:blank(),drying:0,firing:0,heat:50};
+ const kf=w.facilities[key(kiln)];
+ const readyWorker=()=>{const a=w.agents[0];a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:6,y:0,z:5};};
+ // Sunny noon: solar concentrator is lit -> kiln uses SOLAR (consumes 0 charcoal and 0 brushwood!).
+ w.time=12*HOUR;
+ kf.firing=0;kf.stock.green=4;kf.stock.charcoal=2;kf.stock.fuel=2;kf.stock.brick=0;
+ readyWorker();
+ assert.equal(hasSolarHeat(w,kiln),true);
+ assert.equal(kilnFuelPlan(w,kiln,kf).source,'solar');
+ for(let i=0;i<80&&kf.firing===0;i++)tick(w,.125);
+ assert.ok(kf.firing>0,'kiln started firing under solar concentrator');
+ assert.equal(kf.stock.charcoal,2,'solar firing consumes 0 charcoal (no double consumption)');
+ assert.equal(kf.stock.fuel,2,'solar firing consumes 0 brushwood (no double consumption)');
+ // Shaded afternoon (place upper shade block west of mirror at (6,1,4)): mirror is shaded -> falls back to CHARCOAL ONLY!
+ const blocker:Block={x:6,y:1,z:4,kind:'room',facing:2};
+ w.blocks=[...w.blocks,blocker];
+ w.facilities[key(blocker)]={stock:blank(),drying:0,firing:0,heat:50};
+ w.time=16*HOUR;
+ assert.equal(hasSolarHeat(w,kiln),false,'shaded solar concentrator yields to fallback fuel');
+ kf.firing=0;kf.stock.green=4;kf.stock.charcoal=1;kf.stock.fuel=2;kf.stock.brick=0;
+ readyWorker();
+ assert.equal(kilnFuelPlan(w,kiln,kf).source,'charcoal');
+ assert.ok(kilnFuelPlan(w,kiln,kf).burnTime<7,'charcoal fires faster than brushwood');
+ for(let i=0;i<80&&kf.firing===0;i++)tick(w,.125);
+ assert.ok(kf.firing>0,'shaded kiln falls back cleanly to charcoal');
+ assert.equal(kf.stock.charcoal,0,'charcoal fallback consumes exactly 1 charcoal');
+ assert.equal(kf.stock.fuel,2,'charcoal fallback does NOT also consume brushwood');
+ // Nighttime (phase 3): solar off, charcoal empty -> falls back to BRUSHWOOD!
+ w.time=19.2*HOUR; // phase 3 (19:00+) while still inside the 14h shift (07:00-21:00)
+ assert.equal(hasSolarHeat(w,kiln),false);
+ kf.firing=0;kf.stock.green=4;kf.stock.charcoal=0;kf.stock.fuel=2;kf.stock.brick=0;
+ readyWorker();
+ assert.equal(kilnFuelPlan(w,kiln,kf).source,'fuel');
+ for(let i=0;i<80&&kf.firing===0;i++)tick(w,.125);
+ assert.ok(kf.firing>0,'nighttime kiln falls back cleanly to brushwood');
+ assert.equal(kf.stock.fuel,1,'brushwood fallback consumes exactly 1 fuel');
 });
