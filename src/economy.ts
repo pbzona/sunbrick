@@ -403,6 +403,13 @@ function nav(w:World){
    const {high}=stairEnds(b),port=reachable.get(key(high));
    if(port&&!candidates.some(p=>key(p)===key(port)))candidates.push(port);
   }
+  // A bridge site can also be supplied and built from an adjacent upper ledge/bridge tile.
+  if(b.kind==='bridge'&&b.site){
+   for(const s of sides(up(b,1))){
+    const port=reachable.get(key(s));
+    if(port&&!candidates.some(p=>key(p)===key(port)))candidates.push(port);
+   }
+  }
   door.set(key(b),candidates);
  }
  const result={trailVersion:tv,reachable,edges,door,paved,pavedDist,byKey};mapCache.set(w.blocks,result);return result;
@@ -418,7 +425,7 @@ export const reach=(w:World,b:Block)=>{
  if(!doors.length)return false;
  if(b.site)return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_CONSTRUCTION_RANGE);
  if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_GATHER_RANGE);
- if(b.kind==='stairs'||b.kind==='deck'||b.kind==='awning'||b.kind==='heat')return true;
+ if(b.kind==='stairs'||b.kind==='deck'||b.kind==='pillar'||b.kind==='bridge'||b.kind==='awning'||b.kind==='heat')return true;
  return doors.some(p=>n.paved.has(key(p)));
 };
 const emptyTrails:TrailMap={};

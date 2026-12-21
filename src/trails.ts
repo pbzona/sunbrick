@@ -6,7 +6,7 @@ export function trailCheck(blocks:Block[],p:Pos){
  if(!inside(p))return 'Choose a tile inside the build grid.';
  if(!ground(blocks,p))return 'A path needs ground or a finished flat roof.';
  const b=lookup(blocks,p);
- if(b&&(b.site||b.kind!=='awning'&&b.kind!=='deck'))return b.kind==='stairs'?'Stairs already connect their two landings. Add a path beside them.':'A building occupies this tile.';
+ if(b&&(b.site||b.kind!=='awning'&&b.kind!=='deck'&&b.kind!=='bridge'))return b.kind==='stairs'?'Stairs already connect their two landings. Add a path beside them.':'A building occupies this tile.';
  return '';
 }
 // Follow the drag with edge-connected cells, never a diagonal gap.

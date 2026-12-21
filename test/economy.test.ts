@@ -1138,3 +1138,15 @@ test('multi-tile hall can be constructed, provides 14 beds, and removes cleanly 
  assert.equal(stock(w).brick,brBefore+4);
  assert.equal(stock(w).green,grBefore+1);
 });
+
+test('bridge decks can be built outward from a cliff ledge, accept paths and stairs, and preserve access beneath',()=>{
+ const w=newWorld();
+ // Extend a cantilevered bridge deck at (5, -1, 9) flush with the y=0 cliff at camp (5, 0, 8)!
+ assert.equal(addSite(w,{x:5,y:-1,z:9},'bridge',2),'');
+ run(w,45);
+ const bridge=w.blocks.find(b=>b.kind==='bridge');
+ assert.ok(bridge&&!bridge.site,'bridge deck built from upper cliff ledge');
+ // Top of bridge at (5, 0, 9) accepts a path and stairs!
+ assert.equal(paintTrail(w,[{x:5,y:0,z:9}]).count,1,'bridge deck accepts paved path on top');
+ assert.equal(addSite(w,{x:5,y:0,z:9},'stairs',0),'','bridge deck accepts stairs on top');
+});

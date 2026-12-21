@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {accessible,baseCells,blockBounds,entranceTile,ground,lit,lookup,occupiedCells,paths,report,roofCells,start,validation,links,landings,sampleWalk,turn,orientation,colony,type Block,type Facing} from '../src/sim';
+import {accessible,allBridgesSupported,baseCells,blockBounds,bridgeSpanSupport,entranceTile,ground,lit,lookup,MAX_CANTILEVER,occupiedCells,paths,report,roofCells,start,validation,links,landings,sampleWalk,turn,orientation,colony,walkable,type Block,type Facing} from '../src/sim';
 const west:Block={x:2,y:1,z:3,kind:'room'};
 const stairs:Block={x:2,y:0,z:4,kind:'stairs'};
 const initial=start();
@@ -143,4 +143,50 @@ test('rotated multi-tile and multi-height buildings share occupied cells, roof h
  const roofRoom:Block={x:5,y:2,z:5,kind:'room',facing:2};
  assert.match(validation([tallHall,roofRoom],{x:4,y:0,z:5},'remove',0),/above/);
  assert.equal(validation([tallHall],{x:5,y:1,z:5},'remove',0),'','can reclaim multi-tile hall from any of its occupied cells');
+});
+
+test('pillars, cantilever bridge spans, ledge crossing, access beneath, and load-bearing removal guards',()=>{
+ // Two pillars at (2, 0, 5) and (7, 0, 5) on ground level 0, with pillars stacked on top at y=1 -> wait, build bridges at y=1 spanning the 4-tile air gap x=3..6!
+ const leftPillar:Block={x:2,y:0,z:5,kind:'pillar'};
+ const rightPillar:Block={x:7,y:0,z:5,kind:'pillar'};
+ const leftTop:Block={x:2,y:1,z:5,kind:'pillar'};
+ const rightTop:Block={x:7,y:1,z:5,kind:'pillar'};
+ // Bridge at (3, 1, 5) is adjacent to leftTop (2,1,5) -> direct anchor (span 0)!
+ const b3:Block={x:3,y:1,z:5,kind:'bridge'};
+ const b4:Block={x:4,y:1,z:5,kind:'bridge'};
+ const b5:Block={x:5,y:1,z:5,kind:'bridge'};
+ const b6:Block={x:6,y:1,z:5,kind:'bridge'};
+ const base=[leftPillar,rightPillar,leftTop,rightTop];
+ assert.equal(validation(base,b3,'bridge',10),'');
+ assert.equal(bridgeSpanSupport(base,b3).span,0);
+ assert.equal(validation([...base,b3],b4,'bridge',10),'');
+ assert.equal(bridgeSpanSupport([...base,b3],b4).span,1);
+ assert.equal(validation([...base,b3,b4],b5,'bridge',10),'');
+ assert.equal(bridgeSpanSupport([...base,b3,b4],b5).span,2);
+ // Without rightTop, a 3rd cantilevered tile at (6,1,5) exceeds MAX_CANTILEVER=2 and is rejected!
+ const noRight=[leftPillar,leftTop,b3,b4,b5];
+ assert.equal(MAX_CANTILEVER,2);
+ assert.match(validation(noRight,b6,'bridge',10),/Unsupported span/);
+ // With rightTop present, b6 is directly anchored to rightTop so the 4-tile bridge completes cleanly!
+ const full=[...base,b3,b4,b5,b6];
+ assert.equal(allBridgesSupported(full),true);
+ // Crossing between ledges at y=2: stairs climbing up to (2,2,5) let geckos cross across (3,2,5)..(6,2,5) to (7,2,5)!
+ const stairL:Block={x:2,y:0,z:6,kind:'stairs',facing:0};
+ const stairL2:Block={x:2,y:1,z:6,kind:'stairs',facing:0};
+ // Even simpler: ground-level bridge at y=0 spanning from room (2,0,5) to room (7,0,5) with stair at (2,0,6)!
+ const lowStair:Block={x:2,y:0,z:6,kind:'stairs',facing:0};
+ const lowBridge:Block[]=[{x:2,y:0,z:5,kind:'pillar'},{x:3,y:0,z:5,kind:'bridge'},{x:4,y:0,z:5,kind:'bridge'},{x:5,y:0,z:5,kind:'pillar'},lowStair];
+ const route=paths(lowBridge);
+ assert.ok(route.has('5,1,5'),'gecko crosses from west pillar across elevated bridge deck to east pillar');
+ // Access beneath: geckos walk freely at (3,0,5) and (4,0,5) underneath the bridge deck!
+ assert.equal(walkable(lowBridge,{x:3,y:0,z:5}),true);
+ assert.ok(route.has('3,0,5'),'access beneath the bridge remains walkable');
+ // Load-bearing removal guard: cannot remove leftTop or b3 while b4/b5 cantilever off it!
+ assert.match(validation([leftPillar,leftTop,b3,b4,b5],leftTop,'remove',0),/Load-bearing/);
+ assert.match(validation([leftPillar,leftTop,b3,b4,b5],b3,'remove',0),/Load-bearing/);
+ // Safe step-by-step reclaim from the tip (b5 -> b4 -> b3 -> leftTop -> leftPillar) succeeds cleanly!
+ assert.equal(validation([leftPillar,leftTop,b3,b4,b5],b5,'remove',0),'');
+ assert.equal(validation([leftPillar,leftTop,b3,b4],b4,'remove',0),'');
+ assert.equal(validation([leftPillar,leftTop,b3],b3,'remove',0),'');
+ assert.equal(validation([leftPillar,leftTop],leftTop,'remove',0),'');
 });

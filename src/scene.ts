@@ -259,6 +259,36 @@ function model(kind:Block['kind']){
   }
   return g;
  }
+ if(kind==='pillar'){
+  // Fluted sandstone shaft, with stepped shoes and a full-tile bearing plate.
+  const course=(y:number,h:number,w:number,c:number)=>slab(g,0,y,0,w,h,w,c);
+  course(.045,.09,.66,palette.brick);
+  course(.132,.084,.55,palette.roof);
+  course(.204,.06,.45,palette.cream);
+  course(.478,.5,.336,palette.clay);
+  for(const x of [-.153,.153])for(const z of [-.153,.153])slab(g,x,.478,z,.079,.49,.079,palette.grout);
+  for(const y of [.26,.69])course(y,.037,.403,palette.brick);
+  course(.747,.074,.47,palette.cream);
+  course(.821,.075,.61,palette.clay);
+  course(.887,.06,.78,palette.roof);
+  course(.958,.084,.996,palette.cream);
+  return g;
+ }
+ if(kind==='bridge'){
+  // A shallow stepped arch on each side, clear of the street below.
+  for(const side of [-1,1]){
+   const x=side*.395;
+   slab(g,x,.906,0,.113,.067,1,0x734733);
+   for(const end of [-1,1]){
+    slab(g,x,.847,end*.348,.134,.058,.304,palette.roof);
+    slab(g,x,.802,end*.424,.155,.044,.152,palette.clay);
+   }
+   for(let i=-1;i<=1;i++)slab(g,side*.461,.966,i/3,.078,.068,.326,palette.brick);
+  }
+  slab(g,0,.938,0,.88,.064,1,0xa86d4b);
+  for(let i=0;i<4;i++)slab(g,0,.985,(i-1.5)*.25,.844,.03,.243,i%2?palette.cream:palette.roof);
+  return g;
+ }
  if(kind==='deck'){
   for(const x of [-.32,.32])for(const z of [-.32,.32])slab(g,x,.47,z,.14,.94,.14,0xb67a58);
   for(const z of [-.36,.36])slab(g,0,.84,z,.87,.13,.12,0x936345);
@@ -331,7 +361,7 @@ function farmPlot(){
  group.add(soil,leaves,tips);
  return {group,soil,leaves,tips};
 }
-function irrigationOverlay(group:T.Group,tiles:Pos[]){
+function tileOverlay(group:T.Group,tiles:Pos[],color=0x098c93,rimColor=0x87f8dd,opacity=.51){
  if(!tiles.length)return;
  const faces:number[]=[],edges:number[]=[];
  for(const {x,y,z} of tiles){
@@ -341,8 +371,8 @@ function irrigationOverlay(group:T.Group,tiles:Pos[]){
   edges.push(...a,...b,...b,...c,...c,...e,...e,...a);
  }
  const geometry=(points:number[])=>new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points,3));
- const fill=new T.Mesh(geometry(faces),new T.MeshBasicMaterial({color:0x098c93,transparent:true,opacity:.51,depthWrite:false}));
- const rim=new T.LineSegments(geometry(edges),new T.LineBasicMaterial({color:0x87f8dd,transparent:true,opacity:.89,depthWrite:false}));
+ const fill=new T.Mesh(geometry(faces),new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false}));
+ const rim=new T.LineSegments(geometry(edges),new T.LineBasicMaterial({color:rimColor,transparent:true,opacity:.89,depthWrite:false}));
  fill.renderOrder=1;rim.renderOrder=2;group.add(fill,rim);
 }
 function freeOverlay(group:T.Group){
@@ -361,6 +391,7 @@ function gecko(c:number){
 export class Scene{
  stream=canyonStream();
  routeOverlay=new T.Group();
+ private surfaceCache?:{blocks:Block[];tops:number[];spans:Map<number,Pos>};
  private routeSignature='';
  private cutHeight=new T.Uniform(Infinity);
  private canopy=new T.MeshStandardMaterial({color:0x96d2bf,transparent:true,opacity:.14,depthWrite:false});
@@ -498,6 +529,24 @@ export class Scene{
   }
   return nearest;
  }
+ // Picking can precede the first placement-grid redraw after a tool change.
+ private surfaces(bs:Block[]){
+  if(this.surfaceCache?.blocks===bs)return this.surfaceCache;
+  const tops=landCells.map(c=>c.y),ledges=tops.slice(),spans=new Map<number,Pos>();
+  for(const b of bs)for(const c of occupiedCells(b)){
+   const i=c.z*W+c.x;
+   tops[i]=Math.max(tops[i],c.y+1);
+   if(META[b.kind].roof&&(!b.site||b.kind==='bridge'))ledges[i]=Math.max(ledges[i],c.y+1);
+  }
+  // A bridge's bearing surface sits one level above its placement cell.
+  for(const {x,z} of landCells){
+   const i=z*W+x;
+   let y=tops[i];
+   for(const {dx,dz} of FACINGS)if(inBounds(x+dx,z+dz))y=Math.max(y,ledges[(z+dz)*W+x+dx]-1);
+   if(y>tops[i])spans.set(i,{x,y,z});
+  }
+  return this.surfaceCache={blocks:bs,tops,spans};
+ }
  pick(cx:number,cy:number,bs:Block[],tool:Tool,level:number):Pos|null{
   const b=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera(new T.Vector2((cx-b.left)/b.width*2-1,1-(cy-b.top)/b.height*2),this.camera);
   const ray=this.ray.ray,out=new T.Vector3(),lo=new T.Vector3(),hi=new T.Vector3(),box=new T.Box3(lo,hi);
@@ -524,6 +573,16 @@ export class Scene{
     // Keep the exact hit column before the next intersection overwrites out.
     const top={x:T.MathUtils.clamp(Math.round(hit.x),minX,maxX),y:maxY,z:T.MathUtils.clamp(Math.round(hit.z),minZ,maxZ)};
     if(tool==='path'||isBuild(tool)||(tool==='inspect'&&this.lastTrails?.[key(top)]))selected=top;
+   }
+  }
+  if(!cutting&&tool==='bridge'){
+   // Hit floating span guides before the terrain below, but not through roofs.
+   for(const span of this.surfaces(bs).spans.values()){
+    const {x,y,z}=span;
+    lo.set(x-.47,y,z-.47);hi.set(x+.47,y,z+.47);
+    const hit=ray.intersectBox(box,out);if(!hit)continue;
+    const distance=ray.origin.distanceToSquared(hit);
+    if(distance<dist){dist=distance;selected=span;}
    }
   }
   if(selected)return selected;
@@ -584,7 +643,7 @@ export class Scene{
     }
     if(items.length||plot)this.industry.set(key(b),{kind:b.kind,items,basin,plot});
    }
-   if(!b.site&&b.y===floor&&(b.kind==='deck'||b.kind==='awning')){
+   if(!b.site&&b.y===floor&&(b.kind==='deck'||b.kind==='bridge'||b.kind==='awning')){
     // Leave the supports solid; ghost only the overhead pieces. The shared
     // canopy material lives for the scene, not for each rebuilt instance.
     for(const mesh of m.children)if(mesh instanceof T.Mesh){
@@ -631,24 +690,28 @@ export class Scene{
   const id=`${bs.map(b=>key(b)+b.kind+orientation(b)+(b.site?'plan':'')).join(';')}/${tool}/${bricks}/${level}/${facing}`;
   if(id===this.zoneId)return;this.zoneId=id;freeOverlay(this.zone);if(!isBuild(tool))return;
   const tones=[[],[],[]] as number[][],irrigated:Pos[]=[];
-  const tops=landCells.map(c=>c.y);
-  if(level===SURFACE)for(const b of bs)for(const c of occupiedCells(b)){
-   const i=c.z*W+c.x;tops[i]=Math.max(tops[i],c.y+1);
-  }
+  const bridge=tool==='bridge',supported:Pos[]=[],unsupported:Pos[]=[];
+  const {tops,spans}=this.surfaces(bs);
   for(const {x,z,y:base} of landCells){
-   const y=level===SURFACE?tops[z*W+x]:level,p={x,y,z};
-   if(level!==SURFACE&&(lookup(bs,p)||!ground(bs,p)))continue;
+   const i=z*W+x;
+   const y=level!==SURFACE?level:bridge?spans.get(i)?.y??tops[i]:tops[i];
+   const p={x,y,z};
+   if(level!==SURFACE&&(y<base||lookup(bs,p)||(!bridge&&!ground(bs,p))))continue;
    const why=validation(bs,p,tool,bricks,facing);
+   if(bridge&&y>base&&!ground(bs,p))(why?unsupported:supported).push(p);
    if(tool==='farm'&&!why&&isIrrigatedTile(bs,p))irrigated.push(p);
-   const tone=tones[why?2:y>base?1:0], d=.445, k=.115, h=y+.024;
+   const tone=tones[why?2:bridge||y>base?1:0], d=.445, k=bridge?.19:.115, h=y+.024;
    for(const dx of [-1,1])for(const dz of [-1,1]){
     const a=x+dx*d,b=z+dz*d;tone.push(a,h,b,a-dx*k,h,b,a,h,b,a,h,b-dz*k);
    }
   }
-  irrigationOverlay(this.zone,irrigated);
+  tileOverlay(this.zone,irrigated);
+  tileOverlay(this.zone,supported,0x309c7e,0x93f2ca,.24);
+  tileOverlay(this.zone,unsupported,0xcc513f,0xff7766,.085);
   tones.forEach((pts,i)=>{
    const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pts,3));
-   const line=new T.LineSegments(g,new T.LineBasicMaterial({color:[0xe3f5c5,0xb1efd2,0x964e47][i],transparent:true,opacity:[.7,.97,.7][i],depthWrite:false}));line.renderOrder=3;this.zone.add(line);
+   const colors=bridge?[0xe3f5c5,0x93f2ca,0xff7766]:[0xe3f5c5,0xb1efd2,0x964e47];
+   const line=new T.LineSegments(g,new T.LineBasicMaterial({color:colors[i],transparent:true,opacity:bridge?.98:[.7,.97,.7][i],depthWrite:false,toneMapped:!bridge}));line.renderOrder=3;this.zone.add(line);
   });
  }
  renderSupplyRoutes(routes:SupplyRoute[],level:number){
@@ -767,7 +830,7 @@ export class Scene{
      if(ground(this.blocks,tile))reach.push(tile);
     }
    }
-   irrigationOverlay(this.ghost,reach);
+   tileOverlay(this.ghost,reach);
   }
   if(!isBuild(tool)){
    const owner=lookup(this.blocks,p);if(!owner)return;

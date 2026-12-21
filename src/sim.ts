@@ -1,7 +1,7 @@
 import { elevation, inBounds, isStreamBank, landCells, MIN, SURFACE, W, H } from './land';
 export { elevation, isStreamBank, W, H, MIN, SURFACE } from './land';
 export const MAX=4;
-export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'intake'|'cistern'|'study';
+export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
@@ -41,6 +41,8 @@ export const META:Record<Kind,MetaEntry>={
  brush:{name:'Brushwood grove',cost:0,roof:false,materials:{}},
  heat:{name:'Sun wall',cost:3,roof:true,materials:{brick:3}},
  deck:{name:'Terrace deck',cost:2,roof:true,materials:{brick:2}},
+ pillar:{name:'Stone pillar',cost:2,roof:true,materials:{brick:2}},
+ bridge:{name:'Bridge deck',cost:2,roof:true,materials:{brick:2}},
  intake:{name:'Stream intake',cost:3,roof:false,materials:{brick:3}},
  cistern:{name:'Cistern',cost:4,roof:false,materials:{brick:4}},
  study:{name:'Survey study',cost:5,roof:true,materials:{green:2,brick:3}},
@@ -108,6 +110,48 @@ export const ground=(bs:Block[],p:Pos)=>{
  if(!below||below.site||!META[below.kind].roof)return false;
  return p.y===below.y+blockSize(below.kind)[1];
 };
+export const MAX_CANTILEVER=2;
+function isDirectBridgeAnchor(bs:Block[],p:Pos){
+ if(ground(bs,p))return true;
+ return sides(p).some(n=>{
+  if(!inBounds(n.x,n.z))return false;
+  if(elevation(n.x,n.z)>=p.y+1)return true;
+  const nb=lookup(bs,n);
+  return !!(nb&&!nb.site&&nb.kind!=='bridge'&&META[nb.kind].roof&&nb.y+blockSize(nb.kind)[1]>=p.y+1);
+ });
+}
+export function bridgeSupportDistances(bs:Block[]){
+ const bridges=bs.filter(b=>b.kind==='bridge');
+ const byPos=new Map<string,Block>(bridges.map(b=>[key(b),b]));
+ const dist=new Map<string,number>();
+ const q:Block[]=[];
+ for(const b of bridges){
+  if(isDirectBridgeAnchor(bs,b)){dist.set(key(b),0);q.push(b);}
+ }
+ for(let i=0;i<q.length;i++){
+  const cur=q[i],d=dist.get(key(cur))!;
+  if(d>=MAX_CANTILEVER)continue;
+  for(const n of sides(cur)){
+   const nk=key(n),nb=byPos.get(nk);
+   if(!nb||dist.has(nk))continue;
+   if(cur.site&&!nb.site)continue;
+   dist.set(nk,d+1);q.push(nb);
+  }
+ }
+ return dist;
+}
+export function bridgeSpanSupport(bs:Block[],p:Pos){
+ const probe:Block={...p,kind:'bridge',facing:2};
+ const next=[...bs.filter(b=>key(b)!==key(p)),probe];
+ const d=bridgeSupportDistances(next).get(key(p));
+ return d!==undefined&&d<=MAX_CANTILEVER?{ok:true,span:d}:{ok:false,span:Infinity};
+}
+export function allBridgesSupported(bs:Block[]){
+ const bridges=bs.filter(b=>b.kind==='bridge');
+ if(!bridges.length)return true;
+ const dist=bridgeSupportDistances(bs);
+ return bridges.every(b=>(dist.get(key(b))??Infinity)<=MAX_CANTILEVER);
+}
 export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0){
  const b=lookup(bs,p);
  if(t==='inspect'||t==='path')return '';
@@ -115,6 +159,7 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
   if(!b)return 'Nothing to reclaim.';
   if(b.fixed)return 'This original settlement feature stays in place.';
   if(roofCells(b).some(c=>!!lookup(bs,c)))return 'Reclaim the piece above it first.';
+  if(!allBridgesSupported(bs.filter(x=>x!==b)))return 'Load-bearing support: reclaim overhanging bridge spans first.';
   return '';
  }
  const probe={...p,kind:t,facing};
@@ -126,8 +171,12 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
   if(lookup(bs,c))return 'A building already occupies this tile. Use Surface to build on its roof.';
   if(key(c)===key(camp))return 'Keep the settlement gate clear.';
  }
- for(const c of base){
-  if(!ground(bs,c))return base.length>1?'Needs level solid ground or flat roof under the entire footprint.':'Needs solid ground or a flat roof directly below.';
+ if(t==='bridge'){
+  if(!bridgeSpanSupport(bs,p).ok)return `Unsupported span: bridges can cantilever at most ${MAX_CANTILEVER} tiles from a pillar, cliff ledge, or roof.`;
+ }else{
+  for(const c of base){
+   if(!ground(bs,c))return base.length>1?'Needs level solid ground or flat roof under the entire footprint.':'Needs solid ground or a flat roof directly below.';
+  }
  }
  if(t==='intake'&&!isStreamBank(p.x,p.y,p.z))return 'Place a stream intake on the lowest southern bank overlooking the stream.';
  if(t==='stairs'&&Object.values(landings(p,facing)).some(n=>n.x<0||n.x>=W||n.z<0||n.z>=H))return 'Turn the stairs: a landing would be off the grid.';
@@ -145,7 +194,7 @@ export function walkable(bs:Block[],p:Pos){
  if(p.x<0||p.x>=W||p.z<0||p.z>=H||p.y<elevation(p.x,p.z)||p.y>MAX+1)return false;
  const block=lookup(bs,p),kind=block?.kind;
  if(block?.site)return ground(bs,p);
- return (!kind||kind==='stairs'||kind==='awning'||kind==='deck')&&(ground(bs,p)||stairPort(bs,p)?.top===true);
+ return (!kind||kind==='stairs'||kind==='awning'||kind==='deck'||kind==='bridge')&&(ground(bs,p)||stairPort(bs,p)?.top===true);
 }
 function faces(bs:Block[],from:Pos,to:Pos){
  const port=stairPort(bs,from);if(!port)return true;
