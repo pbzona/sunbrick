@@ -5,7 +5,7 @@ import { canyonStream, channel, groundHeight, terraceMesh } from '../src/terrain
 
 import { landCells, START_H, START_W } from '../src/land';
 import { addSite, newWorld, paintTrail, reach, tick, trailsOf } from '../src/economy';
-import { SURFACE, elevation, ground, key, lit, paths, validation, isVisibleAtCutaway, visibleBlocksAtCutaway, cutawayPickable, type Block } from '../src/sim';
+import { MAX, MAX_TERRAIN, MIN, SURFACE, elevation, ground, key, lit, maxBuildLevel, paths, validation, isVisibleAtCutaway, visibleBlocksAtCutaway, cutawayPickable, type Block } from '../src/sim';
 import { trailCheck } from '../src/trails';
 
 test('terrace caps and wall edges use exact tile corners at their measured terrain level',()=>{
@@ -90,4 +90,37 @@ test('cutaway filters higher floors and negative levels without changing simulat
  // Restoring full view (SURFACE) restores all blocks and sunlight/simulation stay completely unchanged.
  assert.equal(visibleBlocksAtCutaway(w.blocks,SURFACE).length,w.blocks.length);
  assert.equal(lit(w.blocks,{x:3,y:0,z:2},1,.07),sunBefore,'cutaway never alters real sunlight calculations');
+});
+
+test('expanded canyon deepens to -3, rises to +3, replaces fixed +4 ceiling with map-aware bounds, and connects extremes by continuous stairs',()=>{
+ assert.equal(MIN,-3,'lower buildable shelf reaches -3');
+ assert.equal(MAX_TERRAIN,3,'taller eastern cliff reaches +3');
+ assert.ok(MAX>4,'map-aware ceiling exceeds old fixed +4 cap');
+ assert.equal(elevation(10,12),-3);
+ assert.equal(elevation(17,0),3);
+ // Taller +3 cliff allows stacking above old +4 limit up to map-aware maxBuildLevel(17,0)=8.
+ const tower:Block[]=[];
+ for(let y=3;y<=7;y++)tower.push({x:17,y,z:0,kind:'room'});
+ assert.equal(validation(tower,{x:17,y:8,z:0},'room',10),'','can build up to map-aware ceiling level 8 on +3 cliff');
+ tower.push({x:17,y:8,z:0,kind:'room'});
+ assert.match(validation(tower,{x:17,y:9,z:0},'room',10),/build limit/);
+ // Lower -3 shelf enforces its own local map-aware ceiling (maxBuildLevel(10,12)=2).
+ assert.equal(maxBuildLevel(10,12),2);
+ // Taller +3 cliff casts morning shadow onto lower +2 terrace at (16, 2, 1).
+ assert.equal(lit([],{x:16,y:2,z:1},0,.25),false,'+3 eastern cliff casts morning shadow onto +2 ledge');
+ // Cutaway works across both extreme levels (-3 and +8).
+ assert.equal(cutawayPickable({x:10,y:-3,z:12},-3),true,'deepest -3 shelf is pickable in cutaway');
+ assert.equal(cutawayPickable({x:17,y:8,z:0},8),true,'highest +8 build layer is pickable in cutaway');
+ // Continuous stair route from deepest -3 shelf (8,-3,12) through -2 -> -1 -> 0 -> +1 -> +2 -> tallest +3 cliff (18,3,4)!
+ const cleanRoute:Block[]=[
+  {x:6,y:-1,z:9,kind:'stairs',facing:0},   // 0 -> -1: (6,0,8) <-> (6,-1,10)
+  {x:6,y:-2,z:11,kind:'stairs',facing:0},  // -1 -> -2: (6,-1,10) <-> (6,-2,12)
+  {x:7,y:-3,z:12,kind:'stairs',facing:3},  // -2 -> -3: (6,-2,12) <-> (8,-3,12)
+  {x:11,y:0,z:4,kind:'stairs',facing:1},   // 0 -> +1: (10,0,4) <-> (12,1,4)
+  {x:15,y:1,z:4,kind:'stairs',facing:1},   // +1 -> +2: (14,1,4) <-> (16,2,4)
+  {x:17,y:2,z:4,kind:'stairs',facing:1},   // +2 -> +3: (16,2,4) <-> (18,3,4)
+ ];
+ const reached=paths(cleanRoute);
+ assert.ok(reached.has(key({x:8,y:-3,z:12})),'continuous stair route reaches deepest -3 canyon shelf');
+ assert.ok(reached.has(key({x:18,y:3,z:4})),'continuous stair route reaches tallest +3 eastern cliff');
 });

@@ -4,9 +4,12 @@ import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,a
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { inBounds,landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
-const fogNear=32,fogFar=76;
+// Keep the same haze at the orbit target while clearing the opposite cliff
+// even when the camera is panned beyond the edge of the map.
+const cameraRadius=36,fogNear=cameraRadius+8,fogFar=cameraRadius+52;
+const viewHalfHeight=7.95;
 // Tint targets for daylight and dusk, with horizon colors ordered by phase.
 const weatherLight={
  cold:{sun:[0xbad9ff,0x91bcff],sky:[0xa5c6ef,0x829fd3],haze:[0x9caec1,0xb2c9dd,0xacb5c4,0x455d80],direct:-.09,ambient:.04},
@@ -602,13 +605,15 @@ export class Scene{
  private machines=new Map<string,{kind:Block['kind'];rotors:T.Object3D[]}>();
  private lastSpinTime=0;
  private routeSignature='';
+ private terrace=terraceMesh();
  private cutHeight=new T.Uniform(Infinity);
  private canopy=new T.MeshStandardMaterial({color:0x96d2bf,transparent:true,opacity:.14,depthWrite:false});
  selectedAgentId:number|null=null;
  private agentRing=new T.Mesh(new T.RingGeometry(.33,.394,48),new T.MeshBasicMaterial({color:0x42e3cc,transparent:true,opacity:.94,depthWrite:false,toneMapped:false}));
  scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
- az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX-.35,-.25,CZ+.68); viewWidth=1; viewHeight=1;
+ az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX,0,CZ); viewWidth=1; viewHeight=1;
+ private firstView=true;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
  overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
@@ -618,18 +623,20 @@ export class Scene{
   this.scene.add(this.terr,this.objects,this.routeOverlay,this.highlights,this.grid,this.zone,this.trailMesh,this.trailGhost,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
   this.agentRing.rotation.x=-Math.PI/2;this.agentRing.renderOrder=6;this.agentRing.visible=false;
   this.scene.add(this.agentRing);
-  this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
+  this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);
+  Object.assign(this.sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.1,far:48});
+  this.sun.shadow.camera.updateProjectionMatrix();
+  this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
   this.land();batch(this.terr);
   // Scenery shares the building palette until batched. Isolate its materials
   // before applying local clipping; keep the terrain's sediment shaders intact.
   for(const mesh of this.terr.children)if(mesh instanceof T.Mesh)mesh.material=mesh.material.clone();
-  for(const surface of [canyonSurface(),terraceMesh()]){
+  for(const surface of [canyonSurface(),this.terrace]){
    // Three's clipping chunk and the sediment shader both declare `plane`.
    const earth=surface.material.onBeforeCompile;
    surface.material.onBeforeCompile=(shader,renderer)=>{
     earth(shader,renderer);
-    // Terrace caps are recessed .012, so the next floor's cap would survive
-    // the .99 clip. Flatten solid rock into a muted section below the street.
+    // Flatten solid rock into a muted section just below the street.
     shader.uniforms.cutHeight=this.cutHeight;
     shader.vertexShader=`uniform float cutHeight;\n`+shader.vertexShader.replace('#include <project_vertex>',`
      if(transformed.y>cutHeight){
@@ -678,7 +685,10 @@ export class Scene{
  setPhase(p:number){
   this.phase=p;
   const s=PHASES[p].sun??[-.65,.52,-.3];
-  this.sun.target.position.set(CX,0,CZ);this.sun.position.set(CX+s[0]*11,s[1]*11,CZ+s[2]*11);
+  // Preserve each phase's direction but center all four shadow volumes on
+  // the building envelope, including the roof of the highest occupied cell.
+  this.sun.target.position.set(CX,(MIN+MAX+1)/2,CZ);
+  this.sun.position.set(s[0],s[1],s[2]).setLength(24).add(this.sun.target.position);
   // Start from the phase palette every time so switching previews never stacks tints.
   this.sun.intensity=[2.25,2.55,2.7,.55][p];
   this.sun.color.setHex([0xffc48e,0xffe9cb,0xffbf81,0xa7b7f9][p]);
@@ -709,10 +719,35 @@ export class Scene{
   this.viewWidth=w;this.viewHeight=h;this.renderer.setSize(w,h,false);this.cameraUpdate();
  }
  cameraUpdate(){
-  const a=this.viewWidth/this.viewHeight,v=Math.max(7.95,11.4/a)/this.zoom;this.camera.left=-v*a;this.camera.right=v*a;this.camera.top=v;this.camera.bottom=-v;
-  const c=Math.cos(this.elevation),r=24;this.camera.position.set(this.target.x+Math.sin(this.az)*c*r,this.target.y+Math.sin(this.elevation)*r,this.target.z+Math.cos(this.az)*c*r);this.camera.lookAt(this.target);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
+  const a=this.viewWidth/this.viewHeight,v=Math.max(viewHalfHeight,11.4/a)/this.zoom;this.camera.left=-v*a;this.camera.right=v*a;this.camera.top=v;this.camera.bottom=-v;
+  const dx=Math.sin(this.az),dz=Math.cos(this.az),slope=Math.tan(this.elevation);
+  // At shallow angles, centering a high roof by ground-plane panning can
+  // put the target well off-map. Slide it along the same orthographic ray
+  // before limiting overscroll so the image doesn't jump at the edge.
+  const p=this.target;
+  const overX=p.x-T.MathUtils.clamp(p.x,0,W-1),overZ=p.z-T.MathUtils.clamp(p.z,0,H-1);
+  const shift=T.MathUtils.clamp(-overX*dx-overZ*dz,(MIN-p.y)/slope,(MAX+1-p.y)/slope);
+  p.set(T.MathUtils.clamp(p.x+shift*dx,-6,W+5),p.y+shift*slope,T.MathUtils.clamp(p.z+shift*dz,-6,H+5));
+  const reach=Math.cos(this.elevation)*cameraRadius;
+  this.camera.position.set(p.x+dx*reach,p.y+Math.sin(this.elevation)*cameraRadius,p.z+dz*reach);
+  this.camera.lookAt(p);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
  }
- home(){this.az=-.58;this.elevation=.66;this.zoom=.89;this.target.set(CX-.35,-.25,CZ+.68);this.cameraUpdate();}
+ home(){
+  this.az=-.58;this.elevation=.66;
+  // Project column endpoints onto camera-up. Leave space for tile edges,
+  // the resource bar and the toolbar, without reserving empty tower space.
+  const sin=Math.sin(this.elevation),cos=Math.cos(this.elevation);
+  const {tops}=this.surfaces(this.blocks);
+  let low=Infinity,high=-Infinity;
+  for(const {x,y,z} of landCells){
+   const tilt=sin*((x-CX)*Math.sin(this.az)+(z-CZ)*Math.cos(this.az));
+   low=Math.min(low,y*cos-tilt);
+   high=Math.max(high,tops[z*W+x]*cos-tilt);
+  }
+  this.target.set(CX,(high+low)/(2*cos),CZ);
+  this.zoom=Math.min(.89,2*viewHalfHeight*.78/(high-low+1));
+  this.cameraUpdate();
+ }
  project(x:number,y:number,z:number){const p=new T.Vector3(x,y,z).project(this.camera);return {x:(p.x*.5+.5)*this.viewWidth,y:(.5-p.y*.5)*this.viewHeight};}
  setSelectedAgent(agentId:number|null){
   this.selectedAgentId=agentId;
@@ -752,7 +787,7 @@ export class Scene{
    const i=z*W+x;
    let y=tops[i];
    for(const {dx,dz} of FACINGS)if(inBounds(x+dx,z+dz))y=Math.max(y,ledges[(z+dz)*W+x+dx]-1);
-   if(y>tops[i])spans.set(i,{x,y,z});
+   if(y>tops[i]&&y<=maxBuildLevel(x,z))spans.set(i,{x,y,z});
   }
   return this.surfaceCache={blocks:bs,tops,spans};
  }
@@ -794,12 +829,18 @@ export class Scene{
     if(distance<dist){dist=distance;selected=span;}
    }
   }
-  if(selected)return selected;
+  if(selected){
+   // Paths can still use a finished roof one level above the build ceiling.
+   if(isBuild(tool)&&selected.y>maxBuildLevel(selected.x,selected.z))return null;
+   return selected;
+  }
   if(cutting){
    const p=ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-level),out);
    if(!p)return null;
    const tile={x:Math.round(p.x),y:level,z:Math.round(p.z)};
-   return cutawayPickable(tile,level)?tile:null;
+   if(!cutawayPickable(tile,level))return null;
+   if(level<=maxBuildLevel(tile.x,tile.z))return tile;
+   return (tool==='path'||tool==='inspect')&&ground(bs,tile)?tile:null;
   }
   return groundTile;
  }
@@ -811,13 +852,17 @@ export class Scene{
   }
   if(this.level!==floor){
    this.cutHeight.value=floor===SURFACE?Infinity:floor;
-   const planes=floor===SURFACE?[]:[new T.Plane(new T.Vector3(0,-1,0),floor+.99)];
+   // Shadow depth doesn't run the rock-flattening shader. Clip hidden cliff
+   // faces at street level, while scenery on this floor keeps its full height.
+   const clip=(y:number)=>floor===SURFACE?[]:[new T.Plane(new T.Vector3(0,-1,0),y)];
+   const rock=clip(floor),scenery=clip(floor+.99);
    for(const mesh of this.terr.children)if(mesh instanceof T.Mesh){
-    mesh.material.clippingPlanes=planes;mesh.material.clipShadows=true;
+    mesh.material.clippingPlanes=mesh===this.terrace?rock:scenery;mesh.material.clipShadows=true;
    }
   }
   const previous=this.machines;this.machines=new Map();
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
+  if(this.firstView){this.firstView=false;this.home();}
   for(const b of bs){
    const plot=!b.site&&b.kind==='farm'?farmPlot():undefined;
    const m=b.site?new T.Group():plot?.group??this.building(b.kind).clone();
@@ -929,6 +974,7 @@ export class Scene{
   for(const {x,z,y:base} of landCells){
    const i=z*W+x;
    const y=level!==SURFACE?level:bridge?spans.get(i)?.y??tops[i]:tops[i];
+   if(y>maxBuildLevel(x,z))continue;
    const p={x,y,z};
    if(level!==SURFACE&&(y<base||lookup(bs,p)||(!bridge&&!ground(bs,p))))continue;
    const why=validation(bs,p,tool,bricks,facing);

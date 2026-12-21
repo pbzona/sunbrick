@@ -39,7 +39,7 @@ export function groundHeight(x:number,z:number){
  const edge=continuingSlope?y-.10:Math.min(y-.48,scenicGround(x,z));
  return mix(edge,scenicGround(x,z),ease(.15,2.4,margin));
 }
-const surfaceColor=[0xb58e68,0xc2976d,0xcb9d73,0xc88f63,0xbd8056].map(n=>new T.Color(n));
+const surfaceColor=[0xa88360,0xb58e68,0xc2976d,0xcb9d73,0xc88f63,0xbd8056,0xb2734c].map(n=>new T.Color(n));
 const topHeight=(y:number)=>y-.012;
 /** Each stepped edge has one owner. Wall and cap use the same half-tile corners. */
 export function terraceMesh(){

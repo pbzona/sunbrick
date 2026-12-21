@@ -1,6 +1,5 @@
-import { elevation, inBounds, isStreamBank, landCells, MIN, SURFACE, W, H } from './land';
-export { elevation, isStreamBank, W, H, MIN, SURFACE } from './land';
-export const MAX=4;
+import { elevation, inBounds, isStreamBank, landCells, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, W, H } from './land';
+export { elevation, isStreamBank, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, W, H } from './land';
 export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
@@ -93,7 +92,7 @@ export const PHASES=[{label:'Dawn',hour:'07:00',sun:[1,.75,.18]},{label:'Noon',h
 export const key=(p:Pos)=>`${p.x},${p.y},${p.z}`;
 export const up=(p:Pos,n=1)=>({...p,y:p.y+n});
 export const sides=(p:Pos)=>[{...p,x:p.x-1},{...p,x:p.x+1},{...p,z:p.z-1},{...p,z:p.z+1}];
-export const inside=(p:Pos)=>inBounds(p.x,p.z)&&p.y>=MIN&&p.y<=MAX;
+export const inside=(p:Pos)=>inBounds(p.x,p.z)&&p.y>=MIN&&p.y<=maxBuildLevel(p.x,p.z);
 export const isVisibleAtCutaway=(y:number,level:number)=>level===SURFACE||y<=level;
 export const visibleBlocksAtCutaway=(bs:Block[],level:number)=>level===SURFACE?bs:bs.filter(b=>b.y<=level);
 export const cutawayPickable=(p:Pos,level:number)=>level===SURFACE?inBounds(p.x,p.z):inBounds(p.x,p.z)&&p.y===level&&p.y>=elevation(p.x,p.z);
@@ -241,8 +240,9 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
  const probe={...p,kind:t,facing};
  const cells=occupiedCells(probe),base=baseCells(probe);
  for(const c of cells){
-  if(c.y>MAX)return `The build limit is level ${MAX}.`;
-  if(!inside(c))return 'Choose a tile inside the grid.';
+  if(!inBounds(c.x,c.z)||c.y<MIN)return 'Choose a tile inside the grid.';
+  const ceil=maxBuildLevel(c.x,c.z);
+  if(c.y>ceil)return `The build limit above this terrace is level ${ceil}.`;
   if(c.y<elevation(c.x,c.z))return 'Solid terrain occupies this level.';
   if(lookup(bs,c))return 'A building already occupies this tile. Use Surface to build on its roof.';
   if(key(c)===key(camp))return 'Keep the settlement gate clear.';
@@ -271,7 +271,7 @@ function stairPort(bs:Block[],p:Pos){
  return null;
 }
 export function walkable(bs:Block[],p:Pos){
- if(p.x<0||p.x>=W||p.z<0||p.z>=H||p.y<elevation(p.x,p.z)||p.y>MAX+1)return false;
+ if(p.x<0||p.x>=W||p.z<0||p.z>=H||p.y<elevation(p.x,p.z)||p.y>maxBuildLevel(p.x,p.z)+1)return false;
  const block=lookup(bs,p),kind=block?.kind;
  if(block?.site)return ground(bs,p);
  return (!kind||kind==='stairs'||kind==='awning'||kind==='deck'||kind==='bridge')&&(ground(bs,p)||stairPort(bs,p)?.top===true);
@@ -316,8 +316,8 @@ function hit(o:number[],d:readonly number[],lo:number[],hi:number[]){
 }
 const terrainInShade=(o:number[],d:readonly number[])=>{
  // Only columns whose tops can reach the sun ray need an intersection test.
- if(o[1]>=2)return false;
- const span=(2-o[1])/d[1];
+ if(o[1]>=MAX_TERRAIN)return false;
+ const span=(MAX_TERRAIN-o[1])/d[1];
  const x0=Math.min(o[0],o[0]+d[0]*span)-.501,x1=Math.max(o[0],o[0]+d[0]*span)+.501;
  const z0=Math.min(o[2],o[2]+d[2]*span)-.501,z1=Math.max(o[2],o[2]+d[2]*span)+.501;
  for(let z=Math.max(0,Math.ceil(z0));z<=Math.min(H-1,Math.floor(z1));z++)for(let x=Math.max(0,Math.ceil(x0));x<=Math.min(W-1,Math.floor(x1));x++){
