@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,DRINK_RATION,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -74,6 +74,7 @@ test('cancelling a supplied plan returns its bricks without increasing lifetime 
 });
 
 const totalWater=(w:World)=>stock(w).water+w.agents.reduce((n,a)=>n+(a.cargo?.good==='water'?a.cargo.amount:0),0);
+const accountedWater=(w:World)=>totalWater(w)+w.waterDrunk;
 
 test('bank intake is reachable, draws finite water, hauls it to storage, and reports supply and refill',()=>{
  const w=newWorld(),intake=building(w,'intake');
@@ -103,12 +104,11 @@ test('zero stream flow stops refill and caps total water drawn to existing finit
  run(w,120);
  const remaining=w.facilities[id].supply??0;
  assert.equal(remaining,0);
- assert.equal(totalWater(w),6);
- assert.equal(stored(w,'water'),6);
+ assert.equal(accountedWater(w),6);
  // Additional time under zero flow never mints water.
  run(w,60);
  assert.equal(w.facilities[id].supply,0);
- assert.equal(totalWater(w),6);
+ assert.equal(accountedWater(w),6);
 });
 
 test('disconnecting the bank intake stops access and prevents further water drawing',()=>{
@@ -145,8 +145,8 @@ test('save and reload mid-haul preserves water stock, cargo, and basin supply wi
  assert.equal(totalWater(reloaded)+(reloaded.facilities[id].supply??0),beforeTotal);
  // Continue running after reload and verify strict conservation (no duplicated stock).
  run(reloaded,120);
- assert.equal(totalWater(reloaded)+(reloaded.facilities[id].supply??0),12);
- assert.equal(stored(reloaded,'water'),12);
+ assert.equal(accountedWater(reloaded)+(reloaded.facilities[id].supply??0),12);
+ assert.equal(stored(reloaded,'water')+reloaded.waterDrunk,12);
 });
 
 test('stream intakes can only be placed on the lowest southern bank',()=>{
@@ -158,17 +158,28 @@ test('stream intakes can only be placed on the lowest southern bank',()=>{
 
 test('cisterns accept deliveries up to capacity and never overflow when full',()=>{
  const w=newWorld(),tank=building(w,'cistern'),id=key(tank);
+ w.waterReserve=100;
  w.facilities[id].stock.water=CISTERN_CAPACITY-2;
  w.facilities[key(building(w,'intake'))].stock.water=8;
- run(w,90);
+ let maxVol=0;
+ for(let i=0;i<600;i++){
+  tick(w,.125);
+  const vol=w.facilities[id].stock.water;
+  assert.ok(vol<=CISTERN_CAPACITY,'cistern never exceeds capacity');
+  if(vol>maxVol)maxVol=vol;
+  if(vol===CISTERN_CAPACITY&&i>=240)break;
+ }
+ assert.equal(maxVol,CISTERN_CAPACITY);
  assert.equal(w.facilities[id].stock.water,CISTERN_CAPACITY);
  assert.equal(waterStored(w),CISTERN_CAPACITY);
  assert.equal(waterCapacity(w),CISTERN_CAPACITY);
  assert.equal(waterDays(w),CISTERN_CAPACITY/w.agents.length);
  assert.match(buildingStatus(w,tank),/24 \/ 24 water · 4\.0 days at current demand/);
  // Extra time with flowing stream cannot push a full tank past capacity.
- run(w,60);
- assert.equal(w.facilities[id].stock.water,CISTERN_CAPACITY);
+ for(let i=0;i<480;i++){
+  tick(w,.125);
+  assert.ok(w.facilities[id].stock.water<=CISTERN_CAPACITY);
+ }
 });
 
 test('withdrawals only pull from reachable cisterns and ignore isolated tanks',()=>{
@@ -392,13 +403,15 @@ test('drought stops stream replenishment, preserves cistern water, warns on low 
  run(w,96); // 1 full game day inside drought
  assert.equal(isDrought(w),true);
  assert.equal(w.facilities[intakeId].supply,0,'intake basin runs dry without refilling during drought');
- assert.equal(w.facilities[tankId].stock.water,12,'existing 6 cistern water preserved plus 6 drawn from intake');
- // With 12 water (2.0 days) and 1.0 day left in drought, warning clears!
+ assert.equal(w.facilities[tankId].stock.water+w.waterDrunk,12,'existing 6 cistern water preserved plus 6 drawn from intake');
+ // Refill cistern to 12 water (2.0 days) with 1.0 day left in drought: warning clears!
+ w.facilities[tankId].stock.water=12;
  assert.equal(droughtReserveWarning(w),'');
  // Staying dry for the rest of the drought never mints new basin supply.
+ const beforeDryWait=w.facilities[tankId].stock.water+w.waterDrunk;
  run(w,48);
  assert.equal(w.facilities[intakeId].supply,0);
- assert.equal(w.facilities[tankId].stock.water,12);
+ assert.equal(w.facilities[tankId].stock.water+w.waterDrunk,beforeDryWait);
  // Advance into temperate recovery after the drought: flow resumes and dry intake automatically refills.
  w.time=(drought.startDay+drought.duration-1)*24*HOUR+1;
  assert.equal(isDrought(w),false);
@@ -418,8 +431,8 @@ test('geckos have stable IDs, names, individual needs diverging by food and warm
  // Isolate gecko #1 on the unreachable eastern terrace (13, 1, 5) while gecko #0 stays near food and warm room on y=0.
  const connected=w.agents[0],isolated=w.agents[1];
  isolated.pos={x:13,y:1,z:5};isolated.job=undefined;isolated.route=[];
- connected.needs={hunger:50,rest:85,warmth:80,happiness:80};
- isolated.needs={hunger:50,rest:85,warmth:80,happiness:80};
+ connected.needs={hunger:50,thirst:85,rest:85,warmth:80,happiness:80};
+ isolated.needs={hunger:50,thirst:85,rest:85,warmth:80,happiness:80};
  // Run overnight (dusk) so hunger drops and warmth requires a reachable warm room.
  w.time=20*HOUR;
  run(w,24);
@@ -452,4 +465,51 @@ test('geckos have stable IDs, names, individual needs diverging by food and warm
  assert.ok(comp.agents[0].needs.hunger>90);
  assert.ok(comp.agents[1].needs.hunger<51);
  assert.equal(comp.facilities[key(depot)].stock.food,0);
+});
+
+test('thirsty gecko interrupts work to drink, deducts exact ration, and resumes or releases interrupted jobs safely',()=>{
+ const w=newWorld(),tank=building(w,'cistern'),tankId=key(tank),sitePos={x:5,y:0,z:6};
+ assert.equal(addSite(w,sitePos,'room',2),'');
+ w.streamFlow=0;w.facilities[key(building(w,'intake'))].supply=0;
+ w.facilities[tankId].stock.water=4;
+ // Give gecko 0 an active picked-up brick haul to the construction site, and gecko 1 an active work job at the clay pit.
+ const hauler=w.agents[0],worker=w.agents[1],pitId=key(building(w,'pit'));
+ hauler.pos={x:4,y:0,z:7};
+ hauler.cargo={good:'brick',amount:4};
+ hauler.job={type:'haul',from:key(building(w,'depot')),to:key(sitePos),good:'brick',amount:4,picked:true};
+ hauler.needs.thirst=40;
+ worker.pos={x:2,y:0,z:6};
+ worker.job={type:'work',at:pitId,left:3};
+ worker.needs.thirst=40;
+ for(let i=2;i<w.agents.length;i++)w.agents[i].needs.thirst=95;
+ tick(w,.125);
+ assert.equal(hauler.job?.type,'drink','thirsty hauler interrupts haul to seek water');
+ assert.equal(hauler.resumeJob?.type,'haul','picked-up haul is preserved to resume after drinking');
+ assert.equal(worker.job?.type,'drink','thirsty worker interrupts work to seek water');
+ // Run until both reach the cistern, drink, and hauler resumes delivering bricks.
+ run(w,30);
+ assert.equal(w.facilities[tankId].stock.water,4-2*DRINK_RATION,'exact 2 rations deducted');
+ assert.equal(w.waterDrunk,2*DRINK_RATION);
+ assert.ok(hauler.needs.thirst>75);
+ assert.ok(worker.needs.thirst>75);
+ assert.equal(hauler.cargo,undefined,'hauler safely delivered its carried bricks after drinking');
+ assert.equal(w.sites[key(sitePos)]?.delivered??4,4);
+});
+
+test('two thirsty geckos competing for the last water ration deduct exactly one ration and warn when nobody can drink',()=>{
+ const w=newWorld(),tank=building(w,'cistern'),tankId=key(tank);
+ w.streamFlow=0;w.facilities[key(building(w,'intake'))].supply=0;
+ w.facilities[tankId].stock.water=DRINK_RATION; // Exactly 1 last ration left!
+ // Place two thirsty geckos at different distances from the cistern at (7,0,7); keep others hydrated.
+ const first=w.agents[0],second=w.agents[1];
+ first.pos={x:7,y:0,z:8};first.job=undefined;first.route=[];first.needs.thirst=35;
+ second.pos={x:4,y:0,z:8};second.job=undefined;second.route=[];second.needs.thirst=35;
+ for(let i=2;i<w.agents.length;i++)w.agents[i].needs.thirst=95;
+ run(w,15);
+ assert.equal(w.facilities[tankId].stock.water,0,'tank stops at exact 0, never negative');
+ assert.equal(w.waterDrunk,DRINK_RATION,'exactly one ration consumed across both competitors');
+ assert.ok(first.needs.thirst>70,'closer gecko drank the last ration');
+ assert.ok(second.needs.thirst<35,'second gecko did not receive free water');
+ assert.equal(canAnyGeckoDrink(w),false);
+ assert.match(drinkingWaterWarning(w),/No reachable drinking water/);
 });

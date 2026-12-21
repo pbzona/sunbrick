@@ -160,8 +160,9 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 .work-chip[data-tone="high"] {color:var(--active);background:#deeddf}
 .work-chip[data-tone="ok"] {color:var(--ink);background:var(--well)}
 .work-chip[data-tone="low"] {color:#913b1f;background:#f9e3ce}
-.need-bars {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:5px}
+.need-bars {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-top:5px}
 .need-bar {display:flex;align-items:center;gap:4px;color:var(--muted)}
+.need-bar:nth-child(2) i[data-low="false"] {color:var(--water)}
 .need-bar em {font:600 11px/1 var(--mono)}
 .need-bar i {flex:1;height:5px;border-radius:1px;background:#e1ddce;color:#52816a}
 .need-bar i::after {content:"";display:block;width:clamp(0%,var(--v),100%);height:100%;background:currentColor;border-radius:inherit}
