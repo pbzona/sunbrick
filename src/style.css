@@ -125,7 +125,25 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 .layer {height:36px;display:flex;align-items:center;gap:5px;padding:0 4px 0 6px;border-left:1px solid var(--line);color:var(--muted);pointer-events:auto}
 .layer svg {width:16px;height:16px}
 .layer select {height:31px;max-width:103px;background:transparent;border:0;color:var(--ink);font-size:12px}
-.layer select option {background:var(--face)}
+.layer select option {background:var(--face);color:var(--ink)}
+#layer-wrap[data-cutaway="true"] {background:var(--active);color:var(--face);border-color:transparent;border-radius:4px}
+#layer-wrap[data-cutaway="true"] select {max-width:none;color:inherit;font-weight:650;font-variant-numeric:tabular-nums}
+#layer-wrap[data-cutaway="true"] select:focus-visible {outline-color:var(--face);outline-offset:0}
+.viewtools .cutaway-reset {margin-left:2px;min-height:34px;padding-inline:10px;color:var(--active);background:var(--well);border-color:var(--rim)}
+.viewtools .cutaway-reset:hover {background:var(--hover);border-color:var(--active)}
+@media(min-width:801px) and (max-width:960px){
+ .viewtools:has(.layer[data-cutaway="true"]) {bottom:calc(var(--bottom) + 68px)}
+ .viewtools:has(.layer[data-cutaway="true"]) + .sun-panel {bottom:calc(var(--bottom) + 120px);max-height:calc(100% - var(--top) - var(--bottom) - 172px)}
+}
+@media(max-width:800px){
+ .viewtools .cutaway-reset {min-height:29px;font-size:11px}
+}
+@media(max-width:520px){
+ .viewtools:has(.layer[data-cutaway="true"]) {display:grid;grid-template-columns:auto 1fr}
+ #layer-wrap[data-cutaway="true"] {grid-area:2/1/3/-1;justify-content:center;padding-inline:3px}
+ #layer-wrap[data-cutaway="true"] svg {display:none}
+ .viewtools:has(.layer[data-cutaway="true"]) + .sun-panel {top:calc(var(--top) + 161px);max-height:calc(100% - var(--top) - var(--bottom) - 225px)}
+}
 .build-wrap {position:absolute;left:50%;bottom:var(--bottom);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;z-index:5;width:max-content;max-width:calc(100% - 2 * var(--gutter))}
 .build-dock {display:flex;align-items:center;gap:3px;padding:5px;pointer-events:auto}
 .dock-tab {min-width:68px;height:50px;padding:4px 8px;border-radius:4px;background:transparent;display:grid;align-content:center;justify-items:center;gap:4px;transition:background .13s}

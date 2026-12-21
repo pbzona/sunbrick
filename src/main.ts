@@ -60,7 +60,7 @@ $('app').innerHTML=`
    <nav class="build-dock plate" aria-label="Build categories">${categories.map(c=>`<button class="dock-tab" data-category="${c.id}" type="button" aria-controls="build-tray" aria-expanded="false">${icon(c.icon)}<span>${c.name}</span></button>`).join('')}<span class="dock-rule"></span><button class="dock-tab utility" data-tool="inspect" type="button" title="Inspect (V)">${icon('inspect')}<span>Inspect</span></button><button class="dock-tab utility" data-tool="remove" type="button" title="Reclaim (X)">${icon('remove')}<span>Reclaim</span></button></nav>
   </div>
   <div class="site-label"><strong>Sunbrick</strong><div id="tile-legend" class="tile-legend" hidden><i></i> Terrain <i></i> Roof <i></i> Blocked</div></div>
-  <div class="viewtools plate" role="group" aria-label="Map and build levels"><button id="overlay" class="square sun-toggle" title="Sun map and forecast (H toggles overlay)" aria-label="Sun map and forecast" aria-controls="sun-panel" aria-expanded="false">${icon('sun')}</button><label class="layer">${icon('layers')}<select id="floor" aria-label="Build level"><option value="${SURFACE}">Surface</option>${Array.from({length:MAX-MIN+1},(_,i)=>`<option value="${i+MIN}">Level ${i+MIN}</option>`).join('')}</select></label></div>
+  <div class="viewtools plate" role="group" aria-label="Map and build levels"><button id="overlay" class="square sun-toggle" title="Sun map and forecast (H toggles overlay)" aria-label="Sun map and forecast" aria-controls="sun-panel" aria-expanded="false">${icon('sun')}</button><label class="layer" id="layer-wrap">${icon('layers')}<select id="floor" aria-label="Elevation cutaway"><option value="${SURFACE}">Full view</option>${Array.from({length:MAX-MIN+1},(_,i)=>{const lv=MAX-i;return `<option value="${lv}">Cutaway ≤ L${lv}</option>`;}).join('')}</select></label><button id="cutaway-reset" class="soft-button cutaway-reset" type="button" title="Restore full view" hidden>Full</button></div>
   <section id="sun-panel" class="popover plate sun-panel" aria-label="Sun map and forecast" hidden><div class="popover-head"><div><span id="forecast-mode" class="kicker"></span><h2>Sun map &amp; forecast</h2></div><button class="square small" data-close="sun" aria-label="Close sun map">${icon('close')}</button></div><div id="phases" class="phases"><button data-phase="-1">Live</button>${PHASES.map((p,i)=>`<button data-phase="${i}">${p.label}</button>`).join('')}</div><div class="sun-foot"><button id="sun-tint" class="soft-button" aria-pressed="false">Show sun overlay</button><span>Preview doesn’t change time.</span></div><div class="ledger-label">Active conditions <span id="active-weather-name"></span></div><ul id="weather-effects" class="weather-effects"></ul><div class="ledger-label">Sun vs. shade <span>Daytime rates</span></div><dl class="metrics sun-effects"><div><dt>Cistern evaporation</dt><dd>1.9/d sun · 0.5/d shade</dd></div><div><dt>Food plot growth</dt><dd>100% sun · 55% shade</dd></div><div><dt>Drying rack speed</dt><dd>100% sun · 34% shade</dd></div><div><dt>Sun wall storage</dt><dd>Charges sun · cools shade</dd></div></dl><div class="ledger-label">Seasonal forecast <span id="forecast-status"></span></div><ul id="forecast-list" class="forecast-list"></ul></section>
   <section id="colony-lost" class="colony-lost plate" role="alertdialog" aria-labelledby="colony-lost-title" hidden><span class="kicker">SETTLEMENT FALLEN</span><h2 id="colony-lost-title">No settlers remain</h2><p id="colony-lost-detail"></p><button id="restart-colony" class="soft-button" type="button">${icon('reset')} Start a fresh colony</button></section>
  </div>
@@ -368,7 +368,7 @@ $('gecko-list').onclick=e=>{
  const row=(e.target as HTMLElement).closest<HTMLElement>('.gecko-row[data-gecko]');
  if(row)selectGecko(Number(row.dataset.gecko),true);
 };
-function startFreshColony(){world=restartColony();setPopup(null);selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);hover=null;previewPhase=-1;floor=SURFACE;$<HTMLSelectElement>('floor').value=String(SURFACE);setSpeed(1);redraw(true);choose('inspect');}
+function startFreshColony(){world=restartColony();setPopup(null);selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);hover=null;previewPhase=-1;setFloor(SURFACE);setSpeed(1);redraw(true);choose('inspect');}
 $('reset').onclick=()=>{if(!window.confirm('Start a fresh colony? This replaces the current settlement.'))return;startFreshColony();};
 $('restart-colony').onclick=()=>startFreshColony();
 document.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach(el=>el.onclick=()=>{erasePath=el.dataset.brush==='erase';placement();});
@@ -386,7 +386,15 @@ document.querySelectorAll<HTMLButtonElement>('[data-category]').forEach(el=>el.o
  if(categoryOf(tool)?.id!==next&&tool!=='inspect'){selected=null;choose('inspect',false);}
  setCategory(next);
 });
-$('floor').onchange=e=>{floor=Number((e.target as HTMLSelectElement).value);hover=null;redraw(true);placement();updateHUD();};
+function setFloor(next:number){
+ floor=next;
+ $<HTMLSelectElement>('floor').value=String(floor);
+ $('cutaway-reset').hidden=floor===SURFACE;
+ $('layer-wrap').dataset.cutaway=String(floor!==SURFACE);
+ hover=null;redraw(true);placement();updateHUD();
+}
+$('floor').onchange=e=>setFloor(Number((e.target as HTMLSelectElement).value));
+$('cutaway-reset').onclick=()=>setFloor(SURFACE);
 $('water-reserve').onchange=e=>{world.waterReserve=Math.max(0,Number((e.target as HTMLSelectElement).value)||0);save();updateHUD();};
 $('shift-hours').onchange=e=>{world.shiftHours=Math.max(4,Math.min(22,Number((e.target as HTMLSelectElement).value)||12));save();updateHUD();};
 $('cold-fuel-toggle').onclick=()=>{world.coldFuelBackup=!world.coldFuelBackup;save();updateHUD();};
@@ -407,7 +415,10 @@ window.addEventListener('keydown',e=>{
  const k=e.key.toUpperCase();
  if(k===' '){e.preventDefault();setSpeed(speed?0:beforePause);return;}
  if(e.repeat)return;const t=tools.find(t=>keys[t]===k);if(t){setPopup(null);choose(t);}
- if(k==='R')changeFacing(e.shiftKey?-1:1);if(k==='Q')orbit(-Math.PI/4);if(k==='E')orbit(Math.PI/4);if(k==='H')toggleSunTint();if(k==='ESCAPE'){if(popup){setPopup(null,true);return;}selected=null;choose('inspect');}});
+ if(k==='R')changeFacing(e.shiftKey?-1:1);if(k==='Q')orbit(-Math.PI/4);if(k==='E')orbit(Math.PI/4);if(k==='H')toggleSunTint();
+ if(e.key==='['){setFloor(floor===SURFACE?MAX:Math.max(MIN,floor-1));}
+ if(e.key===']'){setFloor(floor===SURFACE?SURFACE:floor>=MAX?SURFACE:floor+1);}
+ if(k==='ESCAPE'){if(popup){setPopup(null,true);return;}if(floor!==SURFACE){setFloor(SURFACE);return;}selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);choose('inspect');}});
 window.addEventListener('pagehide',save);
 if(scene){
  const canvas=scene.renderer.domElement;let drag:{id:number;x:number;y:number;ox:number;oy:number;move:boolean;pan:boolean;click:boolean;paint:boolean}|null=null;
@@ -480,4 +491,4 @@ function loop(t:number){
  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-if(test)Object.assign(window,{sunbrick:{state:()=>({world,tool,facing,speed,selected,selectedAgentId,followAgent,openCategory,popup,previewPhase,overlay}),selectGecko:(id:number|null)=>selectGecko(id),camera:()=>scene?{x:scene.target.x,z:scene.target.z,az:scene.az,zoom:scene.zoom}:null,advance:(seconds:number)=>{for(let i=0;i<Math.round(seconds*8);i++)tick(world,.125);redraw(true);updateHUD();placement();},tile:(x:number,y:number,z:number)=>{const r=stage.getBoundingClientRect(),p=scene!.project(x,y,z);return {x:Math.round(r.x+p.x),y:Math.round(r.y+p.y)};}}});
+if(test)Object.assign(window,{sunbrick:{state:()=>({world,tool,facing,speed,floor,selected,selectedAgentId,followAgent,openCategory,popup,previewPhase,overlay}),setFloor:(lv:number)=>setFloor(lv),selectGecko:(id:number|null)=>selectGecko(id),camera:()=>scene?{x:scene.target.x,z:scene.target.z,az:scene.az,zoom:scene.zoom}:null,advance:(seconds:number)=>{for(let i=0;i<Math.round(seconds*8);i++)tick(world,.125);redraw(true);updateHUD();placement();},tile:(x:number,y:number,z:number)=>{const r=stage.getBoundingClientRect(),p=scene!.project(x,y,z);return {x:Math.round(r.x+p.x),y:Math.round(r.y+p.y)};}}});

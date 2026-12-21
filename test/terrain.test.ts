@@ -4,8 +4,8 @@ import { H, W } from '../src/sim';
 import { canyonStream, channel, groundHeight, terraceMesh } from '../src/terrain';
 
 import { landCells, START_H, START_W } from '../src/land';
-import { addSite, newWorld, reach, tick } from '../src/economy';
-import { elevation, ground, key, lit, paths, validation, type Block } from '../src/sim';
+import { addSite, newWorld, paintTrail, reach, tick, trailsOf } from '../src/economy';
+import { SURFACE, elevation, ground, key, lit, paths, validation, isVisibleAtCutaway, visibleBlocksAtCutaway, cutawayPickable, type Block } from '../src/sim';
 import { trailCheck } from '../src/trails';
 
 test('terrace caps and wall edges use exact tile corners at their measured terrain level',()=>{
@@ -68,4 +68,26 @@ test('the stream lies above its bed and below both banks',()=>{
   assert.ok(groundHeight(x,z+6)>y);
  }
  stream.geometry.dispose();stream.material.dispose();
+});
+
+test('cutaway filters higher floors and negative levels without changing simulation or sunlight',()=>{
+ const w=newWorld();
+ // Add an upper-floor room on top of the starter deck at (3, 0, 2) to create a hidden street underneath.
+ const upperRoom:Block={x:3,y:1,z:2,kind:'room',facing:2};
+ w.blocks=[...w.blocks,upperRoom];
+ const sunBefore=lit(w.blocks,{x:3,y:0,z:2},1,.07);
+ // Cutting away to Level 0 hides Level 1 geometry and leaves the street under the deck pickable & editable.
+ assert.equal(isVisibleAtCutaway(1,0),false);
+ assert.equal(isVisibleAtCutaway(0,0),true);
+ assert.equal(visibleBlocksAtCutaway(w.blocks,0).some(b=>b.y>0),false);
+ assert.equal(cutawayPickable({x:3,y:0,z:2},0),true);
+ assert.equal(paintTrail(w,[{x:3,y:0,z:2}]).count,1,'can lay path under roof/deck at cutaway level 0');
+ assert.ok(trailsOf(w)[key({x:3,y:0,z:2})]);
+ // Cutting away to negative levels (-1, -2) hides level 0+ blocks and allows valid lower-bench tiles while rejecting solid rock.
+ assert.equal(visibleBlocksAtCutaway(w.blocks,-2).every(b=>b.y<=-2),true);
+ assert.equal(cutawayPickable({x:3,y:-2,z:11},-2),true,'lower south bench is pickable at level -2');
+ assert.equal(cutawayPickable({x:5,y:-2,z:5},-2),false,'solid underground rock at y=0 is not pickable at level -2');
+ // Restoring full view (SURFACE) restores all blocks and sunlight/simulation stay completely unchanged.
+ assert.equal(visibleBlocksAtCutaway(w.blocks,SURFACE).length,w.blocks.length);
+ assert.equal(lit(w.blocks,{x:3,y:0,z:2},1,.07),sunBefore,'cutaway never alters real sunlight calculations');
 });

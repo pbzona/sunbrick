@@ -1,4 +1,4 @@
-import { elevation, inBounds, isStreamBank, landCells, MIN, W, H } from './land';
+import { elevation, inBounds, isStreamBank, landCells, MIN, SURFACE, W, H } from './land';
 export { elevation, isStreamBank, W, H, MIN, SURFACE } from './land';
 export const MAX=4;
 export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'intake'|'cistern';
@@ -22,6 +22,9 @@ export const key=(p:Pos)=>`${p.x},${p.y},${p.z}`;
 export const up=(p:Pos,n=1)=>({...p,y:p.y+n});
 export const sides=(p:Pos)=>[{...p,x:p.x-1},{...p,x:p.x+1},{...p,z:p.z-1},{...p,z:p.z+1}];
 export const inside=(p:Pos)=>inBounds(p.x,p.z)&&p.y>=MIN&&p.y<=MAX;
+export const isVisibleAtCutaway=(y:number,level:number)=>level===SURFACE||y<=level;
+export const visibleBlocksAtCutaway=(bs:Block[],level:number)=>level===SURFACE?bs:bs.filter(b=>b.y<=level);
+export const cutawayPickable=(p:Pos,level:number)=>level===SURFACE?inBounds(p.x,p.z):inBounds(p.x,p.z)&&p.y===level&&p.y>=elevation(p.x,p.z);
 export const camp={x:5,y:0,z:8};
 export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:5,y:0,z:3,kind:'kiln',fixed:true}];
 export const IRRIGATION_RANGE=3;

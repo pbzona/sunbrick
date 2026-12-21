@@ -4,7 +4,7 @@ import { CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,e
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,SURFACE,elevation,ground,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,SURFACE,isVisibleAtCutaway,cutawayPickable,elevation,ground,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 const fogNear=32,fogFar=76;
 // Tint targets for daylight and dusk, with horizon colors ordered by phase.
@@ -236,6 +236,8 @@ function gecko(c:number){
 }
 export class Scene{
  stream=canyonStream();
+ private cutHeight=new T.Uniform(Infinity);
+ private canopy=new T.MeshStandardMaterial({color:0x96d2bf,transparent:true,opacity:.14,depthWrite:false});
  selectedAgentId:number|null=null;
  private agentRing=new T.Mesh(new T.RingGeometry(.33,.394,48),new T.MeshBasicMaterial({color:0x42e3cc,transparent:true,opacity:.94,depthWrite:false,toneMapped:false}));
  scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
@@ -245,19 +247,41 @@ export class Scene{
  overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
+  this.renderer.localClippingEnabled=true;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
   this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.zone,this.trailMesh,this.trailGhost,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
   this.agentRing.rotation.x=-Math.PI/2;this.agentRing.renderOrder=6;this.agentRing.visible=false;
   this.scene.add(this.agentRing);
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-14,right:14,top:14,bottom:-14,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
   this.land();batch(this.terr);
+  // Scenery shares the building palette until batched. Isolate its materials
+  // before applying local clipping; keep the terrain's sediment shaders intact.
+  for(const mesh of this.terr.children)if(mesh instanceof T.Mesh)mesh.material=mesh.material.clone();
+  for(const surface of [canyonSurface(),terraceMesh()]){
+   // Three's clipping chunk and the sediment shader both declare `plane`.
+   const earth=surface.material.onBeforeCompile;
+   surface.material.onBeforeCompile=(shader,renderer)=>{
+    earth(shader,renderer);
+    // Terrace caps are recessed .012, so the next floor's cap would survive
+    // the .99 clip. Flatten solid rock into a muted section below the street.
+    shader.uniforms.cutHeight=this.cutHeight;
+    shader.vertexShader=`uniform float cutHeight;\n`+shader.vertexShader.replace('#include <project_vertex>',`
+     if(transformed.y>cutHeight){
+      transformed.y=cutHeight-.025;
+      vColor.rgb*=vec3(0.54,0.62,0.68);
+     }
+     #include <project_vertex>`);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','{\n#include <clipping_planes_fragment>\n}');
+   };
+   this.terr.add(surface);
+  }
   this.population(6);
   this.setPhase(2);new ResizeObserver(()=>this.resize()).observe(host);this.resize();
  }
  land(){
   const g=this.terr;
   this.scene.fog=new T.Fog(0xc89a79,fogNear,fogFar);
-  this.scene.add(canyonSurface(),this.stream,terraceMesh());
+  this.scene.add(this.stream);
   for(let x=0;x<W;x++)for(let z=0;z<H;z++){
    for(let k=0;k<3;k++){const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;const m=part(g,rock,px,elevation(x,z)-.008,pz,.025+rng()*.052,.009,.018+rng()*.026,k===0?0xb68a63:0xd8af86);m.castShadow=false;}
   }
@@ -350,36 +374,46 @@ export class Scene{
  pick(cx:number,cy:number,bs:Block[],tool:Tool,level:number):Pos|null{
   const b=this.renderer.domElement.getBoundingClientRect();this.ray.setFromCamera(new T.Vector2((cx-b.left)/b.width*2-1,1-(cy-b.top)/b.height*2),this.camera);
   const ray=this.ray.ray,out=new T.Vector3(),lo=new T.Vector3(),hi=new T.Vector3(),box=new T.Box3(lo,hi);
-  let groundTile:Pos|null=null,rockDistance=Infinity;
-  for(const tile of landCells){
+  const cutting=level!==SURFACE;
+  let groundTile:Pos|null=null,dist=Infinity;
+  // In cutaway the exact edit plane replaces the stepped terrain raycast.
+  // Higher cliffs must not occlude the street, even when orbiting behind one.
+  if(!cutting)for(const tile of landCells){
    const {x,y,z}=tile;
    lo.set(x-.5,MIN-1.42,z-.5);hi.set(x+.5,y,z+.5);
    const p=ray.intersectBox(box,out);if(!p)continue;
    const distance=ray.origin.distanceToSquared(p);
-   if(distance<rockDistance){rockDistance=distance;groundTile=p.y>=y-.001?tile:null;}
+   if(distance<dist){dist=distance;groundTile=p.y>=y-.001?tile:null;}
   }
-  if(level!==SURFACE){
-   const h=tool==='remove'||tool==='inspect'?level+.38:level;
-   const p=ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-h),out);
-   if(!p||ray.origin.distanceToSquared(p)>rockDistance+.01)return null;
-   const tile=this.inGrid(Math.round(p.x),level,Math.round(p.z));
-   return tile&&tile.y>=elevation(tile.x,tile.z)?tile:null;
-  }
-  let selected:Block|undefined,dist=rockDistance;
-  for(const bl of bs){
+  let selected:Block|undefined;
+  if(!cutting||tool==='inspect'||tool==='remove')for(const bl of bs){
+   if(cutting&&bl.y!==level)continue;
    const {x,y,z}=bl;
    lo.set(x-.48,y,z-.48);hi.set(x+.48,y+(bl.site?.29:height(bl.kind)),z+.48);
    const p=ray.intersectBox(box,out);if(p&&ray.origin.distanceToSquared(p)<dist){dist=ray.origin.distanceToSquared(p);selected=bl;}
+  }
+  if(cutting){
+   if(selected)return {x:selected.x,y:level,z:selected.z};
+   const p=ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),-level),out);
+   if(!p)return null;
+   const tile={x:Math.round(p.x),y:level,z:Math.round(p.z)};
+   return cutawayPickable(tile,level)?tile:null;
   }
   if(selected){
    const top={x:selected.x,y:selected.y+1,z:selected.z}, roof=!selected.site&&META[selected.kind].roof;
    return (tool==='path'&&roof||tool==='inspect'&&roof&&!!this.lastTrails?.[key(top)]||isBuild(tool))?top:{x:selected.x,y:selected.y,z:selected.z};
   }
-  return groundTile; 
+  return groundTile;
  }
- inGrid(x:number,y:number,z:number){return x>=0&&z>=0&&x<W&&z<H?{x,y,z}:null;}
  rebuild(bs:Block[],phase:number,overlay:boolean,floor:number){
-  if(this.blocks!==bs)this.previewId=undefined;
+  if(this.blocks!==bs||this.level!==floor)this.previewId=undefined;
+  if(this.level!==floor){
+   this.cutHeight.value=floor===SURFACE?Infinity:floor;
+   const planes=floor===SURFACE?[]:[new T.Plane(new T.Vector3(0,-1,0),floor+.99)];
+   for(const mesh of this.terr.children)if(mesh instanceof T.Mesh){
+    mesh.material.clippingPlanes=planes;mesh.material.clipShadows=true;
+   }
+  }
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   for(const b of bs){
    const plot=!b.site&&b.kind==='farm'?farmPlot():undefined;
@@ -410,7 +444,16 @@ export class Scene{
     }
     if(items.length||plot)this.industry.set(key(b),{kind:b.kind,items,basin,plot});
    }
-   m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));this.objects.add(m);if(floor!==SURFACE&&b.y>floor)m.visible=false;
+   if(!b.site&&b.y===floor&&(b.kind==='deck'||b.kind==='awning')){
+    // Leave the supports solid; ghost only the overhead pieces. The shared
+    // canopy material lives for the scene, not for each rebuilt instance.
+    for(const mesh of m.children)if(mesh instanceof T.Mesh){
+     if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();
+     if(mesh.geometry.boundingBox.min.y>.5){mesh.material=this.canopy;mesh.castShadow=false;}
+    }
+   }
+   m.visible=isVisibleAtCutaway(b.y,floor);
+   m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));this.objects.add(m);
   }
   const gridPts:number[]=[];
   for(const {x,y,z} of landCells){
@@ -425,10 +468,10 @@ export class Scene{
    const colors=[0xffdb90,0x456471];const combined=[[],[]] as number[][];
    const tile=(x:number,y:number,z:number,h:number,s:number)=>{const a=combined[s],d=.444; a.push(x-d,y+h,z-d,x-d,y+h,z+d,x+d,y+h,z+d,x-d,y+h,z-d,x+d,y+h,z+d,x+d,y+h,z-d);};
    for(let z=0;z<H;z++)for(let x=0;x<W;x++){
-    const y=elevation(x,z);const here=lookup(bs,{x,y,z});if(!here&&(floor===SURFACE||floor===y))tile(x,y,z,.024,lit(bs,{x,y,z},phase,.07)?0:1);
+    const y=elevation(x,z);const here=lookup(bs,{x,y,z});if(!here&&isVisibleAtCutaway(y,floor))tile(x,y,z,.024,lit(bs,{x,y,z},phase,.07)?0:1);
    }
    for(const b of bs){
-    if(b.site||(floor!==SURFACE&&b.y>floor))continue;
+    if(b.site||!isVisibleAtCutaway(b.y,floor))continue;
     if(META[b.kind].roof)tile(b.x,b.y,b.z,1.006,lit(bs,b,phase)?0:1);
     else if(b.kind==='cistern'||b.kind==='farm'||b.kind==='rack'){
      // Sample at the working surface, but draw above the whole model.
@@ -465,7 +508,7 @@ export class Scene{
   // All meshes in this group own their baked geometry and share palette materials.
   this.trailMesh.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});this.trailMesh.clear();
   for(const p of Object.values(trails)){
-   if(level!==SURFACE&&p.y>level)continue;
+   if(!isVisibleAtCutaway(p.y,level))continue;
    const {x,y,z}=p,h=y+.034,upper=y>elevation(x,z);
    const trim=upper?0x806e58:0x8e6248,color=upper?0xb3a084:0xaf8665;
    slab(this.trailMesh,x,h,z,.64,.016,.64,trim);
@@ -503,7 +546,7 @@ export class Scene{
   const id=p?`${key(p)}/${tool}/${valid}/${facing}/${status?.low}/${status?.high}`:'';if(id===this.previewId)return;this.previewId=id;
   freeOverlay(this.ghost);
   this.shell.traverse(o=>{if(o instanceof T.Mesh&&!Array.isArray(o.material))o.material.dispose();});this.shell.clear();
-  if(!p)return;
+  if(!p||!isVisibleAtCutaway(p.y,this.level))return;
   const color=valid?0xffe9b5:0xff8977;
   const floor=(x:number,y:number,z:number,size:number,c:number)=>{
    const d=size/2,pts=[new T.Vector3(x-d,y,z-d),new T.Vector3(x+d,y,z-d),new T.Vector3(x+d,y,z+d),new T.Vector3(x-d,y,z+d)];
@@ -589,8 +632,8 @@ export class Scene{
   for(let i=0;i<this.settlers;i++){
    const worker=workers[i];if(!worker)continue;const a=this.agents[i],p=worker.pos,q=worker.route[0]??p;
    const active=worker.route.length>0, step=active?Math.min(.999,worker.step+(moving?fraction*1.25:0)):0;
-   a.g.visible=this.level===SURFACE||Math.min(p.y,q.y)<=this.level;
    const pt=sampleWalk(this.blocks,p,q,step),wiggle=active&&moving?Math.sin(t*15+i):0;
+   a.g.visible=this.level===SURFACE||pt.y<=this.level+.05;
    a.g.position.set(pt.x,pt.y+Math.abs(wiggle)*.022,pt.z);
    if(worker.id===this.selectedAgentId&&a.g.visible){
     this.agentRing.visible=true;
