@@ -38,7 +38,7 @@ $('app').innerHTML=`
   <section id="ledger-panel" class="popover plate ledger-panel" aria-label="Colony ledger" hidden>
    <div class="popover-head"><div><span class="kicker">SETTLEMENT</span><h2>Colony ledger</h2></div><button class="square small" data-close="ledger" aria-label="Close colony ledger">${icon('close')}</button></div><p id="notice"></p>
    <div class="ledger-label">Brickworks <span id="lifetime"></span></div><div id="chain" class="chain"></div>
-   <div class="ledger-label">Settlement <span id="housing"></span></div><dl class="metrics"><div><dt>Food in store</dt><dd id="food-days"></dd></div><div><dt>Water in store</dt><dd id="water-store"></dd></div><div><dt><label for="water-reserve">Drinking reserve</label></dt><dd><select id="water-reserve" class="reserve-select" aria-label="Drinking water reserve"><option value="0">None (0)</option><option value="6">6 water</option><option value="12">12 water</option><option value="18">18 water</option><option value="24">24 water</option></select></dd></div><div><dt>Backup hearth fuel</dt><dd><button id="cold-fuel-toggle" class="soft-button fuel-toggle" type="button" aria-pressed="false">Off</button></dd></div><div><dt>Warm beds last night</dt><dd id="warmth"></dd></div><div><dt>Construction plans</dt><dd id="plans"></dd></div></dl>
+   <div class="ledger-label">Settlement <span id="housing"></span></div><dl class="metrics"><div><dt>Food in store</dt><dd id="food-days"></dd></div><div><dt>Water in store</dt><dd id="water-store"></dd></div><div><dt><label for="water-reserve">Drinking reserve</label></dt><dd><select id="water-reserve" class="reserve-select" aria-label="Drinking water reserve"><option value="0">None (0)</option><option value="6">6 water</option><option value="12">12 water</option><option value="18">18 water</option><option value="24">24 water</option></select></dd></div><div><dt><label for="shift-hours">Work shift</label></dt><dd><select id="shift-hours" class="reserve-select" aria-label="Daily work shift length"><option value="10">10h · Light</option><option value="14">14h · Standard</option><option value="18">18h · Overtime</option><option value="20">20h · Heavy</option></select></dd></div><div><dt>Backup hearth fuel</dt><dd><button id="cold-fuel-toggle" class="soft-button fuel-toggle" type="button" aria-pressed="false">Off</button></dd></div><div><dt>Warm beds last night</dt><dd id="warmth"></dd></div><div><dt>Construction plans</dt><dd id="plans"></dd></div></dl>
    <div class="ledger-label">Settlers <span id="morale-avg"></span></div><ul id="gecko-list" class="gecko-list"></ul>
   </section>
   <section id="menu-panel" class="popover plate menu-panel" aria-label="Camera and controls" hidden>
@@ -64,7 +64,7 @@ $('app').innerHTML=`
   <section id="colony-lost" class="colony-lost plate" role="alertdialog" aria-labelledby="colony-lost-title" hidden><span class="kicker">SETTLEMENT FALLEN</span><h2 id="colony-lost-title">No settlers remain</h2><p id="colony-lost-detail"></p><button id="restart-colony" class="soft-button" type="button">${icon('reset')} Start a fresh colony</button></section>
  </div>
 </main>`;
-const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v9';
+const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v10';
 let world=newWorld();
 if(!test){const saved=deserializeWorld(localStorage.getItem(STORE));if(saved)world=saved;}
 let speed=test?0:1, beforePause=1, tool:Tool='inspect',facing:Facing=2,floor=SURFACE,previewPhase=-1,overlay=false;
@@ -177,6 +177,7 @@ function updateHUD(){
  $('settler-count').textContent=String(world.agents.length);$('lifetime').textContent=`${world.produced} fired`;
  $('notice').textContent=world.notice;$('food-days').textContent=`${foodDays(world).toFixed(1)} days`;$('water-store').textContent=`${fmtQty(wVol)} / ${wCap} · ${wDays.toFixed(1)} days`;
  $<HTMLSelectElement>('water-reserve').value=String(world.waterReserve);
+ $<HTMLSelectElement>('shift-hours').value=String(world.shiftHours);
  const fuelBtn=$('cold-fuel-toggle');
  fuelBtn.setAttribute('aria-pressed',String(world.coldFuelBackup));
  fuelBtn.textContent=world.coldFuelBackup?'On · burns brushwood':'Off';
@@ -303,6 +304,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-category]').forEach(el=>el.o
 });
 $('floor').onchange=e=>{floor=Number((e.target as HTMLSelectElement).value);hover=null;redraw(true);placement();updateHUD();};
 $('water-reserve').onchange=e=>{world.waterReserve=Math.max(0,Number((e.target as HTMLSelectElement).value)||0);save();updateHUD();};
+$('shift-hours').onchange=e=>{world.shiftHours=Math.max(4,Math.min(22,Number((e.target as HTMLSelectElement).value)||12));save();updateHUD();};
 $('cold-fuel-toggle').onclick=()=>{world.coldFuelBackup=!world.coldFuelBackup;save();updateHUD();};
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(el=>el.onclick=()=>setSpeed(Number(el.dataset.speed)));
 document.querySelectorAll<HTMLButtonElement>('.phases [data-phase]').forEach(el=>el.onclick=()=>{previewPhase=Number(el.dataset.phase);redraw(true);updateHUD();placement();});

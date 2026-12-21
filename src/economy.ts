@@ -15,15 +15,17 @@ export const IRRIGATION_COST=1, FARM_DRY_RATE=1/18;
 const BINS=32;
 export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, moisture?:number, supply?:number};
 export type Site={delivered:number,progress:number,priority:boolean};
-export type Job={type:'haul',from:string,to:string,good:Good,amount:number,picked:boolean}|{type:'work',at:string,left:number}|{type:'drink',at:string};
+export const ROOM_BEDS=6, DEFAULT_SHIFT_HOURS=14;
+export type Job={type:'haul',from:string,to:string,good:Good,amount:number,picked:boolean}|{type:'work',at:string,left:number}|{type:'drink',at:string}|{type:'eat',at:string}|{type:'socialize',at:string,left:number}|{type:'sleep',at:string};
+export type RoutinePhase='work'|'evening'|'sleep';
 export type GeckoNeeds={hunger:number,thirst:number,rest:number,warmth:number,happiness:number};
 export type GeckoCrisis={hunger:number,thirst:number,warmth:number};
 export type ShortageCause='hunger'|'thirst'|'exposure';
 export type ShortageStage='ok'|'warning'|'impaired'|'critical';
 export type ShortageAlert={agentId:number,name:string,cause:ShortageCause,stage:ShortageStage,hoursLeft:number};
 export type DeathRecord={id:number,name:string,cause:ShortageCause,day:number};
-export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,trailVersion?:number,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds,crisis:GeckoCrisis};
-export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
+export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,trailVersion?:number,homeKey?:string,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds,crisis:GeckoCrisis};
+export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,shiftHours:number,streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
 const GECKO_NAMES=['Taro','Sora','Bram','Kipa','Nori','Pebble','Milo','Tessa','Roko','Luma','Cinder','Oren','Kestrel','Piko','Sable','Bina','Dune','Kova','Yarrow','Mica','Tala','Flint'] as const;
 export const geckoNameForId=(id:number)=>{
  const base=GECKO_NAMES[id%GECKO_NAMES.length],cycle=Math.floor(id/GECKO_NAMES.length);
@@ -89,11 +91,15 @@ export function geckoNeedSummary(a:Agent){
  const alert=geckoShortage(a);
  if(alert?.stage==='critical')return `${pct}% work · Critical ${shortageCauseLabel(alert.cause)} (${Math.max(.1,alert.hoursLeft).toFixed(1)}h)`;
  if(a.job?.type==='drink')return `${pct}% work · Seeking water`;
+ if(a.job?.type==='eat')return `${pct}% work · Eating`;
+ if(a.job?.type==='socialize')return `${pct}% work · Socializing`;
+ if(a.job?.type==='sleep')return `${pct}% work · Sleeping`;
  const {hunger,thirst,rest,warmth}=a.needs,issues:string[]=[];
  if(thirst<40)issues.push(thirst<15?'Dehydrated':'Thirsty');
  if(hunger<40)issues.push(hunger<15?'Starving':'Hungry');
  if(warmth<40)issues.push(warmth<15?'Freezing':'Cold');
  if(rest<35)issues.push(rest<15?'Exhausted':'Tired');
+ if(!a.homeKey)issues.push('Homeless');
  if(issues.length)return `${pct}% work · ${issues.join(', ')}`;
  return pct>100?`${pct}% work · Thriving`:`${pct}% work · Steady`;
 }
@@ -111,8 +117,9 @@ export function newWorld():World{
  ];
  const starterTrail=[pos(5,0,8),pos(5,0,7),pos(5,0,6),pos(4,0,6)];
  const starterPos=[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]];
- const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z))),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
+ const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z))),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
  for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
+ assignHomes(w);
  return w;
 }
 export function serializeWorld(w:World){return JSON.stringify(w);}
@@ -121,7 +128,7 @@ export function deserializeWorld(raw:string|null):World|null{
  try{
   const saved=JSON.parse(raw) as World|null;
   if(!saved||!Array.isArray(saved.blocks)||!Array.isArray(saved.agents)||!Array.isArray(saved.deaths)||!saved.facilities||!saved.sites)return null;
-  if(!Number.isFinite(saved.time)||!Number.isFinite(saved.streamFlow)||!Number.isFinite(saved.waterReserve)||!Number.isFinite(saved.waterDrunk)||!Number.isFinite(saved.waterEvaporated)||!Number.isFinite(saved.fuelBurnedForHeat)||typeof saved.coldFuelBackup!=='boolean'||!Number.isFinite(saved.nextAgentId))return null;
+  if(!Number.isFinite(saved.time)||!Number.isFinite(saved.shiftHours)||!Number.isFinite(saved.streamFlow)||!Number.isFinite(saved.waterReserve)||!Number.isFinite(saved.waterDrunk)||!Number.isFinite(saved.waterEvaporated)||!Number.isFinite(saved.fuelBurnedForHeat)||typeof saved.coldFuelBackup!=='boolean'||!Number.isFinite(saved.nextAgentId))return null;
   if(!saved.blocks.some(b=>b.kind==='depot'&&b.fixed))return null;
   for(const a of saved.agents){
    if(!Number.isFinite(a?.id)||typeof a.name!=='string'||!a.needs||!a.crisis)return null;
@@ -139,6 +146,14 @@ export function deserializeWorld(raw:string|null):World|null{
 }
 export const day=(w:World)=>Math.floor(w.time/(24*HOUR))+1;
 export const hour=(w:World)=>w.time/HOUR%24;
+export const shiftHoursSinceDawn=(w:World)=>(hour(w)-7+24)%24;
+export const routinePhase=(w:World):RoutinePhase=>{
+ const h=shiftHoursSinceDawn(w),shift=Math.max(4,Math.min(22,w.shiftHours));
+ if(h<shift)return 'work';
+ return h<Math.min(22.5,shift+2)?'evening':'sleep';
+};
+export const isWorkHour=(w:World)=>routinePhase(w)==='work';
+export const isOvertime=(w:World)=>isWorkHour(w)&&shiftHoursSinceDawn(w)>=DEFAULT_SHIFT_HOURS;
 export const phaseAt=(h:number)=>h>=7&&h<10?0:h>=10&&h<14?1:h>=14&&h<19?2:3;
 export const phase=(w:World)=>phaseAt(hour(w));
 export type WeatherKind='temperate'|'cold'|'drought'|'heatwave'|'sandstorm';
@@ -337,7 +352,7 @@ export function remove(w:World,p:Pos){
   c.water=0;
  }
  storeAtCamp(w,c);
- w.blocks=w.blocks.filter(x=>key(x)!==id);delete w.facilities[id];delete w.sites[id];pruneTrails(w);return '';
+ w.blocks=w.blocks.filter(x=>key(x)!==id);delete w.facilities[id];delete w.sites[id];pruneTrails(w);assignHomes(w);return '';
 }
 function assignPath(w:World,a:Agent,n:Nav,target:string){const r=route(w,n,a.pos,target);if(!r)return false;a.route=r.slice(1);a.step=0;a.trailVersion=w.trailVersion??0;return true;}
 function reserves(w:World){const from:Record<string,number>={},to:Record<string,number>={},busy=new Set<string>();
@@ -348,7 +363,30 @@ const canWork=(b:Block,f:Facility)=>b.kind==='pit'?f.stock.clay<12:b.kind==='bru
 const jobTime=(b:Block)=>b.site?2.6:b.kind==='brush'?3.6:b.kind==='farm'?5:b.kind==='pit'?3.4:b.kind==='intake'?3.2:2.2;
 const MAX_CARRY:Stock={clay:4,green:4,fuel:2,brick:4,food:4,water:4};
 const sourceFor:Record<Good,Block['kind'][]>= {clay:['pit'],fuel:['brush'],green:['rack'],brick:['kiln'],food:['farm'],water:['intake']};
+function assignRoutine(w:World,a:Agent,n:Nav,mode:'evening'|'sleep'){
+ if(a.cargo){
+  const targets=a.cargo.good==='water'?cisterns(w,true).filter(b=>(w.facilities[key(b)]?.stock.water??0)<CISTERN_CAPACITY):complete(w).filter(b=>b.kind==='depot'&&reach(w,b));
+  const d=targets.find(b=>assignPath(w,a,n,key(b)));
+  if(d){a.job={type:'haul',from:'',to:key(d),...a.cargo,picked:true};return true;}
+ }
+ if(mode==='evening'){
+  if(a.needs.hunger<=58){
+   const foodDepot=complete(w).find(b=>b.kind==='depot'&&reach(w,b)&&(w.facilities[key(b)]?.stock.food??0)>=1&&assignPath(w,a,n,key(b)));
+   if(foodDepot){a.job={type:'eat',at:key(foodDepot)};return true;}
+  }
+  const socialSpots=complete(w).filter(b=>(b.kind==='nursery'||b.kind==='depot'||b.kind==='room')&&reach(w,b));
+  const spot=socialSpots[a.id%Math.max(1,socialSpots.length)];
+  if(spot&&assignPath(w,a,n,key(spot))){a.job={type:'socialize',at:key(spot),left:3.5};return true;}
+  return false;
+ }
+ if(a.homeKey&&n.byKey.get(a.homeKey)?.kind==='room'&&!n.byKey.get(a.homeKey)?.site&&assignPath(w,a,n,a.homeKey)){
+  a.job={type:'sleep',at:a.homeKey};return true;
+ }
+ return false;
+}
 function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
+ const mode=routinePhase(w);
+ if(mode!=='work'){assignRoutine(w,a,n,mode);return;}
  const depots=complete(w).filter(b=>b.kind==='depot'&&reach(w,b));
  if(a.cargo){
   const targets=a.cargo.good==='water'?cisterns(w,true).filter(b=>(w.facilities[key(b)]?.stock.water??0)<CISTERN_CAPACITY):depots;
@@ -374,7 +412,7 @@ function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
   if(b.kind==='rack')demand(b,'clay',8,70);
   if(b.kind==='kiln'){demand(b,'green',8,76);demand(b,'fuel',3,72);}
   if(b.kind==='cistern')demand(b,'water',CISTERN_CAPACITY,waterStored(w,true)<waterDemandPerDay(w)*2?68:44,true);
-  if(b.kind==='depot'){demand(b,'food',22,w.hungry?105:stored(w,'food')<w.agents.length*2?91:62,true);demand(b,'brick',BINS,56,true);demand(b,'clay',8,30,true);demand(b,'fuel',6,29,true);}
+  if(b.kind==='depot'){demand(b,'food',28,w.hungry?105:stored(w,'food')<w.agents.length*2?91:62,true);demand(b,'brick',BINS,56,true);demand(b,'clay',8,30,true);demand(b,'fuel',6,29,true);}
   if(!r.busy.has(id)&&canWork(b,f)){
    const score=b.kind==='kiln'?79:b.kind==='rack'?74:b.kind==='farm'?(stored(w,'food')<w.agents.length*2?92:55):b.kind==='intake'?(stored(w,'water')<w.agents.length*2?54:34):b.kind==='pit'?47:45;
    offers.push({score,first:id,j:{type:'work',at:id,left:jobTime(b)}});
@@ -455,6 +493,21 @@ function advance(w:World,a:Agent,dt:number,n:Nav){
   if(!assignDrink(w,a,n))resumeInterruptedJob(w,a,n);
   return;
  }
+ if(j.type==='eat'){
+  const f=w.facilities[j.at];
+  if(f&&f.stock.food>=1){f.stock.food-=1;a.needs.hunger=clamp100(a.needs.hunger+48);}
+  a.job=undefined;return;
+ }
+ if(j.type==='socialize'){
+  j.left-=dt;
+  a.needs.happiness=clamp100(a.needs.happiness+1.8*dt);
+  if(j.left<=0||routinePhase(w)!=='evening')a.job=undefined;
+  return;
+ }
+ if(j.type==='sleep'){
+  if(routinePhase(w)!=='sleep'||a.homeKey!==j.at)a.job=undefined;
+  return;
+ }
  if(j.type==='work'){
   j.left-=dt*factor;if(w.sites[j.at])w.sites[j.at].progress=Math.min(jobTime(n.byKey.get(j.at)!),Math.max(0,jobTime(n.byKey.get(j.at)!)-j.left));
   if(j.left<=0){finishWork(w,j.at);a.job=undefined;}return;
@@ -518,14 +571,44 @@ function releaseAgentOnDeath(w:World,a:Agent,cause:ShortageCause){
   }
   a.cargo=undefined;
  }
- a.job=undefined;a.resumeJob=undefined;a.route=[];a.step=0;
+ a.homeKey=undefined;a.job=undefined;a.resumeJob=undefined;a.route=[];a.step=0;
  w.deaths.push({id:a.id,name:a.name,cause,day:day(w)});
 }
+export function assignHomes(w:World){
+ const n=nav(w),rooms=complete(w).filter(b=>b.kind==='room');
+ const counts=new Map<string,number>(rooms.map(r=>[key(r),0]));
+ const areaCache=new Map<string,Set<string>>();
+ const areaOf=(a:Agent):{has(k:string):boolean}=>{
+  if(n.reachable.has(key(a.pos)))return n.reachable;
+  const k=key(a.pos);let area=areaCache.get(k);
+  if(!area){area=componentFrom(w.blocks,a.pos);areaCache.set(k,area);}
+  return area;
+ };
+ // Keep existing valid reachable home assignments first.
+ for(const a of w.agents){
+  if(!a.homeKey)continue;
+  const b=n.byKey.get(a.homeKey),used=counts.get(a.homeKey)??ROOM_BEDS;
+  if(b&&!b.site&&b.kind==='room'&&used<ROOM_BEDS&&canReachBlock(w.blocks,areaOf(a),b)){
+   counts.set(a.homeKey,used+1);
+  }else a.homeKey=undefined;
+ }
+ // Assign any homeless geckos to the nearest reachable room with an open bed.
+ for(const a of w.agents){
+  if(a.homeKey)continue;
+  const area=areaOf(a);
+  const open=rooms.filter(r=>(counts.get(key(r))??ROOM_BEDS)<ROOM_BEDS&&canReachBlock(w.blocks,area,r));
+  if(!open.length)continue;
+  open.sort((x,y)=>(Math.abs(x.x-a.pos.x)+Math.abs(x.z-a.pos.z)+Math.abs(x.y-a.pos.y)*2)-(Math.abs(y.x-a.pos.x)+Math.abs(y.z-a.pos.z)+Math.abs(y.y-a.pos.y)*2));
+  const chosen=key(open[0]);
+  a.homeKey=chosen;
+  counts.set(chosen,(counts.get(chosen)??0)+1);
+ }
+}
+export const roomOccupants=(w:World,b:Block)=>w.agents.filter(a=>a.homeKey===key(b));
 function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel:number,heatLevel:number,warmThreshold:number){
- const bs=complete(w);
+ assignHomes(w);
+ const bs=complete(w),mode=routinePhase(w),overtime=isOvertime(w);
  const foodDepots=bs.filter(b=>b.kind==='depot');
- const rooms=bs.filter(b=>b.kind==='room');
- const roomBeds=new Map<string,number>(rooms.map(r=>[key(r),6]));
  const areaCache=new Map<string,Set<string>>();
  const areaOf=(a:Agent):{has(k:string):boolean}=>{
   if(n.reachable.has(key(a.pos)))return n.reachable;
@@ -538,6 +621,9 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel
  const survivors:Agent[]=[];
  const fallen:{name:string,cause:ShortageCause}[]=[];
  for(const a of w.agents){
+  // Clear off-duty routines when work shift starts; clear non-cargo work when off-duty starts.
+  if(mode==='work'&&(a.job?.type==='sleep'||a.job?.type==='socialize'||a.job?.type==='eat'))a.job=undefined;
+  else if(mode!=='work'&&(a.job?.type==='work'||(a.job?.type==='haul'&&!a.job.picked))){a.job=undefined;a.route=[];a.step=0;}
   const area=areaOf(a);
   const {needs,crisis}=a;
   // Individual hunger: drains ~48/day (1 meal = +48 hunger = 1 food/gecko/day).
@@ -557,15 +643,10 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel
   const thirstMult=heatLevel>0&&sun?1+.35*heatLevel*heatRelief:1;
   needs.thirst=clamp100(needs.thirst-.5*thirstMult*dt);
   if(needs.thirst<=THIRST_SEEK_THRESHOLD&&a.job?.type!=='drink')assignDrink(w,a,n);
-  // Individual warmth: depends on whether THIS gecko can reach an available warm room bed.
-  const hasWarmBed=rooms.some(r=>{
-   const rk=key(r),beds=roomBeds.get(rk)??0;
-   if(beds<=0||!canReachBlock(w.blocks,area,r))return false;
-   if((w.facilities[rk]?.heat??0)<warmThreshold)return false;
-   roomBeds.set(rk,beds-1);
-   return true;
-  });
-  const hasAnyRoom=hasWarmBed||rooms.some(r=>canReachBlock(w.blocks,area,r));
+  // Individual warmth: depends on whether THIS gecko's assigned home is warm.
+  const home=a.homeKey?n.byKey.get(a.homeKey):undefined;
+  const hasWarmBed=!!home&&!home.site&&home.kind==='room'&&(w.facilities[a.homeKey!]?.heat??0)>=warmThreshold;
+  const hasAnyRoom=!!home&&!home.site&&home.kind==='room';
   if(hasWarmBed)warmCount++;
   const warmDelta=hasWarmBed
    ? (sun?1.2:.9)
@@ -573,10 +654,12 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel
     ? (coldLevel>0?-coldLevel*.55:.35)
     : -(1.2+coldLevel*.7);
   needs.warmth=clamp100(needs.warmth+warmDelta*dt);
-  // Individual rest: active work tires a gecko; heatwaves raise outdoor fatigue unless shaded.
-  const working=!!a.job&&a.job.type!=='drink';
+  // Individual rest: active work tires a gecko (overtime drains rest 2.2x faster); sleeping at home recovers fastest.
+  const sleepingAtHome=a.job?.type==='sleep'&&a.route.length===0&&hasAnyRoom;
+  const working=a.job?.type==='work'||a.job?.type==='haul';
   const fatigueMult=heatLevel>0&&sun?1+.45*heatLevel*heatRelief:1;
-  const restDelta=working?(sun?-.32*fatigueMult:-.48):(hasAnyRoom?1.9:1.1);
+  const overtimeMult=overtime?2.2:1;
+  const restDelta=sleepingAtHome?3.0:working?-.32*fatigueMult*overtimeMult:mode==='sleep'?(hasAnyRoom?2.1:.8):(hasAnyRoom?1.2:.7);
   needs.rest=clamp100(needs.rest+restDelta*dt);
   // Individual happiness: smoothly follows this gecko's personal needs.
   const targetHappy=clamp100(needs.hunger*.3+needs.thirst*.25+needs.warmth*.25+needs.rest*.2);
@@ -705,7 +788,7 @@ export function tick(w:World,dt:number){
  if(was===3&&p===0&&hour(w)>prior)dawn(w);
  updateGeckoNeeds(w,dt,routeMap,sun,p,coldLevel,heatLevel,warmThreshold);
  for(const a of w.agents)advance(w,a,dt,routeMap);
- for(const a of w.agents)if(!a.job&&a.needs.rest>=20)assign(w,a,nav(w),reserves(w));
+ for(const a of w.agents)if(!a.job&&(!isWorkHour(w)||a.needs.rest>=20))assign(w,a,nav(w),reserves(w));
 }
 export const fmtQty=(n:number)=>{const r=Math.round(n*10)/10;return Number.isInteger(r)?String(r):r.toFixed(1);};
 export const intakeRefillPerHour=(w:World)=>effectiveStreamFlow(w)*INTAKE_REFILL_RATE*HOUR;
@@ -740,7 +823,10 @@ export const buildingStatus=(w:World,b:Block)=>{
   const buf=homeNearby?(f.heat>=16?'buffering adjacent home':'too cool to buffer home'):'place beside a room to buffer nights';
   return `${Math.round(f.heat)} / 130 warmth · ${state} · ${buf}`;
  }
- if(b.kind==='room')return `${Math.round(f.heat)} warmth stored · 6 beds`;
+ if(b.kind==='room'){
+  const occ=roomOccupants(w,b);
+  return `${Math.round(f.heat)} warmth · ${occ.length} / ${ROOM_BEDS} beds${occ.length?` (${occ.map(a=>a.name).join(', ')})`:''}`;
+ }
  if(b.kind==='nursery')return lit(complete(w),b,2)?'Afternoon sun · no growth bonus':'Afternoon shade · supports one extra newcomer per day';
  if(b.kind==='farm'){
   if(f.stock.food>0)return `${f.stock.food} food ready to haul`;

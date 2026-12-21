@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -159,6 +159,7 @@ test('stream intakes can only be placed on the lowest southern bank',()=>{
 test('cisterns accept deliveries up to capacity and never overflow when full',()=>{
  const w=newWorld(),tank=building(w,'cistern'),id=key(tank);
  w.time=20*HOUR; // dusk: zero evaporation so exact full capacity is cleanly observable
+ w.shiftHours=16; // workers stay on shift at 20:00 so deliveries run during dusk
  w.waterReserve=100;
  w.facilities[id].stock.water=CISTERN_CAPACITY-2;
  w.facilities[key(building(w,'intake'))].stock.water=8;
@@ -793,4 +794,48 @@ test('cold snaps drain heat faster and burn backup brushwood when enabled, resto
  run(rec,18);
  assert.equal(rec.fuelBurnedForHeat,0,'backup fuel stops burning during temperate recovery');
  assert.ok(Math.abs(rec.facilities[homeId].heat-ctrl.facilities[homeId].heat)<.05);
+});
+
+test('geckos get assigned reachable homes, reassign on removal, follow off-duty routines while kilns fire unattended, and lose rest on overtime',()=>{
+ const w=newWorld(),home=building(w,'room'),homeId=key(home);
+ assert.equal(roomOccupants(w,home).length,6,'all 6 starting geckos assigned to starting room');
+ assert.match(buildingStatus(w,home),/6 \/ 6 beds/);
+ // Build a second reachable room, then remove the first room: geckos must immediately reassign to the second room!
+ const secondHome:Block={x:5,y:0,z:6,kind:'room',facing:2};
+ w.blocks=[...w.blocks,secondHome];
+ w.facilities[key(secondHome)]={stock:blank(),drying:0,firing:0,heat:50};
+ assert.equal(remove(w,home),'');
+ assert.equal(roomOccupants(w,secondHome).length,6,'removing old home immediately triggers reassignment to remaining reachable room');
+ // Removing the last room leaves geckos homeless with no dangling homeKey.
+ assert.equal(remove(w,secondHome),'');
+ assert.ok(w.agents.every(a=>a.homeKey===undefined));
+ // Verify off-duty evening (eat + socialize) and sleep routines, AND kilns keep firing unattended overnight!
+ const routine=newWorld(),kilnId=key(building(routine,'kiln'));
+ routine.time=21.2*HOUR; // Evening (after 14h standard shift 07:00-21:00)
+ routine.facilities[kilnId].firing=5;
+ routine.agents[0].needs.hunger=55;
+ routine.agents[1].needs.hunger=95;
+ assert.equal(routinePhase(routine),'evening');
+ assert.equal(isWorkHour(routine),false);
+ let sawEat=false,sawSocial=false,sawSleep=false;
+ for(let i=0;i<240;i++){
+  tick(routine,.125);
+  sawEat ||= routine.agents.some(a=>a.job?.type==='eat');
+  sawSocial ||= routine.agents.some(a=>a.job?.type==='socialize');
+  sawSleep ||= routine.agents.some(a=>a.job?.type==='sleep');
+ }
+ assert.ok(sawEat,'hungry off-duty geckos go eat during evening');
+ assert.ok(sawSocial,'fed off-duty geckos socialize during evening');
+ assert.ok(sawSleep,'geckos go sleep at assigned homes during sleep hours');
+ assert.equal(routine.facilities[kilnId].firing,0,'kiln finishes firing unattended overnight');
+ assert.ok(routine.produced>=4,'unattended kiln produces fired bricks overnight');
+ // Overtime (18h shift) reduces rest compared to standard (14h shift).
+ const std=newWorld(),ot=newWorld();
+ std.shiftHours=14;ot.shiftHours=18;
+ std.time=ot.time=22*HOUR; // 22:00 is off-duty for 14h shift, overtime work for 18h shift
+ assert.equal(isOvertime(std),false);
+ assert.equal(isOvertime(ot),true);
+ run(std,14);run(ot,14);
+ const avgRest=(world:World)=>world.agents.reduce((n,a)=>n+a.needs.rest,0)/world.agents.length;
+ assert.ok(avgRest(ot)<avgRest(std)-5,'overtime shift significantly reduces gecko rest');
 });
