@@ -6,6 +6,14 @@ import { landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
 import { W,H,MIN,SURFACE,elevation,ground,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
+const fogNear=32,fogFar=76;
+// Tint targets for daylight and dusk, with horizon colors ordered by phase.
+const weatherLight={
+ cold:{sun:[0xbad9ff,0x91bcff],sky:[0xa5c6ef,0x829fd3],haze:[0x9caec1,0xb2c9dd,0xacb5c4,0x455d80],direct:-.09,ambient:.04},
+ drought:{sun:[0xffcc72,0xe1b7a2],sky:[0xffc184,0xc59e96],haze:[0xd59569,0xefbc78,0xe28c52,0x915e56],direct:.18,ambient:-.06},
+ heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
+ sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
+};
 export const height=(kind:Block['kind'])=>(({intake:.82,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
@@ -244,7 +252,7 @@ export class Scene{
  }
  land(){
   const g=this.terr;
-  this.scene.fog=new T.Fog(0xc89a79,32,76);
+  this.scene.fog=new T.Fog(0xc89a79,fogNear,fogFar);
   this.scene.add(canyonSurface(),this.stream,terraceMesh());
   for(let x=0;x<W;x++)for(let z=0;z<H;z++){
    for(let k=0;k<3;k++){const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;const m=part(g,rock,px,elevation(x,z)-.008,pz,.025+rng()*.052,.009,.018+rng()*.026,k===0?0xb68a63:0xd8af86);m.castShadow=false;}
@@ -281,17 +289,21 @@ export class Scene{
   this.sun.intensity=[2.25,2.55,2.7,.55][p];
   this.sun.color.setHex([0xffc48e,0xffe9cb,0xffbf81,0xa7b7f9][p]);
   this.hemi.color.setHex(p===3?0xabb6ee:0xffe3c3);this.hemi.intensity=p===3?1.6:2.08;
-  this.scene.fog?.color.setHex([0xc69a80,0xd7af89,0xcf9677,0x6b6884][p]);
+  const fog=this.scene.fog;
+  fog?.color.setHex([0xc69a80,0xd7af89,0xcf9677,0x6b6884][p]);
+  if(fog instanceof T.Fog){
+   // Keep the near terrace readable while dust softens the far canyon.
+   const dust=this.weather?.kind==='sandstorm'?this.weather.severity:0;
+   fog.near=fogNear-5*dust;fog.far=fogFar-10*dust;
+  }
   if(!this.weather)return;
-  const cold=this.weather.kind==='cold',night=p===3,strength=.18+.14*this.weather.severity;
-  const sun=cold?(night?0x91bcff:0xbad9ff):(night?0xe1b7a2:0xffcc72);
-  const sky=cold?(night?0x829fd3:0xa5c6ef):(night?0xc59e96:0xffc184);
-  const haze=cold?[0x9caec1,0xb2c9dd,0xacb5c4,0x455d80]:[0xd59569,0xefbc78,0xe28c52,0x915e56];
-  this.sun.color.lerp(new T.Color(sun),strength);
-  this.hemi.color.lerp(new T.Color(sky),strength);
-  this.scene.fog?.color.lerp(new T.Color(haze[p]),strength);
-  this.sun.intensity*=1+strength*(cold?-.09:.18);
-  this.hemi.intensity*=1+strength*(cold?.04:-.06);
+  const light=weatherLight[this.weather.kind],night=p===3?1:0,strength=.18+.14*this.weather.severity;
+  this.sun.color.lerp(new T.Color(light.sun[night]),strength);
+  this.hemi.color.lerp(new T.Color(light.sky[night]),strength);
+  fog?.color.lerp(new T.Color(light.haze[p]),strength);
+  const glare=this.weather.kind==='heatwave'&&(p===0||p===3)?.35:1;
+  this.sun.intensity*=1+strength*light.direct*glare;
+  this.hemi.intensity*=1+strength*light.ambient;
  }
  population(settlers:number){
   this.settlers=Math.min(18,settlers);

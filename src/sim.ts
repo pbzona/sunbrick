@@ -112,7 +112,7 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
  const o=[p.x,p.y+sensor,p.z];
  if(terrainInShade(o,d))return false;
  return !bs.some(b=>{
-  if(b.site||(key(b)===key(p)&&sensor>.1)||['stairs','rack','farm','pit','brush','intake'].includes(b.kind))return false;
+  if(b.site||(key(b)===key(p)&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','intake'].includes(b.kind))return false;
   const low=b.kind==='awning'?.68:.02, high=b.kind==='awning'?.79:1, side=b.kind==='awning'?.49:.47;
   return hit(o,d,[b.x-side,b.y+low,b.z-side],[b.x+side,b.y+high,b.z+side]);
  });

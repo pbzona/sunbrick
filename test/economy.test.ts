@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -699,4 +699,98 @@ test('shade conserves water in equal tanks over one day while sun walls store da
  run(sunWorld,10*HOUR);
  run(shadeWorld,10*HOUR);
  assert.ok(sunWorld.facilities[key(homePos)].heat>shadeWorld.facilities[key(homePos)].heat+10,'home next to sun-charged wall stays much warmer overnight than home next to shaded wall');
+});
+
+test('heatwaves raise thirst and outdoor fatigue with shade relief, then recover in temperate weather',()=>{
+ const sched=weatherSchedule(6);
+ const hw=sched.find(e=>e.kind==='heatwave')!;
+ const ctrl=newWorld(),hot=newWorld(),shaded=newWorld();
+ // Place a single working gecko on an open sunlit tile vs under an awning (shade relief).
+ const setup=(w:World,atDay:number,withAwning:boolean)=>{
+  w.time=((atDay-1)*24+15)*HOUR; // afternoon sun
+  w.agents=[w.agents[0]];
+  const a=w.agents[0];
+  a.pos={x:2,y:0,z:6}; // standing right at the clay pit door working
+  a.job={type:'work',at:key(building(w,'pit')),left:30};
+  a.route=[];a.needs={hunger:90,thirst:90,rest:90,warmth:85,happiness:85};
+  if(withAwning){
+   // Shade sail directly over the worker's tile blocks afternoon sun at sensor .35!
+   const shade:Block={x:2,y:0,z:6,kind:'awning',facing:2};
+   w.blocks=[...w.blocks,shade];
+   w.facilities[key(shade)]={stock:blank(),drying:0,firing:0,heat:50};
+  }
+ };
+ setup(ctrl,1,false); // temperate control
+ setup(hot,hw.startDay,false); // exposed heatwave
+ setup(shaded,hw.startDay,true); // shaded heatwave
+ assert.equal(isHeatwave(hot),true);
+ assert.ok(activeWeatherEffects(hot).some(t=>/shade/i.test(t)));
+ run(ctrl,12);run(hot,12);run(shaded,12);
+ assert.ok(hot.agents[0].needs.thirst<ctrl.agents[0].needs.thirst-2,'heatwave raises thirst vs temperate control');
+ assert.ok(hot.agents[0].needs.rest<ctrl.agents[0].needs.rest-1,'heatwave raises outdoor fatigue vs temperate control');
+ assert.ok(shaded.agents[0].needs.thirst>hot.agents[0].needs.thirst+1,'shade relieves heatwave thirst');
+ assert.ok(shaded.agents[0].needs.rest>hot.agents[0].needs.rest+.5,'shade relieves heatwave fatigue');
+ // Temperate recovery after the heatwave restores normal drain rate.
+ const rec=newWorld();
+ setup(rec,hw.startDay+hw.duration,false);
+ assert.equal(isHeatwave(rec),false);
+ run(rec,12);
+ assert.ok(Math.abs(rec.agents[0].needs.thirst-ctrl.agents[0].needs.thirst)<.05,'post-heatwave recovery matches temperate control');
+});
+
+test('sandstorms slow travel and solar drying compared to temperate control and recover afterward',()=>{
+ const sched=weatherSchedule(6);
+ const storm=sched.find(e=>e.kind==='sandstorm')!;
+ const prep=(atDay:number)=>{
+  const w=newWorld();
+  w.time=((atDay-1)*24+15)*HOUR; // afternoon sun
+  w.facilities[key(building(w,'rack'))].drying=.001;
+  w.agents=[w.agents[0]];
+  const a=w.agents[0];
+  a.pos={x:0,y:0,z:8};
+  a.route=[{x:1,y:0,z:8},{x:2,y:0,z:8},{x:3,y:0,z:8},{x:4,y:0,z:8},{x:5,y:0,z:8}];
+  a.job={type:'work',at:key(building(w,'depot')),left:5};
+  a.needs={hunger:95,thirst:95,rest:95,warmth:90,happiness:90};
+  return w;
+ };
+ const ctrl=prep(1),sand=prep(storm.startDay),rec=prep(storm.startDay+storm.duration);
+ assert.equal(isSandstorm(sand),true);
+ assert.ok(activeWeatherEffects(sand).some(t=>/slows walking/i.test(t)));
+ run(ctrl,2);run(sand,2);run(rec,2);
+ const progress=(w:World)=>w.agents[0].pos.x+w.agents[0].step;
+ assert.ok(progress(sand)<progress(ctrl)-.5,'sandstorm slows travel vs temperate control');
+ assert.ok(wRackDrying(sand)<wRackDrying(ctrl)-.5,'sandstorm slows solar drying vs temperate control');
+ assert.ok(Math.abs(progress(rec)-progress(ctrl))<.05,'travel speed recovers in temperate weather');
+ assert.ok(Math.abs(wRackDrying(rec)-wRackDrying(ctrl))<.05,'solar drying recovers in temperate weather');
+ function wRackDrying(w:World){return w.facilities[key(building(w,'rack'))].drying;}
+});
+
+test('cold snaps drain heat faster and burn backup brushwood when enabled, restoring normal heat in recovery',()=>{
+ const sched=weatherSchedule(6);
+ const severeCold=sched[4]; // Cycle 5 severe cold snap
+ assert.equal(severeCold.kind,'cold');
+ const noFuel=newWorld(),withFuel=newWorld(),ctrl=newWorld();
+ const homeId=key(building(noFuel,'room')),depotId=key(building(noFuel,'depot'));
+ for(const w of [noFuel,withFuel,ctrl]){
+  w.facilities[homeId].heat=30;
+  w.facilities[depotId].stock.fuel=6;
+ }
+ noFuel.time=withFuel.time=((severeCold.startDay-1)*24+20)*HOUR;
+ ctrl.time=20*HOUR; // temperate night control
+ withFuel.coldFuelBackup=true;
+ assert.ok(activeWeatherEffects(withFuel).some(t=>/Backup hearth fuel ON/i.test(t)));
+ run(noFuel,18);run(withFuel,18);run(ctrl,18);
+ assert.ok(noFuel.facilities[homeId].heat<ctrl.facilities[homeId].heat-8,'cold snap drains heat faster than temperate night');
+ assert.ok(withFuel.fuelBurnedForHeat>=1,'backup fuel burned brushwood during cold snap');
+ assert.ok(withFuel.facilities[depotId].stock.fuel<6,'fuel deducted from reachable storehouse');
+ assert.ok(withFuel.facilities[homeId].heat>noFuel.facilities[homeId].heat+15,'backup fuel keeps home warm during cold snap');
+ // Temperate recovery after the cold snap does NOT burn backup fuel.
+ const rec=newWorld();
+ rec.time=((severeCold.startDay+severeCold.duration-1)*24+20)*HOUR;
+ rec.coldFuelBackup=true;
+ rec.facilities[homeId].heat=30;
+ rec.facilities[depotId].stock.fuel=6;
+ run(rec,18);
+ assert.equal(rec.fuelBurnedForHeat,0,'backup fuel stops burning during temperate recovery');
+ assert.ok(Math.abs(rec.facilities[homeId].heat-ctrl.facilities[homeId].heat)<.05);
 });

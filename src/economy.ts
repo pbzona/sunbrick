@@ -23,7 +23,7 @@ export type ShortageStage='ok'|'warning'|'impaired'|'critical';
 export type ShortageAlert={agentId:number,name:string,cause:ShortageCause,stage:ShortageStage,hoursLeft:number};
 export type DeathRecord={id:number,name:string,cause:ShortageCause,day:number};
 export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,trailVersion?:number,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds,crisis:GeckoCrisis};
-export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
+export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
 const GECKO_NAMES=['Taro','Sora','Bram','Kipa','Nori','Pebble','Milo','Tessa','Roko','Luma','Cinder','Oren','Kestrel','Piko','Sable','Bina','Dune','Kova','Yarrow','Mica','Tala','Flint'] as const;
 export const geckoNameForId=(id:number)=>{
  const base=GECKO_NAMES[id%GECKO_NAMES.length],cycle=Math.floor(id/GECKO_NAMES.length);
@@ -111,7 +111,7 @@ export function newWorld():World{
  ];
  const starterTrail=[pos(5,0,8),pos(5,0,7),pos(5,0,6),pos(4,0,6)];
  const starterPos=[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]];
- const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z))),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
+ const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z))),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
  for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
  return w;
 }
@@ -121,7 +121,7 @@ export function deserializeWorld(raw:string|null):World|null{
  try{
   const saved=JSON.parse(raw) as World|null;
   if(!saved||!Array.isArray(saved.blocks)||!Array.isArray(saved.agents)||!Array.isArray(saved.deaths)||!saved.facilities||!saved.sites)return null;
-  if(!Number.isFinite(saved.time)||!Number.isFinite(saved.streamFlow)||!Number.isFinite(saved.waterReserve)||!Number.isFinite(saved.waterDrunk)||!Number.isFinite(saved.waterEvaporated)||!Number.isFinite(saved.nextAgentId))return null;
+  if(!Number.isFinite(saved.time)||!Number.isFinite(saved.streamFlow)||!Number.isFinite(saved.waterReserve)||!Number.isFinite(saved.waterDrunk)||!Number.isFinite(saved.waterEvaporated)||!Number.isFinite(saved.fuelBurnedForHeat)||typeof saved.coldFuelBackup!=='boolean'||!Number.isFinite(saved.nextAgentId))return null;
   if(!saved.blocks.some(b=>b.kind==='depot'&&b.fixed))return null;
   for(const a of saved.agents){
    if(!Number.isFinite(a?.id)||typeof a.name!=='string'||!a.needs||!a.crisis)return null;
@@ -141,16 +141,18 @@ export const day=(w:World)=>Math.floor(w.time/(24*HOUR))+1;
 export const hour=(w:World)=>w.time/HOUR%24;
 export const phaseAt=(h:number)=>h>=7&&h<10?0:h>=10&&h<14?1:h>=14&&h<19?2:3;
 export const phase=(w:World)=>phaseAt(hour(w));
-export type WeatherKind='temperate'|'cold'|'drought';
+export type WeatherKind='temperate'|'cold'|'drought'|'heatwave'|'sandstorm';
 export type WeatherSeverity=1|2|3;
 export type WeatherEvent={cycle:number,kind:Exclude<WeatherKind,'temperate'>,startDay:number,duration:number,severity:WeatherSeverity};
 export const TEMPERATE_RECOVERY_DAYS=3;
 const weatherSeverityForCycle=(cycle:number):WeatherSeverity=>cycle<=2?1:cycle<=4?2:3;
 const weatherDurationForCycle=(cycle:number)=>cycle<=2?2:cycle<=4?3:4;
+const OPENING_CYCLES:WeatherEvent['kind'][]=['cold','drought','heatwave','drought','cold','sandstorm'];
+const LATER_CYCLES:WeatherEvent['kind'][]=['heatwave','drought','cold','sandstorm'];
 export function weatherEventForCycle(cycle:number):WeatherEvent{
  let startDay=4;
  for(let c=1;c<cycle;c++)startDay+=weatherDurationForCycle(c)+TEMPERATE_RECOVERY_DAYS;
- const kind:WeatherEvent['kind']=cycle%2===1?'cold':'drought';
+ const kind=cycle<=OPENING_CYCLES.length?OPENING_CYCLES[cycle-1]:LATER_CYCLES[(cycle-OPENING_CYCLES.length-1)%LATER_CYCLES.length];
  return {cycle,kind,startDay,duration:weatherDurationForCycle(cycle),severity:weatherSeverityForCycle(cycle)};
 }
 export function weatherSchedule(count=6,fromCycle=1):WeatherEvent[]{
@@ -177,10 +179,10 @@ export function weatherForecast(w:World,count=3){
  const current=activeWeather(w),upcoming=upcomingWeather(w,count),next=upcoming[0];
  return {current,next,upcoming,daysUntilNext:Math.max(0,next.startDay-day(w)),isTemperate:!current};
 }
-export const weatherKindLabel=(k:WeatherKind)=>k==='cold'?'Cold snap':k==='drought'?'Drought':'Temperate';
+export const weatherKindLabel=(k:WeatherKind)=>k==='cold'?'Cold snap':k==='drought'?'Drought':k==='heatwave'?'Heatwave':k==='sandstorm'?'Sandstorm':'Temperate';
 export const weatherSeverityLabel=(s:WeatherSeverity)=>s===1?'Mild':s===2?'Moderate':'Severe';
 export type TempBand='cold'|'cool'|'mild'|'warm'|'hot';
-const weatherTempOffset=(kind:WeatherKind,severity:WeatherSeverity=1)=>kind==='cold'?-(5+severity*4):kind==='drought'?(1+severity*3):0;
+const weatherTempOffset=(kind:WeatherKind,severity:WeatherSeverity=1)=>kind==='cold'?-(5+severity*4):kind==='drought'?(1+severity*3):kind==='heatwave'?(6+severity*4):kind==='sandstorm'?2:0;
 export function ambientTemp(w:World){
  const h=hour(w),ev=activeWeather(w);
  const base=22-7*Math.cos(((h-4)/24)*Math.PI*2);
@@ -193,6 +195,25 @@ export function weatherTempRange(kind:WeatherKind,severity:WeatherSeverity=1){
 export const tempBand=(c:number):TempBand=>c<=10?'cold':c<=16?'cool':c<=28?'mild':c<=33?'warm':'hot';
 export const isCold=(w:World)=>activeWeather(w)?.kind==='cold';
 export const isDrought=(w:World)=>activeWeather(w)?.kind==='drought';
+export const isHeatwave=(w:World)=>activeWeather(w)?.kind==='heatwave';
+export const isSandstorm=(w:World)=>activeWeather(w)?.kind==='sandstorm';
+export function activeWeatherEffects(w:World):string[]{
+ const ev=activeWeather(w);
+ if(!ev)return ['Normal travel, solar drying, and thirst','Full stream replenishment and heat recovery'];
+ if(ev.kind==='cold')return [
+  `Heavy overnight heat loss & reduced solar charge (${weatherSeverityLabel(ev.severity).toLowerCase()})`,
+  w.coldFuelBackup?'Backup hearth fuel ON · burns brushwood to warm cold homes':'Backup hearth fuel OFF · enable in ledger to burn brushwood',
+ ];
+ if(ev.kind==='drought')return ['Stream replenishment halted (0/hr)','Higher cistern evaporation (+25%)'];
+ if(ev.kind==='heatwave')return [
+  `Higher thirst (+${Math.round(35*ev.severity)}%) and outdoor fatigue (+${Math.round(45*ev.severity)}%)`,
+  'Shade cuts heatwave thirst and fatigue penalties by 65%',
+ ];
+ return [
+  `Dust slows walking & hauling (−${Math.round(15*ev.severity)}% speed)`,
+  `Dust dims solar drying (−${Math.round(22*ev.severity)}% rack drying)`,
+ ];
+}
 export const effectiveStreamFlow=(w:World)=>isDrought(w)?0:Math.max(0,w.streamFlow);
 export function droughtDaysRemaining(w:World){
  const ev=activeWeather(w);
@@ -411,7 +432,9 @@ function advance(w:World,a:Agent,dt:number,n:Nav){
    const target=j.type==='haul'?(j.picked?j.to:j.from):j.at;
    if(!assignPath(w,a,n,target)){a.job=undefined;a.route=[];a.step=0;}return;
   }
-  a.step+=dt*1.72*factor*(phase(w)===3?.88:1)/travelCost(trailsOf(w),a.pos,next);
+  const storm=activeWeather(w);
+  const stormTravel=storm?.kind==='sandstorm'?1-.15*storm.severity:1;
+  a.step+=dt*1.72*factor*stormTravel*(phase(w)===3?.88:1)/travelCost(trailsOf(w),a.pos,next);
   if(a.step>=1){a.step=0;a.pos=a.route.shift()!;}return;
  }
  const at=j.type==='haul'?(j.picked?j.to:j.from):j.at;
@@ -498,7 +521,7 @@ function releaseAgentOnDeath(w:World,a:Agent,cause:ShortageCause){
  a.job=undefined;a.resumeJob=undefined;a.route=[];a.step=0;
  w.deaths.push({id:a.id,name:a.name,cause,day:day(w)});
 }
-function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,coldLevel:number,warmThreshold:number){
+function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel:number,heatLevel:number,warmThreshold:number){
  const bs=complete(w);
  const foodDepots=bs.filter(b=>b.kind==='depot');
  const rooms=bs.filter(b=>b.kind==='room');
@@ -527,8 +550,12 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,coldLevel:number,w
    }
   }
   if(needs.hunger<40)hungryCount++;
-  // Individual thirst: drains ~48/day (~1 water/gecko/day); thirsty geckos interrupt work to drink.
-  needs.thirst=clamp100(needs.thirst-.5*dt);
+  // Individual thirst: drains ~48/day (~1 water/gecko/day); heatwaves raise thirst unless shaded.
+  const underAwning=n.byKey.get(key(a.pos))?.kind==='awning'&&!n.byKey.get(key(a.pos))?.site;
+  const inShade=!sun||underAwning||!lit(bs,a.pos,p,.08);
+  const heatRelief=inShade?.35:1;
+  const thirstMult=heatLevel>0&&sun?1+.35*heatLevel*heatRelief:1;
+  needs.thirst=clamp100(needs.thirst-.5*thirstMult*dt);
   if(needs.thirst<=THIRST_SEEK_THRESHOLD&&a.job?.type!=='drink')assignDrink(w,a,n);
   // Individual warmth: depends on whether THIS gecko can reach an available warm room bed.
   const hasWarmBed=rooms.some(r=>{
@@ -546,9 +573,10 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,coldLevel:number,w
     ? (coldLevel>0?-coldLevel*.55:.35)
     : -(1.2+coldLevel*.7);
   needs.warmth=clamp100(needs.warmth+warmDelta*dt);
-  // Individual rest: active work tires a gecko; idle/resting recovers faster with a reachable home.
+  // Individual rest: active work tires a gecko; heatwaves raise outdoor fatigue unless shaded.
   const working=!!a.job&&a.job.type!=='drink';
-  const restDelta=working?(sun?-.32:-.48):(hasAnyRoom?1.9:1.1);
+  const fatigueMult=heatLevel>0&&sun?1+.45*heatLevel*heatRelief:1;
+  const restDelta=working?(sun?-.32*fatigueMult:-.48):(hasAnyRoom?1.9:1.1);
   needs.rest=clamp100(needs.rest+restDelta*dt);
   // Individual happiness: smoothly follows this gecko's personal needs.
   const targetHappy=clamp100(needs.hunger*.3+needs.thirst*.25+needs.warmth*.25+needs.rest*.2);
@@ -613,7 +641,7 @@ export function cisternEvapRate(w:World,b:Block,phaseIndex=phase(w)){
  if(phaseIndex===3)return 0;
  const bs=complete(w),exposed=lit(bs,b,phaseIndex,CISTERN_SUN_SENSOR);
  const weather=activeWeather(w);
- const weatherScale=weather?.kind==='drought'?1.25:weather?.kind==='cold'?.5:1;
+ const weatherScale=weather?.kind==='heatwave'?1.35:weather?.kind==='drought'?1.25:weather?.kind==='cold'?.5:1;
  return (exposed?CISTERN_EVAP_SUN:CISTERN_EVAP_SHADE)*weatherScale;
 }
 export function cisternDailyEvap(w:World,b:Block){
@@ -624,13 +652,17 @@ export function cisternDailyEvap(w:World,b:Block){
 export function tick(w:World,dt:number){
  if(isColonyLost(w))return;
  const was=phase(w),prior=hour(w);w.time+=dt;const p=phase(w),sun=p!==3;
- const weather=activeWeather(w),coldLevel=weather?.kind==='cold'?weather.severity:0;
- const cropScale=coldLevel===1?.85:coldLevel===2?.73:coldLevel===3?.62:1;
- const dryScale=coldLevel===1?.86:coldLevel===2?.75:coldLevel===3?.64:1;
- const chargeScale=coldLevel===1?.8:coldLevel===2?.68:coldLevel===3?.56:1;
+ const weather=activeWeather(w);
+ const coldLevel=weather?.kind==='cold'?weather.severity:0;
+ const heatLevel=weather?.kind==='heatwave'?weather.severity:0;
+ const stormLevel=weather?.kind==='sandstorm'?weather.severity:0;
+ const cropScale=(coldLevel===1?.85:coldLevel===2?.73:coldLevel===3?.62:1)*(stormLevel?1-.12*stormLevel:1);
+ const dryScale=(coldLevel===1?.86:coldLevel===2?.75:coldLevel===3?.64:1)*(stormLevel?1-.22*stormLevel:1);
+ const chargeScale=(coldLevel===1?.8:coldLevel===2?.68:coldLevel===3?.56:1)*(stormLevel?1-.15*stormLevel:1);
  const nightLoss=coldLevel===1?1.05:coldLevel===2?1.3:coldLevel===3?1.55:.77;
  const warmThreshold=coldLevel===1?18:coldLevel===2?23:coldLevel===3?28:12;
  const bs=complete(w),routeMap=nav(w);
+ const fuelDepots=coldLevel>0&&w.coldFuelBackup?bs.filter(b=>b.kind==='depot'&&reach(w,b)):[];
  for(const b of bs){
   const f=w.facilities[key(b)];if(!f)continue;
   if(b.kind==='farm'){
@@ -651,6 +683,14 @@ export function tick(w:World,dt:number){
    const buffer=adjacent.some(n=>w.facilities[key(n)].heat>=16);
    const change=(charged?(b.kind==='heat'?4.3:2.2)*chargeScale:0)-(b.kind==='heat'?.58:!sun&&buffer?.33:!sun?nightLoss:.46);
    f.heat=Math.max(0,Math.min(b.kind==='heat'?130:75,f.heat+change*dt));
+   if(b.kind==='room'&&coldLevel>0&&w.coldFuelBackup&&reach(w,b)&&f.heat<warmThreshold+4){
+    const supplier=fuelDepots.find(d=>(w.facilities[key(d)]?.stock.fuel??0)>=1);
+    if(supplier){
+     w.facilities[key(supplier)].stock.fuel-=1;
+     f.heat=Math.min(75,f.heat+28);
+     w.fuelBurnedForHeat+=1;
+    }
+   }
   }
  }
  if(sun){
@@ -663,7 +703,7 @@ export function tick(w:World,dt:number){
   }
  }
  if(was===3&&p===0&&hour(w)>prior)dawn(w);
- updateGeckoNeeds(w,dt,routeMap,sun,coldLevel,warmThreshold);
+ updateGeckoNeeds(w,dt,routeMap,sun,p,coldLevel,heatLevel,warmThreshold);
  for(const a of w.agents)advance(w,a,dt,routeMap);
  for(const a of w.agents)if(!a.job&&a.needs.rest>=20)assign(w,a,nav(w),reserves(w));
 }
