@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { Agent,Good } from './economy';
+import type { Agent,Good,World } from './economy';
 import { W,H,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 export const height=(kind:Block['kind'])=>(({rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
@@ -66,7 +66,6 @@ function model(kind:Block['kind']){
  if(kind==='rack'){
   for(const x of [-.36,.36])for(const z of [-.36,.36])slab(g,x,.139,z,.07,.278,.07,0x775042);
   slab(g,0,.27,0,.87,.064,.83,0xa67751);
-  for(let a=0;a<3;a++)for(let b=0;b<3;b++)slab(g,(a-1)*.265,.318,(b-1)*.244,.20,.072,.15,[0xc88b72,0xe4af82,0xb77862][(a+b)%3]);
   return g;
  }
  if(kind==='farm'){
@@ -117,8 +116,6 @@ function model(kind:Block['kind']){
   slab(g,0,.698,.477,.69,.028,.098,0x466b60);jar(g,-.395,.014,.53,.18);plant(g,-.395,.17,.53,.16);
  } else if(kind==='kiln'){
   for(const x of [-.27,.27]){slab(g,x,.722,.41,.12,.06,.023,0x744437);slab(g,x,.742,.429,.088,.018,.014,0xefad67,0x803415);}
-  slab(g,0,.158,.458,.164,.056,.025,0xf48d41,0xa03410);
-  for(let i=0;i<3;i++)oval(g,(i-1)*.055,.20,.463,.031,.064-i*.007,.02,0xffb350,0xa84e19);
  }
  return g;
 }
@@ -158,7 +155,7 @@ export class Scene{
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
  az=.58; elevation=.66; zoom=1; target=new T.Vector3(CX,.05,CZ); viewWidth=1; viewHeight=1;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=-1; phase=2; previewId=''; zoneId=''; outlineMaterial=new T.MeshStandardMaterial({color:0xd8b387,roughness:1}); buildingCache=new Map<Block['kind'],T.Group>();
+ overlay=true; level=-1; phase=2; previewId=''; zoneId=''; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[]}>(); buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
@@ -222,13 +219,20 @@ export class Scene{
  }
  inGrid(x:number,y:number,z:number){return x>=0&&z>=0&&x<W&&z<H?{x,y,z}:null;}
  rebuild(bs:Block[],phase:number,overlay:boolean,floor:number){
-  this.blocks=bs;this.objects.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
+  this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   for(const b of bs){
    const m=b.site?new T.Group():this.building(b.kind).clone();
    if(b.site){for(const x of [-.405,.405])for(const z of [-.405,.405])slab(m,x,.148,z,.049,.3,.049,0x724d38);
     for(const x of [-.41,.41])slab(m,x,.18,0,.025,.025,.82,0xefbd80);
     for(const z of [-.41,.41])slab(m,0,.18,z,.82,.025,.025,0xefbd80);
     for(let i=0;i<3;i++)slab(m,-.17+i*.15,.026,.075,.128,.05,.33,0xb78661);
+   }
+   if(!b.site){
+    const items:T.Object3D[]=[];
+    if(b.kind==='rack')for(let x=0;x<3;x++)for(let z=0;z<3;z++)items.push(slab(m,(x-1)*.26,.333,(z-1)*.235,.19,.072,.15,0xcd8d68));
+    if(b.kind==='kiln')for(let i=0;i<3;i++)items.push(oval(m,(i-1)*.05,.194,.454,.034,.072,.027,0xffae55,0xb74814));
+    if(b.kind==='depot')for(let i=0;i<4;i++)items.push(slab(m,.32+(i%2)*.115,.036+Math.floor(i/2)*.058,.505,.103,.056,.155,0xc86245));
+    if(items.length)this.industry.set(key(b),{kind:b.kind,items});
    }
    m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));this.objects.add(m);if(floor>=0&&b.y>floor)m.visible=false;
   }
@@ -303,7 +307,12 @@ export class Scene{
   }
  }
  orient(delta:number){this.az+=delta;this.cameraUpdate();}
- draw(t:number,workers:Agent[],fraction:number,moving:boolean){
+ draw(t:number,world:World,fraction:number,moving:boolean){
+  const workers=world.agents;
+  for(const [key,work] of this.industry){const f=world.facilities[key];if(!f)continue;
+   const count=work.kind==='rack'?(f.drying?5:0)+Math.min(4,f.stock.green):work.kind==='kiln'?(f.firing?3:0):Math.min(4,Math.ceil(f.stock.brick/4));
+   work.items.forEach((item,i)=>{item.visible=i<count;if(work.kind==='kiln'&&item.visible)item.scale.y=.062+Math.sin(t*8+i)*.015;});
+  }
   for(let i=0;i<this.settlers;i++){
    const worker=workers[i];if(!worker)continue;const a=this.agents[i],p=worker.pos,q=worker.route[0]??p;
    const active=worker.route.length>0, step=active?Math.min(.999,worker.step+(moving?fraction*1.25:0)):0;

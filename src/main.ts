@@ -132,7 +132,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(el=>el.oncl
 document.querySelectorAll<HTMLButtonElement>('.phases [data-phase]').forEach(el=>el.onclick=()=>{previewPhase=Number(el.dataset.phase);redraw(true);updateHUD();placement();});
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(el=>el.onclick=()=>choose(el.dataset.tool as Tool));
 window.addEventListener('keydown',e=>{if((e.target as HTMLElement)?.matches('input,textarea,select')||e.altKey||e.ctrlKey||e.metaKey)return;const k=e.key.toUpperCase();
- if(k===' '&&!(e.target as HTMLElement)?.matches('button')){e.preventDefault();setSpeed(speed?0:beforePause);return;}
+ if(k===' '){e.preventDefault();setSpeed(speed?0:beforePause);return;}
  if(e.repeat)return;const t=tools.find(t=>keys[t]===k);if(t)choose(t);
  if(k==='R')changeFacing(e.shiftKey?-1:1);if(k==='Q')orbit(-Math.PI/4);if(k==='E')orbit(Math.PI/4);if(k==='H')$('overlay').click();if(k==='ESCAPE')choose('inspect');});
 window.addEventListener('pagehide',save);
@@ -159,7 +159,7 @@ function loop(t:number){
  if(shownBlocks!==world.blocks||shownPhase!==visualPhase()){if(cursor&&scene)hover=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);redraw();placement();}
  if(t-refreshAt>220){updateHUD();refreshAt=t;}
  if(t-lastSave>5000){save();lastSave=t;}
- if(scene&&t-lastDraw>28){scene.draw(reduced?0:t/1000,world.agents,speed?acc:0,!!speed&&!reduced);lastDraw=t;}
+ if(scene&&t-lastDraw>28){scene.draw(reduced?0:t/1000,world,speed?acc:0,!!speed&&!reduced);lastDraw=t;}
  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

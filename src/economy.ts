@@ -6,7 +6,7 @@ const blank=():Stock=>({clay:0,fuel:0,green:0,brick:0,food:0});
 export const HOUR=4;
 export const BATCH=4, MAX_POP=18;
 const BINS=32;
-export type Facility={stock:Stock,drying:number, firing:number, heat:number};
+export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number};
 export type Site={delivered:number,progress:number,priority:boolean};
 export type Job={type:'haul',from:string,to:string,good:Good,amount:number,picked:boolean}|{type:'work',at:string,left:number};
 export type Agent={id:number,pos:Pos,route:Pos[],step:number,job?:Job,cargo?:{good:Good,amount:number}};
@@ -23,8 +23,8 @@ export function newWorld():World{
   {...pos(3,0,2),kind:'deck'},{...pos(2,0,3),kind:'deck'},{...pos(3,0,3),kind:'deck'},
   {...pos(3,0,1),kind:'stairs',facing:2},
  ];
- const w:World={blocks,facilities:{},sites:{},agents:Array.from({length:6},(_,i)=>createAgent(i)),time:7*HOUR,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay and brushwood to start the first batch.',produced:0,delivered:0};
- for(const b of blocks)w.facilities[key(b)]=facility(b.kind==='depot'?{food:24,brick:14}:{});
+ const w:World={blocks,facilities:{},sites:{},agents:[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]].map(([x,z],i)=>createAgent(i,pos(x,0,z))),time:7*HOUR,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay and brushwood to start the first batch.',produced:0,delivered:0};
+ for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined};
  return w;
 }
 export const day=(w:World)=>Math.floor(w.time/(24*HOUR))+1;
@@ -94,7 +94,7 @@ function reserves(w:World){const from:Record<string,number>={},to:Record<string,
  for(const a of w.agents){const j=a.job;if(j?.type==='haul'){if(!j.picked)from[`${j.from}/${j.good}`]=(from[`${j.from}/${j.good}`]??0)+j.amount;to[`${j.to}/${j.good}`]=(to[`${j.to}/${j.good}`]??0)+j.amount;}else if(j)busy.add(j.at);}
  return {from,to,busy};
 }
-const canWork=(b:Block,f:Facility)=>b.kind==='pit'?f.stock.clay<12:b.kind==='brush'?f.stock.fuel<8:b.kind==='farm'?f.stock.food<10:b.kind==='rack'?f.drying===0&&f.stock.clay>=BATCH&&f.stock.green<=8:b.kind==='kiln'?f.firing===0&&f.stock.green>=BATCH&&f.stock.fuel>=1&&f.stock.brick<12:false;
+const canWork=(b:Block,f:Facility)=>b.kind==='pit'?f.stock.clay<12:b.kind==='brush'?f.stock.fuel<8:b.kind==='farm'?(f.growth??0)>=1&&f.stock.food<10:b.kind==='rack'?f.drying===0&&f.stock.clay>=BATCH&&f.stock.green<=8:b.kind==='kiln'?f.firing===0&&f.stock.green>=BATCH&&f.stock.fuel>=1&&f.stock.brick<12:false;
 const jobTime=(b:Block)=>b.site?2.6:b.kind==='brush'?3.6:b.kind==='farm'?5:b.kind==='pit'?3.4:2.2;
 const MAX_CARRY:Stock={clay:4,green:4,fuel:2,brick:4,food:4};
 const sourceFor:Record<Good,Block['kind'][]>= {clay:['pit'],fuel:['brush'],green:['rack'],brick:['kiln'],food:['farm']};
@@ -138,7 +138,7 @@ function finishWork(w:World,id:string){
  const f=w.facilities[id];
  if(b.kind==='pit')f.stock.clay+=4;
  if(b.kind==='brush')f.stock.fuel+=2;
- if(b.kind==='farm')f.stock.food+=4;
+ if(b.kind==='farm'){f.stock.food+=4;f.growth=0;}
  if(b.kind==='rack'&&canWork(b,f)){f.stock.clay-=BATCH;f.drying=.001;}
  if(b.kind==='kiln'&&canWork(b,f)){f.stock.green-=BATCH;f.stock.fuel--;f.firing=7;}
 }
@@ -151,7 +151,7 @@ function advance(w:World,a:Agent,dt:number,n:Nav){
    const target=j.type==='work'?j.at:j.picked?j.to:j.from;
    if(!assignPath(a,n,target)){a.job=undefined;a.route=[];a.step=0;}return;
   }
-  a.step+=dt*(w.hungry?1.28:1.72)*(w.cold>0?.82:1)/(next.y===a.pos.y?1:1.35);
+  a.step+=dt*(w.hungry?1.28:1.72)*(w.cold>0?.82:1)*(phase(w)===3?.88:1)/(next.y===a.pos.y?1:1.35);
   if(a.step>=1){a.step=0;a.pos=a.route.shift()!;}return;
  }
  const at=j.type==='work'?j.at:j.picked?j.to:j.from;
@@ -192,6 +192,7 @@ export function tick(w:World,dt:number){
  let warm=0;
  for(const b of bs){
   const f=w.facilities[key(b)];if(!f)continue;
+  if(b.kind==='farm'&&sun)f.growth=Math.min(1,(f.growth??0)+dt*(lit(bs,b,p,.19)?1:.55)*(heavy?.73:1)/11);
   if(f.drying>0){f.drying+=dt*(sun?(lit(bs,b,p,.28)?1:.34)*(heavy?.75:1):.12);if(f.drying>=11){f.drying=0;f.stock.green+=BATCH;}}
   if(f.firing>0){f.firing-=dt;if(f.firing<=0){f.firing=0;f.stock.brick+=BATCH;w.produced+=BATCH;}}
   if(b.kind==='room'||b.kind==='heat'){
@@ -216,6 +217,6 @@ export const buildingStatus=(w:World,b:Block)=>{
  if(b.kind==='depot')return `${f.stock.brick} bricks · ${f.stock.food} food in store`;
  if(b.kind==='room'||b.kind==='heat')return `${Math.round(f.heat)} warmth stored${b.kind==='room'?' · 6 beds':''}`;
  if(b.kind==='nursery')return lit(complete(w),b,2)?'Afternoon sun · no growth bonus':'Afternoon shade · supports one extra newcomer per day';
- return b.kind==='pit'?`${f.stock.clay} clay ready to haul`:b.kind==='brush'?`${f.stock.fuel} fuel ready to haul`:b.kind==='farm'?`${f.stock.food} food ready to haul`:b.kind==='stairs'?'Geckos can climb from the lower end':'Connected to the gate';
+ return b.kind==='pit'?`${f.stock.clay} clay ready to haul`:b.kind==='brush'?`${f.stock.fuel} fuel ready to haul`:b.kind==='farm'?f.stock.food>0?`${f.stock.food} food ready to haul`:`Crop growth · ${Math.round((f.growth??0)*100)}%`:b.kind==='stairs'?'Geckos can climb from the lower end':'Connected to the gate';
 };
 export const foodDays=(w:World)=>stored(w,'food')/w.agents.length;
