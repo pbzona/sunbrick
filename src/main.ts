@@ -3,7 +3,7 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
 import { W,H,MIN,MAX,SURFACE,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable,IRRIGATION_RANGE,isIrrigatedTile, type Block,type Kind,type Facing,type Pos,type Tool } from './sim';
-import { newWorld,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,droughtReserveWarning,drinkingWaterWarning,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,cisternSummary,INTAKE_CAPACITY,CISTERN_CAPACITY,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good } from './economy';
+import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,cisternSummary,INTAKE_CAPACITY,CISTERN_CAPACITY,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
@@ -61,9 +61,10 @@ $('app').innerHTML=`
   <div class="site-label"><strong>Sunbrick</strong><div id="tile-legend" class="tile-legend" hidden><i></i> Terrain <i></i> Roof <i></i> Blocked</div></div>
   <div class="viewtools plate" role="group" aria-label="Map and build levels"><button id="overlay" class="square sun-toggle" title="Sun map and forecast (H toggles overlay)" aria-label="Sun map and forecast" aria-controls="sun-panel" aria-expanded="false">${icon('sun')}</button><label class="layer">${icon('layers')}<select id="floor" aria-label="Build level"><option value="${SURFACE}">Surface</option>${Array.from({length:MAX-MIN+1},(_,i)=>`<option value="${i+MIN}">Level ${i+MIN}</option>`).join('')}</select></label></div>
   <section id="sun-panel" class="popover plate sun-panel" aria-label="Sun map and forecast" hidden><div class="popover-head"><div><span id="forecast-mode" class="kicker"></span><h2>Sun map &amp; forecast</h2></div><button class="square small" data-close="sun" aria-label="Close sun map">${icon('close')}</button></div><div id="phases" class="phases"><button data-phase="-1">Live</button>${PHASES.map((p,i)=>`<button data-phase="${i}">${p.label}</button>`).join('')}</div><div class="sun-foot"><button id="sun-tint" class="soft-button" aria-pressed="false">Show sun overlay</button><span>Preview doesn’t change time.</span></div><div class="ledger-label">Seasonal forecast <span id="forecast-status"></span></div><ul id="forecast-list" class="forecast-list"></ul></section>
+  <section id="colony-lost" class="colony-lost plate" role="alertdialog" aria-labelledby="colony-lost-title" hidden><span class="kicker">SETTLEMENT FALLEN</span><h2 id="colony-lost-title">No settlers remain</h2><p id="colony-lost-detail"></p><button id="restart-colony" class="soft-button" type="button">${icon('reset')} Start a fresh colony</button></section>
  </div>
 </main>`;
-const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v6';
+const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v7';
 let world=newWorld();
 if(!test){const saved=deserializeWorld(localStorage.getItem(STORE));if(saved)world=saved;}
 let speed=test?0:1, beforePause=1, tool:Tool='inspect',facing:Facing=2,floor=SURFACE,previewPhase=-1,overlay=false;
@@ -146,8 +147,17 @@ function updateHUD(){
   chip.textContent=`Temperate · ${weatherSeverityLabel(fc.next.severity)} ${weatherKindLabel(fc.next.kind).toLowerCase()} Day ${fc.next.startDay} (${fc.next.duration}d)`;
   chip.dataset.cold='false';chip.dataset.weather='temperate';chip.dataset.severity='0';
  }
- const warn=drinkingWaterWarning(world)||droughtReserveWarning(world),warnEl=$('drought-warning');
+ const warn=colonyShortageWarning(world)||drinkingWaterWarning(world)||droughtReserveWarning(world),warnEl=$('drought-warning');
  warnEl.textContent=warn;warnEl.hidden=!warn;
+ const lost=isColonyLost(world),lostEl=$('colony-lost');
+ lostEl.hidden=!lost;
+ if(lost){
+  if(speed)speed=0;
+  const last=world.deaths[world.deaths.length-1];
+  $('colony-lost-detail').textContent=last
+   ? `Survived ${today} ${today===1?'day':'days'}. ${last.name} was the last settler lost (${shortageCauseLabel(last.cause)}). Total losses: ${world.deaths.length}.`
+   : `Survived ${today} ${today===1?'day':'days'}. No settlers remain.`;
+ }
  $('forecast-status').textContent=fc.current?`Cycle ${fc.current.cycle} active`:`Temperate · ${fc.daysUntilNext}d recovery`;
  const rows=[
   ...(fc.current?[`<li class="forecast-row active ${fc.current.kind}" data-severity="${fc.current.severity}"><strong>${weatherKindLabel(fc.current.kind)}</strong><span class="sev">${weatherSeverityLabel(fc.current.severity)}</span><small>Active · Day ${fc.current.startDay}–${fc.current.startDay+fc.current.duration-1} (${fc.current.duration}d)</small></li>`]:[]),
@@ -162,7 +172,7 @@ function updateHUD(){
  const avgHappy=world.agents.length?Math.round(world.agents.reduce((n,a)=>n+a.needs.happiness,0)/world.agents.length):0;
  $('morale-avg').textContent=`${avgHappy}% avg mood`;
  const geckoRows=world.agents.map(a=>{
-  const {hunger,thirst,rest,warmth,happiness}=a.needs,pct=Math.round(geckoWorkFactor(a)*100),tone=pct<90?'low':pct>100?'high':'ok';
+  const {hunger,thirst,rest,warmth,happiness}=a.needs,pct=Math.round(geckoWorkFactor(a)*100),alert=geckoShortage(a),tone=alert?.stage==='critical'?'critical':pct<90?'low':pct>100?'high':'ok';
   const meter=(code:string,label:string,v:number)=>`<span class="need-bar" title="${label}: ${Math.round(v)}%"><em>${code}</em><i style="--v:${Math.round(v)}%" data-low="${v<40}"></i></span>`;
   return `<li class="gecko-row" data-gecko="${a.id}"><div class="gecko-head"><strong>${a.name}</strong><span class="work-chip" data-tone="${tone}">${geckoNeedSummary(a)}</span></div><div class="need-bars">${meter('H','Hunger',hunger)}${meter('T','Thirst',thirst)}${meter('R','Rest',rest)}${meter('W','Warmth',warmth)}${meter('M','Mood',happiness)}</div></li>`;
  }).join('');
@@ -256,7 +266,9 @@ function setSpeed(value:number){if(value)beforePause=value;speed=value;updateHUD
 function orbit(delta:number){scene?.orient(delta);hover=null;placement();}
 function zoom(f:number){if(!scene)return;scene.zoom=Math.min(2.8,Math.max(.46,scene.zoom*f));scene.cameraUpdate();hover=null;placement();}
 $('priority').onclick=()=>{if(!selected)return;const s=world.sites[key(selected)];if(!s)return;s.priority=!s.priority;save();rebuildPins();updateHUD();};
-$('reset').onclick=()=>{if(!window.confirm('Start a fresh colony? This replaces the current settlement.'))return;world=newWorld();setPopup(null);selected=null;hover=null;previewPhase=-1;floor=SURFACE;$<HTMLSelectElement>('floor').value=String(SURFACE);setSpeed(1);redraw(true);choose('inspect');};
+function startFreshColony(){world=restartColony();setPopup(null);selected=null;hover=null;previewPhase=-1;floor=SURFACE;$<HTMLSelectElement>('floor').value=String(SURFACE);setSpeed(1);redraw(true);choose('inspect');}
+$('reset').onclick=()=>{if(!window.confirm('Start a fresh colony? This replaces the current settlement.'))return;startFreshColony();};
+$('restart-colony').onclick=()=>startFreshColony();
 document.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach(el=>el.onclick=()=>{erasePath=el.dataset.brush==='erase';placement();});
 $('facing').onclick=()=>changeFacing();$('left').onclick=()=>orbit(-Math.PI/4);$('right').onclick=()=>orbit(Math.PI/4);$('zoom-in').onclick=()=>zoom(1.23);$('zoom-out').onclick=()=>zoom(1/1.23);$('home').onclick=()=>{scene?.home();hover=null;placement();};
 function toggleSunTint(){if(previewPhase>=0){previewPhase=-1;overlay=false;}else overlay=!overlay;redraw(true);updateHUD();placement();}

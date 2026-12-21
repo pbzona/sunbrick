@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,DRINK_RATION,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,phase,phaseAt,day,nextCold,isCold,isDrought,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -512,4 +512,92 @@ test('two thirsty geckos competing for the last water ration deduct exactly one 
  assert.ok(second.needs.thirst<35,'second gecko did not receive free water');
  assert.equal(canAnyGeckoDrink(w),false);
  assert.match(drinkingWaterWarning(w),/No reachable drinking water/);
+});
+
+test('shortages stage from warning to impaired to critical with time to intervene and allow rescue',()=>{
+ const w=newWorld(),tank=building(w,'cistern'),tankId=key(tank),g=w.agents[0];
+ w.streamFlow=0;w.facilities[key(building(w,'intake'))].supply=0;
+ w.facilities[tankId].stock.water=0;
+ for(let i=1;i<w.agents.length;i++)w.agents[i].needs.thirst=95;
+ // Stage 1: warning
+ g.needs.thirst=30;
+ assert.equal(geckoShortage(g)?.stage,'warning');
+ assert.equal(geckoShortage(g)?.cause,'thirst');
+ assert.ok((geckoShortage(g)?.hoursLeft??0)>24);
+ // Stage 2: impaired work
+ g.needs.thirst=10;
+ assert.equal(geckoShortage(g)?.stage,'impaired');
+ assert.ok(geckoWorkFactor(g)<.7);
+ assert.match(colonyShortageWarning(w),/severe dehydration.*h to intervene/);
+ // Stage 3: critical countdown approaching death
+ g.needs.thirst=0;
+ run(w,FATAL_THIRST_SECONDS/2);
+ assert.equal(geckoShortage(g)?.stage,'critical');
+ assert.ok(g.crisis.thirst>=FATAL_THIRST_SECONDS/2-1);
+ assert.match(colonyShortageWarning(w),/dying of dehydration.*h to intervene/);
+ // Rescue: supply water to cistern before fatal threshold; gecko drinks and recovers cleanly!
+ w.facilities[tankId].stock.water=4;
+ run(w,25);
+ assert.equal(w.agents.some(a=>a.id===g.id),true,'rescued gecko survives');
+ assert.ok(g.needs.thirst>30);
+ assert.equal(g.crisis.thirst,0,'crisis counter clears after rescue');
+ assert.equal(w.deaths.length,0);
+});
+
+test('single loss releases cargo, job reservations, and beds cleanly while colony continues',()=>{
+ const w=newWorld(),depot=building(w,'depot'),pit=building(w,'pit'),sitePos={x:5,y:0,z:6};
+ assert.equal(addSite(w,sitePos,'room',2),'');
+ const doomed=w.agents[0];
+ const bricksBefore=w.facilities[key(depot)].stock.brick;
+ doomed.cargo={good:'brick',amount:4};
+ doomed.job={type:'work',at:key(pit),left:3};
+ doomed.needs.hunger=0;
+ doomed.crisis.hunger=FATAL_HUNGER_SECONDS-.5;
+ // Keep food out of reach for doomed gecko so it crosses fatal threshold.
+ w.facilities[key(depot)].stock.food=0;
+ run(w,2);
+ assert.equal(w.agents.length,5,'single gecko lost');
+ assert.equal(w.agents.some(a=>a.id===doomed.id),false);
+ assert.equal(w.deaths.length,1);
+ assert.equal(w.deaths[0].name,doomed.name);
+ assert.equal(w.deaths[0].cause,'hunger');
+ const totalBricks=stock(w).brick+w.agents.reduce((n,a)=>n+(a.cargo?.good==='brick'?a.cargo.amount:0),0)+(w.sites[key(sitePos)]?.delivered??0);
+ assert.equal(totalBricks,bricksBefore+4,'cargo returned to storage on death without brick loss');
+ // Surviving geckos can immediately take work at the clay pit (reservation released).
+ w.facilities[key(depot)].stock.food=20;
+ w.facilities[key(building(w,'cistern'))].stock.water=12;
+ run(w,30);
+ assert.ok(w.facilities[key(pit)].stock.clay>0||w.agents.some(a=>a.cargo?.good==='clay'),'surviving geckos work freed station');
+});
+
+test('final population loss freezes the fallen colony until deliberate restart',()=>{
+ const w=newWorld(),depot=building(w,'depot');
+ w.streamFlow=0;w.facilities[key(building(w,'intake'))].supply=0;
+ w.facilities[key(depot)].stock.food=0;
+ w.facilities[key(building(w,'cistern'))].stock.water=0;
+ // Keep only the last gecko alive and push it over exposure fatal threshold.
+ w.agents=[w.agents[0]];
+ const last=w.agents[0];
+ last.pos={x:13,y:1,z:5}; // isolated from warm rooms
+ last.needs.warmth=0;
+ last.crisis.warmth=FATAL_EXPOSURE_SECONDS-.5;
+ w.time=21*HOUR;
+ run(w,2);
+ assert.equal(isColonyLost(w),true);
+ assert.equal(w.agents.length,0);
+ assert.equal(w.deaths.length,1);
+ assert.equal(w.deaths[0].cause,'exposure');
+ assert.match(colonyShortageWarning(w),/Colony lost/);
+ assert.equal(foodDays(w),0);
+ assert.equal(waterDays(w),0);
+ // Further ticks keep the fallen colony frozen (never auto-restarts or spawns free geckos).
+ const frozenTime=w.time;
+ run(w,30);
+ assert.equal(w.time,frozenTime);
+ assert.equal(w.agents.length,0);
+ // Deliberate restart creates a healthy fresh colony.
+ const fresh=restartColony();
+ assert.equal(isColonyLost(fresh),false);
+ assert.equal(fresh.agents.length,6);
+ assert.equal(fresh.deaths.length,0);
 });

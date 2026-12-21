@@ -9,24 +9,69 @@ export const BATCH=4, MAX_POP=18;
 export const INTAKE_CAPACITY=16, INTAKE_START_SUPPLY=12, INTAKE_DRAW=4, INTAKE_REFILL_RATE=.5;
 export const CISTERN_CAPACITY=24, WATER_PER_GECKO_DAY=1;
 export const DRINK_RATION=1, DRINK_RESTORE=52, THIRST_SEEK_THRESHOLD=48;
+export const FATAL_THIRST_SECONDS=96, FATAL_HUNGER_SECONDS=144, FATAL_EXPOSURE_SECONDS=72;
 export const IRRIGATION_COST=1, FARM_DRY_RATE=1/18;
 const BINS=32;
 export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, moisture?:number, supply?:number};
 export type Site={delivered:number,progress:number,priority:boolean};
 export type Job={type:'haul',from:string,to:string,good:Good,amount:number,picked:boolean}|{type:'work',at:string,left:number}|{type:'drink',at:string};
 export type GeckoNeeds={hunger:number,thirst:number,rest:number,warmth:number,happiness:number};
-export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,trailVersion?:number,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds};
-export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,time:number,streamFlow:number,waterReserve:number,waterDrunk:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
+export type GeckoCrisis={hunger:number,thirst:number,warmth:number};
+export type ShortageCause='hunger'|'thirst'|'exposure';
+export type ShortageStage='ok'|'warning'|'impaired'|'critical';
+export type ShortageAlert={agentId:number,name:string,cause:ShortageCause,stage:ShortageStage,hoursLeft:number};
+export type DeathRecord={id:number,name:string,cause:ShortageCause,day:number};
+export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,trailVersion?:number,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds,crisis:GeckoCrisis};
+export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,streamFlow:number,waterReserve:number,waterDrunk:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
 const GECKO_NAMES=['Taro','Sora','Bram','Kipa','Nori','Pebble','Milo','Tessa','Roko','Luma','Cinder','Oren','Kestrel','Piko','Sable','Bina','Dune','Kova','Yarrow','Mica','Tala','Flint'] as const;
 export const geckoNameForId=(id:number)=>{
  const base=GECKO_NAMES[id%GECKO_NAMES.length],cycle=Math.floor(id/GECKO_NAMES.length);
  return cycle?`${base} ${cycle+1}`:base;
 };
 const defaultNeeds=():GeckoNeeds=>({hunger:85,thirst:85,rest:90,warmth:85,happiness:85});
+const defaultCrisis=():GeckoCrisis=>({hunger:0,thirst:0,warmth:0});
 const clamp100=(n:number)=>Math.max(0,Math.min(100,n));
 const facility=(stock:Partial<Stock>={}):Facility=>({stock:{...blank(),...stock},drying:0,firing:0,heat:50});
 const pos=(x:number,y:number,z:number):Pos=>({x,y,z});
-const createAgent=(id:number,p:Pos=camp):Agent=>({id,name:geckoNameForId(id),pos:p,route:[],step:0,needs:defaultNeeds()});
+const createAgent=(id:number,p:Pos=camp):Agent=>({id,name:geckoNameForId(id),pos:p,route:[],step:0,needs:defaultNeeds(),crisis:defaultCrisis()});
+export const isColonyLost=(w:World)=>w.agents.length===0;
+export const restartColony=():World=>newWorld();
+export const shortageCauseLabel=(cause:ShortageCause)=>cause==='thirst'?'dehydration':cause==='hunger'?'starvation':'exposure';
+export function geckoShortage(a:Agent):ShortageAlert|null{
+ const checks:{cause:ShortageCause,need:number,crisis:number,limit:number,drain:number}[]=[
+  {cause:'thirst',need:a.needs.thirst,crisis:a.crisis.thirst,limit:FATAL_THIRST_SECONDS,drain:.5},
+  {cause:'hunger',need:a.needs.hunger,crisis:a.crisis.hunger,limit:FATAL_HUNGER_SECONDS,drain:.5},
+  {cause:'exposure',need:a.needs.warmth,crisis:a.crisis.warmth,limit:FATAL_EXPOSURE_SECONDS,drain:1.2},
+ ];
+ let best:ShortageAlert|null=null;
+ const rank:Record<ShortageStage,number>={ok:0,warning:1,impaired:2,critical:3};
+ for(const c of checks){
+  const stage:ShortageStage=c.need<=0||c.crisis>0?'critical':c.need<15?'impaired':c.need<40?'warning':'ok';
+  if(stage==='ok')continue;
+  const secondsLeft=Math.max(0,(c.limit-c.crisis)+(c.need>0?c.need/c.drain:0));
+  const alert:ShortageAlert={agentId:a.id,name:a.name,cause:c.cause,stage,hoursLeft:secondsLeft/HOUR};
+  if(!best||rank[alert.stage]>rank[best.stage]||(rank[alert.stage]===rank[best.stage]&&alert.hoursLeft<best.hoursLeft))best=alert;
+ }
+ return best;
+}
+export function colonyShortageWarning(w:World){
+ if(!w.agents.length){
+  const last=w.deaths[w.deaths.length-1];
+  return last?`Colony lost: ${last.name} died of ${shortageCauseLabel(last.cause)}. Restart when ready.`:'Colony lost. Restart when ready.';
+ }
+ let urgent:ShortageAlert|null=null;
+ const rank:Record<ShortageStage,number>={ok:0,warning:1,impaired:2,critical:3};
+ for(const a of w.agents){
+  const s=geckoShortage(a);
+  if(!s)continue;
+  if(!urgent||rank[s.stage]>rank[urgent.stage]||(rank[s.stage]===rank[urgent.stage]&&s.hoursLeft<urgent.hoursLeft))urgent=s;
+ }
+ if(!urgent||urgent.stage==='warning')return '';
+ const label=shortageCauseLabel(urgent.cause),hrs=Math.max(.1,urgent.hoursLeft).toFixed(1);
+ return urgent.stage==='critical'
+  ? `${urgent.name} is dying of ${label} — ${hrs}h to intervene.`
+  : `${urgent.name} has severe ${label} (impaired work) — ${hrs}h to intervene.`;
+}
 export function geckoWorkFactor(a:Agent){
  const {hunger,thirst,rest,warmth,happiness}=a.needs;
  let factor=1;
@@ -39,13 +84,15 @@ export function geckoWorkFactor(a:Agent){
  return Math.max(.4,Math.min(1.15,factor));
 }
 export function geckoNeedSummary(a:Agent){
+ const pct=Math.round(geckoWorkFactor(a)*100);
+ const alert=geckoShortage(a);
+ if(alert?.stage==='critical')return `${pct}% work · Critical ${shortageCauseLabel(alert.cause)} (${Math.max(.1,alert.hoursLeft).toFixed(1)}h)`;
+ if(a.job?.type==='drink')return `${pct}% work · Seeking water`;
  const {hunger,thirst,rest,warmth}=a.needs,issues:string[]=[];
  if(thirst<40)issues.push(thirst<15?'Dehydrated':'Thirsty');
  if(hunger<40)issues.push(hunger<15?'Starving':'Hungry');
  if(warmth<40)issues.push(warmth<15?'Freezing':'Cold');
  if(rest<35)issues.push(rest<15?'Exhausted':'Tired');
- const pct=Math.round(geckoWorkFactor(a)*100);
- if(a.job?.type==='drink')return `${pct}% work · Seeking water`;
  if(issues.length)return `${pct}% work · ${issues.join(', ')}`;
  return pct>100?`${pct}% work · Thriving`:`${pct}% work · Steady`;
 }
@@ -63,7 +110,7 @@ export function newWorld():World{
  ];
  const starterTrail=[pos(5,0,8),pos(5,0,7),pos(5,0,6),pos(4,0,6)];
  const starterPos=[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]];
- const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z))),nextAgentId:starterPos.length,time:7*HOUR,streamFlow:1,waterReserve:0,waterDrunk:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
+ const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z))),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,streamFlow:1,waterReserve:0,waterDrunk:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
  for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
  return w;
 }
@@ -72,13 +119,13 @@ export function deserializeWorld(raw:string|null):World|null{
  if(!raw)return null;
  try{
   const saved=JSON.parse(raw) as World|null;
-  if(!saved||!Array.isArray(saved.blocks)||!Array.isArray(saved.agents)||!saved.facilities||!saved.sites)return null;
+  if(!saved||!Array.isArray(saved.blocks)||!Array.isArray(saved.agents)||!Array.isArray(saved.deaths)||!saved.facilities||!saved.sites)return null;
   if(!Number.isFinite(saved.time)||!Number.isFinite(saved.streamFlow)||!Number.isFinite(saved.waterReserve)||!Number.isFinite(saved.waterDrunk)||!Number.isFinite(saved.nextAgentId))return null;
   if(!saved.blocks.some(b=>b.kind==='depot'&&b.fixed))return null;
   for(const a of saved.agents){
-   if(!Number.isFinite(a?.id)||typeof a.name!=='string'||!a.needs)return null;
+   if(!Number.isFinite(a?.id)||typeof a.name!=='string'||!a.needs||!a.crisis)return null;
    const {hunger,thirst,rest,warmth,happiness}=a.needs;
-   if(![hunger,thirst,rest,warmth,happiness].every(Number.isFinite))return null;
+   if(![hunger,thirst,rest,warmth,happiness,a.crisis.hunger,a.crisis.thirst,a.crisis.warmth].every(Number.isFinite))return null;
   }
   for(const f of Object.values(saved.facilities)){
    if(!f?.stock)return null;
@@ -419,6 +466,25 @@ export function drinkingWaterWarning(w:World){
  if(cisterns(w,true).length===0)return 'No reachable cistern: geckos have nowhere to drink.';
  return '';
 }
+function releaseAgentOnDeath(w:World,a:Agent,cause:ShortageCause){
+ if(a.cargo){
+  if(a.cargo.good==='water'){
+   let left=a.cargo.amount;
+   for(const tank of cisterns(w,true)){
+    const tf=w.facilities[key(tank)];if(!tf)continue;
+    const accept=Math.min(left,Math.max(0,CISTERN_CAPACITY-tf.stock.water));
+    tf.stock.water+=accept;left-=accept;
+    if(left<=0)break;
+   }
+  }else{
+   const drop=blank();drop[a.cargo.good]=a.cargo.amount;
+   storeAtCamp(w,drop);
+  }
+  a.cargo=undefined;
+ }
+ a.job=undefined;a.resumeJob=undefined;a.route=[];a.step=0;
+ w.deaths.push({id:a.id,name:a.name,cause,day:day(w)});
+}
 function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,coldLevel:number,warmThreshold:number){
  const bs=complete(w);
  const foodDepots=bs.filter(b=>b.kind==='depot');
@@ -433,9 +499,11 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,coldLevel:number,w
   return area;
  };
  let warmCount=0,hungryCount=0;
+ const survivors:Agent[]=[];
+ const fallen:{name:string,cause:ShortageCause}[]=[];
  for(const a of w.agents){
   const area=areaOf(a);
-  const {needs}=a;
+  const {needs,crisis}=a;
   // Individual hunger: drains ~48/day (1 meal = +48 hunger = 1 food/gecko/day).
   needs.hunger=clamp100(needs.hunger-.5*dt);
   if(needs.hunger<=52){
@@ -472,9 +540,27 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,coldLevel:number,w
   // Individual happiness: smoothly follows this gecko's personal needs.
   const targetHappy=clamp100(needs.hunger*.3+needs.thirst*.25+needs.warmth*.25+needs.rest*.2);
   needs.happiness=clamp100(needs.happiness+(targetHappy-needs.happiness)*Math.min(1,dt*.25));
+  // Staged fatal countdowns at zero; recovering the need reverses the crisis cleanly.
+  crisis.thirst=needs.thirst<=0?crisis.thirst+dt:Math.max(0,crisis.thirst-dt*3);
+  crisis.hunger=needs.hunger<=0?crisis.hunger+dt:Math.max(0,crisis.hunger-dt*3);
+  crisis.warmth=needs.warmth<=0?crisis.warmth+dt:Math.max(0,crisis.warmth-dt*3);
+  const fatal:ShortageCause|null=crisis.thirst>=FATAL_THIRST_SECONDS?'thirst':crisis.hunger>=FATAL_HUNGER_SECONDS?'hunger':crisis.warmth>=FATAL_EXPOSURE_SECONDS?'exposure':null;
+  if(fatal){
+   releaseAgentOnDeath(w,a,fatal);
+   fallen.push({name:a.name,cause:fatal});
+   continue;
+  }
+  survivors.push(a);
  }
- w.hungry=hungryCount>0;
- if(!sun)w.warm=warmCount;
+ w.agents=survivors;
+ if(fallen.length){
+  const last=fallen[fallen.length-1];
+  w.notice=w.agents.length===0
+   ? `The last settler (${last.name}) died of ${shortageCauseLabel(last.cause)}. The colony has fallen — restart when ready.`
+   : `${last.name} died of ${shortageCauseLabel(last.cause)}. ${w.agents.length} ${w.agents.length===1?'gecko remains':'geckos remain'}.`;
+ }
+ w.hungry=hungryCount>0&&w.agents.length>0;
+ if(!sun)w.warm=Math.min(w.agents.length,warmCount);
  w.cold=Math.max(0,w.agents.length-warmCount);
 }
 function dawn(w:World){
@@ -511,6 +597,7 @@ export function irrigatePlot(w:World,plot:Block){
  return true;
 }
 export function tick(w:World,dt:number){
+ if(isColonyLost(w))return;
  const was=phase(w),prior=hour(w);w.time+=dt;const p=phase(w),sun=p!==3;
  const weather=activeWeather(w),coldLevel=weather?.kind==='cold'?weather.severity:0;
  const cropScale=coldLevel===1?.85:coldLevel===2?.73:coldLevel===3?.62:1;
@@ -585,4 +672,4 @@ export const buildingStatus=(w:World,b:Block)=>{
  }
  return b.kind==='pit'?`${f.stock.clay} clay ready to haul`:b.kind==='brush'?`${f.stock.fuel} fuel ready to haul`:b.kind==='stairs'?'Geckos can climb from the lower end':'Connected to the gate';
 };
-export const foodDays=(w:World)=>stored(w,'food')/w.agents.length;
+export const foodDays=(w:World)=>w.agents.length?stored(w,'food')/w.agents.length:0;

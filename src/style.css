@@ -160,6 +160,19 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 .work-chip[data-tone="high"] {color:var(--active);background:#deeddf}
 .work-chip[data-tone="ok"] {color:var(--ink);background:var(--well)}
 .work-chip[data-tone="low"] {color:#913b1f;background:#f9e3ce}
+.work-chip[data-tone="critical"] {color:var(--face);background:#8d3424;font-weight:700;padding:3px 7px}
+.colony-lost {
+  position:absolute;z-index:10;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:auto;
+  width:min(360px,calc(100% - var(--left) - var(--right)));max-height:calc(100% - var(--top) - var(--bottom));
+  overflow:auto;padding:clamp(18px,4vw,26px);border-top:4px solid var(--clay);
+  box-shadow:0 10px 32px #2f211c40,0 0 0 100vmax #271c183d;
+}
+.colony-lost .kicker {color:#943e27}
+.colony-lost h2 {margin:6px 0 9px;font-size:clamp(23px,5vw,27px);line-height:1.12;letter-spacing:-.035em}
+.colony-lost p {margin:0 0 20px;color:var(--muted);font-size:14px;line-height:1.5;text-wrap:pretty}
+.colony-lost .soft-button {width:100%;min-height:44px;gap:8px;background:var(--active);color:var(--face);font-size:14px}
+.colony-lost .soft-button:hover {background:#174541}
+.colony-lost .soft-button:active {background:var(--ink)}
 .need-bars {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-top:5px}
 .need-bar {display:flex;align-items:center;gap:4px;color:var(--muted)}
 .need-bar:nth-child(2) i[data-low="false"] {color:var(--water)}
