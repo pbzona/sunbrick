@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,restartColony,isColonyLost,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -1149,4 +1149,55 @@ test('bridge decks can be built outward from a cliff ledge, accept paths and sta
  // Top of bridge at (5, 0, 9) accepts a path and stairs!
  assert.equal(paintTrail(w,[{x:5,y:0,z:9}]).count,1,'bridge deck accepts paved path on top');
  assert.equal(addSite(w,{x:5,y:0,z:9},'stairs',0),'','bridge deck accepts stairs on top');
+});
+
+test('aqueduct gravity flow conserves water across a split, blocked outlet, and broken span, and irrigates lower farms',()=>{
+ const w=newWorld();
+ w.time=20*HOUR; // dusk: zero evaporation to test exact water conservation
+ w.agents=[]; // isolate pure gravity hydraulics
+ // Elevated supply cistern on pillar at (4, 1, 2) with 12 water, feeding an aqueduct at (5, 1, 2) facing East (1)
+ // which splits to: East branch (6, 1, 2) -> lower cistern at (7, 0, 2), and South branch (5, 1, 3) -> lower cistern at (5, 0, 4)!
+ const supPillar:Block={x:4,y:0,z:2,kind:'pillar'};
+ const supTank:Block={x:4,y:1,z:2,kind:'cistern',facing:2};
+ const pMid:Block={x:5,y:0,z:2,kind:'pillar'},pEast:Block={x:6,y:0,z:2,kind:'pillar'},pSouth:Block={x:5,y:0,z:3,kind:'pillar'};
+ const aqMid:Block={x:5,y:1,z:2,kind:'aqueduct',facing:1};
+ const aqEast:Block={x:6,y:1,z:2,kind:'aqueduct',facing:1};
+ const aqSouth:Block={x:5,y:1,z:3,kind:'aqueduct',facing:2};
+ const lowEast:Block={x:7,y:0,z:2,kind:'cistern',facing:2};
+ const lowSouth:Block={x:5,y:0,z:4,kind:'cistern',facing:2};
+ const system=[supPillar,supTank,pMid,pEast,pSouth,aqMid,aqEast,aqSouth,lowEast,lowSouth];
+ w.blocks=[...w.blocks.filter(b=>b.kind!=='cistern'&&b.kind!=='intake'),...system];
+ for(const b of system)w.facilities[key(b)]={stock:{...blank(),water:b===supTank?12:0},drying:0,firing:0,heat:50};
+ const sumSystem=()=>[supTank,aqMid,aqEast,aqSouth,lowEast,lowSouth].reduce((n,b)=>n+(w.facilities[key(b)]?.stock.water??0),0);
+ // 1) Split test: water flows from supTank through aqMid and splits evenly into lowEast and lowSouth with exact conservation!
+ for(let i=0;i<160;i++)stepAqueducts(w,.125);
+ assert.ok(Math.abs(sumSystem()-12)<1e-6,'water strictly conserved across gravity split');
+ assert.ok(w.facilities[key(lowEast)].stock.water>2,'east lower tank receives split water');
+ assert.ok(w.facilities[key(lowSouth)].stock.water>2,'south lower tank receives split water');
+ // 2) Blocked outlet test: fill lowEast to full capacity (24), verify it never overflows and water stays safely in channel!
+ w.facilities[key(lowEast)].stock.water=CISTERN_CAPACITY;
+ const beforeBlocked=sumSystem();
+ for(let i=0;i<80;i++)stepAqueducts(w,.125);
+ assert.equal(w.facilities[key(lowEast)].stock.water,CISTERN_CAPACITY,'blocked full outlet never overflows');
+ assert.ok(Math.abs(sumSystem()-beforeBlocked)<1e-6,'water strictly conserved when outlet is blocked');
+ assert.ok(w.facilities[key(aqEast)].stock.water<=AQUEDUCT_CAPACITY);
+ // 3) Broken span test: remove aqSouth (middle span), refill supTank -> lowSouth stops receiving water, upstream stays conserved!
+ const lostInSpan=w.facilities[key(aqSouth)].stock.water;
+ const beforeBreakTotal=sumSystem()-lostInSpan;
+ const lowSouthBefore=w.facilities[key(lowSouth)].stock.water;
+ assert.equal(remove(w,aqSouth),'');
+ for(let i=0;i<80;i++)stepAqueducts(w,.125);
+ assert.equal(w.facilities[key(lowSouth)].stock.water,lowSouthBefore,'broken span halts downstream delivery to south tank');
+ const remainingTotal=[supTank,aqMid,aqEast,lowEast,lowSouth].reduce((n,b)=>n+(w.facilities[key(b)]?.stock.water??0),0);
+ assert.ok(Math.abs(remainingTotal-beforeBreakTotal)<1e-6,'water strictly conserved across broken span');
+ // 4) Irrigating a lower dry farm directly from an elevated aqueduct!
+ const dryFarm:Block={x:8,y:0,z:3,kind:'farm'};
+ const pF:Block={x:7,y:0,z:3,kind:'pillar'},aqF:Block={x:7,y:1,z:3,kind:'aqueduct',facing:1};
+ w.blocks=[...w.blocks,dryFarm,pF,aqF];
+ w.facilities[key(dryFarm)]={stock:blank(),drying:0,firing:0,heat:50,growth:0,moisture:0};
+ w.facilities[key(pF)]={stock:blank(),drying:0,firing:0,heat:50};
+ w.facilities[key(aqF)]={stock:{...blank(),water:2},drying:0,firing:0,heat:50};
+ for(let i=0;i<20;i++)stepAqueducts(w,.125);
+ assert.ok((w.facilities[key(dryFarm)].moisture??0)>.8,'elevated aqueduct irrigates lower dry food plot');
+ assert.ok(w.facilities[key(aqF)].stock.water<2,'exact water deducted from aqueduct channel to irrigate farm');
 });

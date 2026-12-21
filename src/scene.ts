@@ -1,10 +1,10 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
+import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { inBounds,landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 const fogNear=32,fogFar=76;
 // Tint targets for daylight and dusk, with horizon colors ordered by phase.
@@ -14,7 +14,7 @@ const weatherLight={
  heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
-export const height=(kind:Block['kind'])=>(({intake:.82,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
+export const height=(kind:Block['kind'])=>(({intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
@@ -259,6 +259,26 @@ function model(kind:Block['kind']){
   }
   return g;
  }
+ if(kind==='aqueduct'){
+  // Twin stepped cradles support the glazed run. Local +Z is downstream.
+  const glaze=0x246764;
+  for(const z of [-.31,.27]){
+   slab(g,0,.04,z,.69,.08,.19,palette.brick);
+   slab(g,0,.147,z,.44,.15,.13,palette.roof);
+   for(const side of [-1,1])slab(g,side*.235,.18,z,.114,.24,.126,palette.clay).rotation.z=-side*.65;
+   slab(g,0,.286,z,.77,.068,.174,palette.cream);
+  }
+  slab(g,0,.352,-.03,.7,.08,.94,palette.brick);
+  slab(g,0,.397,0,.46,.025,1,glaze);
+  for(const side of [-1,1]){
+   slab(g,side*.281,.477,-.03,.131,.195,.94,palette.clay);
+   slab(g,side*.217,.488,-.03,.022,.167,.94,glaze);
+   for(let i=0;i<3;i++)slab(g,side*.285,.591,-.345+i*.314,.152,.058,.304,i===1?palette.roof:palette.cream);
+   slab(g,side*.244,.466,.466,.076,.174,.068,glaze);
+  }
+  slab(g,0,.362,.464,.563,.048,.072,palette.cream);
+  return g;
+ }
  if(kind==='pillar'){
   // Fluted sandstone shaft, with stepped shoes and a full-tile bearing plate.
   const course=(y:number,h:number,w:number,c:number)=>slab(g,0,y,0,w,h,w,c);
@@ -401,7 +421,7 @@ export class Scene{
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX-.35,-.25,CZ+.68); viewWidth=1; viewHeight=1;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<Block['kind'],T.Group>();
+ overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.localClippingEnabled=true;
@@ -627,7 +647,18 @@ export class Scene{
      items.push(oval(m,(i-1)*.05,.194,.454,.034,.072,.027,hot?0xffe490:0xffae55,hot?0xff8b2e:0xb74814));
     }
     if(b.kind==='depot')for(let i=0;i<4;i++)items.push(slab(m,.32+(i%2)*.115,.036+Math.floor(i/2)*.058,.505,.103,.056,.155,0xc86245));
-    let basin:T.Group|undefined;
+    let basin:T.Group|undefined,outlets:Block[]|undefined;
+    if(b.kind==='aqueduct'){
+     outlets=aqueductDownstream(bs,b);
+     basin=new T.Group();basin.visible=false;m.add(basin);
+     // Scale about the channel bed so the open end shows the full water depth.
+     basin.position.y=.41;
+     slab(basin,0,.5,0,.414,1,1,0x2eb4c1,0x073a49).castShadow=false;
+     for(let i=0;i<3;i++){
+      const glint=slab(basin,(i-1)*.095,1.012,0,.022,.022,.112,0xbcefe2);
+      glint.castShadow=false;items.push(glint);
+     }
+    }
     if(b.kind==='intake'||b.kind==='cistern'){
      const tank=b.kind==='cistern';
      basin=new T.Group();basin.position.x=tank?0:.11;m.add(basin);
@@ -641,7 +672,7 @@ export class Scene{
       jar(jug,0,0,0,.24);part(jug,cyl,0,.155,0,.084,.034,.084,palette.teal);items.push(jug);
      }
     }
-    if(items.length||plot)this.industry.set(key(b),{kind:b.kind,items,basin,plot});
+    if(items.length||plot)this.industry.set(key(b),{kind:b.kind,items,basin,outlets,plot});
    }
    if(!b.site&&b.y===floor&&(b.kind==='deck'||b.kind==='bridge'||b.kind==='awning')){
     // Leave the supports solid; ghost only the overhead pieces. The shared
@@ -805,6 +836,40 @@ export class Scene{
  building(kind:Block['kind']){
   let source=this.buildingCache.get(kind);if(!source){source=model(kind);batch(source);this.buildingCache.set(kind,source);}return source;
  }
+ private previewFlow(p:Pos,facing:Facing,valid:boolean){
+  const flow=previewAqueductFlow(this.blocks,p,facing);
+  const probe:Block={...p,kind:'aqueduct',facing};
+  const targets=flow.slice(1),remaining=new Set(targets.map(key));
+  const lines:T.Vector3[]=[];
+  const above=(b:Block)=>new T.Vector3(b.x,b.y+height(b.kind)+.055,b.z);
+  // The preview is breadth-first: connect each outlet to its parent, not its sibling.
+  for(const cell of flow){
+   const src=cell===p?probe:lookup(this.blocks,cell);
+   if(src?.kind!=='aqueduct')continue;
+   for(const dst of aqueductDownstream(this.blocks,src)){
+    if(remaining.delete(key(dst)))lines.push(above(src),above(dst));
+   }
+  }
+  // An uphill outlet is absent from the gravity trace. Mark the attempted step.
+  if(!valid&&!targets.length){
+   const {dx,dz}=FACINGS[facing],x=p.x+dx,z=p.z+dz;
+   if(inBounds(x,z)){
+    const higher=lookup(this.blocks,{x,y:p.y+1,z});
+    const y=Math.max(elevation(x,z),higher?.y??p.y);
+    const obstruction=lookup(this.blocks,{x,y,z});
+    targets.push({x,y,z});lines.push(above(probe),obstruction?above(obstruction):new T.Vector3(x,y+.06,z));
+   }
+  }
+  if(!targets.length)return;
+  const raised=targets.map(c=>{
+   const b=lookup(this.blocks,c);
+   return {...c,y:c.y+(b?height(b.kind):0)};
+  });
+  const color=valid?0x76eedb:0xff8977;
+  tileOverlay(this.ghost,raised,valid?0x098c93:0xd54d3f,color,.32);
+  const line=new T.LineSegments(new T.BufferGeometry().setFromPoints(lines),new T.LineBasicMaterial({color,transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));
+  line.renderOrder=5;this.ghost.add(line);
+ }
  preview(p:Pos|null,tool:Tool,valid:boolean,facing:Facing,status?:{low:boolean,high:boolean}){
   const door=p&&isBuild(tool)&&hasDirectionalEntrance(tool)?entranceTile({...p,kind:tool,facing}):null;
   const doorColor=!door||!walkable(this.blocks,door)?0xff8977:this.lastTrails?.[key(door)]?0xbcf2ce:0xf3cc8b;
@@ -820,6 +885,7 @@ export class Scene{
    const tile=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshBasicMaterial({color:c,transparent:true,opacity:marker?.26:.14,depthTest:!marker,depthWrite:false,toneMapped:!marker}));
    tile.rotation.x=-Math.PI/2;tile.position.set(x,y,z);if(marker)tile.renderOrder=4;this.ghost.add(tile);
   };
+  if(tool==='aqueduct')this.previewFlow(p,facing,valid);
   if(door&&inBounds(door.x,door.z))floor(door.x,door.y+.03,door.z,.68,doorColor,true);
   if(tool==='cistern'){
    const reach:Pos[]=[];
@@ -854,7 +920,7 @@ export class Scene{
   const {dx,dz}=FACINGS[facing];
   // Keep the arrow over the anchor bay, even for wider buildings.
   const shape=new T.Shape();shape.moveTo(-.083,-.34);shape.lineTo(.083,-.34);shape.lineTo(.083,.14);shape.lineTo(.23,.14);shape.lineTo(0,.46);shape.lineTo(-.23,.14);shape.lineTo(-.083,.14);shape.closePath();
-  const arrowColor=door?doorColor:tool==='stairs'&&!status?.high?0xffdbb0:0xc7f4d1;
+  const arrowColor=tool==='aqueduct'?(valid?0x76eedb:0xff8977):door?doorColor:tool==='stairs'&&!status?.high?0xffdbb0:0xc7f4d1;
   for(const edge of [true,false]){
    const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:edge?0x302a24:arrowColor,toneMapped:!door,side:T.DoubleSide,transparent:true,opacity:1,depthTest:false,depthWrite:false}));
    m.rotation.x=-Math.PI/2;m.rotateZ(-facing*Math.PI/2);if(edge)m.scale.setScalar(1.15);
@@ -875,7 +941,7 @@ export class Scene{
   const workers=world.agents;
   this.stream.visible=effectiveStreamFlow(world)>0;
   if(moving)this.stream.current.value=t;
-  for(const [key,work] of this.industry){const f=world.facilities[key];if(!f)continue;
+  for(const [id,work] of this.industry){const f=world.facilities[id];if(!f)continue;
    if(work.plot){
     const {soil,leaves,tips}=work.plot,wet=(f.moisture??0)>0,growth=T.MathUtils.clamp(f.growth??0,0,1);
     soil.material=wet?beds.material:dryPlot.soil;
@@ -884,6 +950,24 @@ export class Scene{
     leaves.scale.y=(wet?1:.65)*(.15+.85*growth);
     tips.scale.y=(wet?1:.55)*(.35+.65*growth);
     leaves.visible=growth>.12;
+    continue;
+   }
+   if(work.basin&&work.outlets){
+    const volume=f.stock.water;
+    work.basin.visible=volume>=.08;
+    if(!work.basin.visible)continue;
+    work.basin.scale.y=.145*Math.min(1,volume/AQUEDUCT_CAPACITY);
+    const flowing=work.outlets.some(dst=>{
+     const target=world.facilities[key(dst)];
+     if(!target)return false;
+     if(dst.kind==='farm')return (target.moisture??0)<.95;
+     return target.stock.water<(dst.kind==='cistern'?CISTERN_CAPACITY:AQUEDUCT_CAPACITY);
+    });
+    work.items.forEach((glint,i)=>{
+     const phase=((flowing?this.stream.current.value*.65:0)+(i+.5)/3)%1;
+     glint.position.z=(phase-.5)*.88;
+     glint.scale.z=.112*Math.sin(phase*Math.PI);
+    });
     continue;
    }
    if(work.basin){

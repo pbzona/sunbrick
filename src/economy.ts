@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,baseCells,blockSize,buildMaterials,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,FACINGS,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -8,6 +8,7 @@ export const HOUR=4;
 export const BATCH=4, MAX_POP=18;
 export const INTAKE_CAPACITY=16, INTAKE_START_SUPPLY=12, INTAKE_DRAW=4, INTAKE_REFILL_RATE=.5;
 export const CISTERN_CAPACITY=24, WATER_PER_GECKO_DAY=1;
+export const AQUEDUCT_CAPACITY=4, AQUEDUCT_FLOW_RATE=1.2;
 export const CISTERN_SUN_SENSOR=.28, CISTERN_EVAP_SUN=.04, CISTERN_EVAP_SHADE=.01;
 export const DRINK_RATION=1, DRINK_RESTORE=52, THIRST_SEEK_THRESHOLD=48;
 export const FATAL_THIRST_SECONDS=96, FATAL_HUNGER_SECONDS=144, FATAL_EXPOSURE_SECONDS=72;
@@ -425,7 +426,7 @@ export const reach=(w:World,b:Block)=>{
  if(!doors.length)return false;
  if(b.site)return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_CONSTRUCTION_RANGE);
  if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_GATHER_RANGE);
- if(b.kind==='stairs'||b.kind==='deck'||b.kind==='pillar'||b.kind==='bridge'||b.kind==='awning'||b.kind==='heat')return true;
+ if(b.kind==='stairs'||b.kind==='deck'||b.kind==='pillar'||b.kind==='bridge'||b.kind==='aqueduct'||b.kind==='awning'||b.kind==='heat')return true;
  return doors.some(p=>n.paved.has(key(p)));
 };
 const emptyTrails:TrailMap={};
@@ -517,8 +518,8 @@ export function remove(w:World,p:Pos){
  }else{
   for(const [g,need] of buildMaterials(b.kind))c[g]+=Math.floor(need/2);
  }
- if(b.kind==='cistern'&&!b.site){
-  if(c.water>0)w.notice=`Cistern reclaimed; ${fmtQty(c.water)} water drained.`;
+ if((b.kind==='cistern'||b.kind==='aqueduct')&&!b.site){
+  if(c.water>0)w.notice=`${META[b.kind].name} reclaimed; ${fmtQty(c.water)} water drained.`;
   c.water=0;
  }else if(c.water>0){
   let left=c.water;
@@ -1019,6 +1020,61 @@ export function cisternDailyEvap(w:World,b:Block){
  const hours=[3,4,5];
  return hours.reduce((sum,h,i)=>sum+cisternEvapRate(w,b,i)*h*HOUR,0);
 }
+export function stepAqueducts(w:World,dt:number){
+ const bs=complete(w),channels=bs.filter(b=>b.kind==='aqueduct');
+ if(!channels.length)return;
+ // 1) Supply intake: elevated or level cisterns (above reserve) and intakes feed adjacent channels pointing away.
+ const byKey=new Map(bs.map(b=>[key(b),b]));
+ for(const a of channels){
+  const af=w.facilities[key(a)];if(!af)continue;
+  const free=Math.max(0,AQUEDUCT_CAPACITY-af.stock.water);
+  if(free<=1e-9)continue;
+  const dir=FACINGS[orientation(a)];
+  const aheadX=a.x+dir.dx,aheadZ=a.z+dir.dz;
+  for(const s of sides(a)){
+   if(s.x===aheadX&&s.z===aheadZ)continue; // downstream side is an outlet, not an intake
+   const src=byKey.get(key(s))??byKey.get(key(up(s,1)));
+   if(!src)continue;
+   const sf=w.facilities[key(src)];if(!sf)continue;
+   if(src.kind==='cistern'&&src.y>=a.y){
+    const surplus=Math.max(0,waterStored(w,false)-Math.max(0,w.waterReserve));
+    const avail=Math.min(sf.stock.water,surplus,AQUEDUCT_FLOW_RATE*dt,Math.max(0,AQUEDUCT_CAPACITY-af.stock.water));
+    if(avail>1e-9){sf.stock.water=Math.max(0,sf.stock.water-avail);af.stock.water+=avail;}
+   }else if(src.kind==='intake'&&src.y>=a.y&&(sf.supply??0)>0){
+    const avail=Math.min(sf.supply??0,AQUEDUCT_FLOW_RATE*dt,Math.max(0,AQUEDUCT_CAPACITY-af.stock.water));
+    if(avail>1e-9){sf.supply=Math.max(0,(sf.supply??0)-avail);af.stock.water+=avail;}
+   }
+  }
+ }
+ // 2) Gravity flow downstream (same level or lower), supporting even splits, blocked outlets, and strict conservation.
+ // Process highest elevations first so water cascades cleanly downhill.
+ const ordered=[...channels].sort((x,y)=>y.y-x.y);
+ for(const a of ordered){
+  const af=w.facilities[key(a)];if(!af||af.stock.water<=1e-9)continue;
+  const targets=aqueductDownstream(bs,a);
+  if(!targets.length)continue; // blocked outlet: water stays safely inside channel
+  const budget=Math.min(af.stock.water,AQUEDUCT_FLOW_RATE*dt);
+  const share=budget/targets.length;
+  let moved=0;
+  for(const dst of targets){
+   const df=w.facilities[key(dst)];if(!df)continue;
+   if(dst.kind==='aqueduct'){
+    const accept=Math.min(share,Math.max(0,AQUEDUCT_CAPACITY-df.stock.water));
+    if(accept>1e-9){df.stock.water+=accept;moved+=accept;}
+   }else if(dst.kind==='cistern'){
+    const accept=Math.min(share,Math.max(0,CISTERN_CAPACITY-df.stock.water));
+    if(accept>1e-9){df.stock.water+=accept;moved+=accept;}
+   }else if(dst.kind==='farm'){
+    const m=df.moisture??0;
+    if(m<.95){
+     const accept=Math.min(share,1-m);
+     if(accept>1e-9){df.moisture=Math.min(1,m+accept);moved+=accept;}
+    }
+   }
+  }
+  af.stock.water=Math.max(0,af.stock.water-moved);
+ }
+}
 export function tick(w:World,dt:number){
  if(isColonyLost(w))return;
  const was=phase(w),prior=hour(w);w.time+=dt;const p=phase(w),sun=p!==3;
@@ -1072,6 +1128,7 @@ export function tick(w:World,dt:number){
    }
   }
  }
+ stepAqueducts(w,dt);
  if(sun){
   for(const b of bs){
    if(b.kind!=='cistern')continue;
@@ -1134,6 +1191,11 @@ export const buildingStatus=(w:World,b:Block)=>{
   const exposure=phase(w)===3?`~${fmtQty(evapDay)}/day evap`:shaded?`Shaded (~${fmtQty(evapDay)}/day evap)`:`In sun (~${fmtQty(evapDay)}/day evap)`;
   const base=`${cisternSummary(w,f)} · ${exposure}`;
   return tanks.length>1?`${base} (colony: ${fmtQty(waterStored(w,true))} / ${waterCapacity(w,true)} · ${waterDays(w).toFixed(1)}d)`:base;
+ }
+ if(b.kind==='aqueduct'){
+  const targets=aqueductDownstream(complete(w),b),dir=FACINGS[orientation(b)].label.toLowerCase();
+  const outDesc=targets.length?`flowing ${dir} to ${targets.map(t=>META[t.kind].name).join(' & ')}`:'outlet blocked (no downstream target)';
+  return `${fmtQty(f.stock.water)} / ${AQUEDUCT_CAPACITY} water · ${outDesc}`;
  }
  if(b.kind==='intake')return `${intakeSummary(w,f)}${f.stock.water>0?` · ${f.stock.water} ready to haul`:''}${pri}`;
  if(b.kind==='heat'){

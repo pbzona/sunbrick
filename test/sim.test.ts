@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {accessible,allBridgesSupported,baseCells,blockBounds,bridgeSpanSupport,entranceTile,ground,lit,lookup,MAX_CANTILEVER,occupiedCells,paths,report,roofCells,start,validation,links,landings,sampleWalk,turn,orientation,colony,walkable,type Block,type Facing} from '../src/sim';
+import {accessible,allBridgesSupported,aqueductDownstream,baseCells,blockBounds,bridgeSpanSupport,entranceTile,ground,lit,lookup,MAX_CANTILEVER,occupiedCells,paths,previewAqueductFlow,report,roofCells,start,validation,links,landings,sampleWalk,turn,orientation,colony,walkable,type Block,type Facing} from '../src/sim';
 const west:Block={x:2,y:1,z:3,kind:'room'};
 const stairs:Block={x:2,y:0,z:4,kind:'stairs'};
 const initial=start();
@@ -189,4 +189,20 @@ test('pillars, cantilever bridge spans, ledge crossing, access beneath, and load
  assert.equal(validation([leftPillar,leftTop,b3,b4],b4,'remove',0),'');
  assert.equal(validation([leftPillar,leftTop,b3],b3,'remove',0),'');
  assert.equal(validation([leftPillar,leftTop],leftTop,'remove',0),'');
+});
+
+test('aqueducts require support, reject uphill flow, and preview gravity flow paths',()=>{
+ // Unsupported floating aqueduct rejected.
+ assert.match(validation([],{x:5,y:1,z:5},'aqueduct',10,1),/solid ground|flat roof/);
+ // Uphill into higher eastern cliff at (12, 1, 5) from (11, 0, 5) facing East (1) rejected!
+ assert.match(validation([],{x:11,y:0,z:5},'aqueduct',10,1),/uphill/);
+ // Downhill/level channel from pillar at (5,0,5) -> (6,0,5) -> lower bench (6,-1,9) works and previews downstream flow!
+ const p1:Block={x:5,y:0,z:5,kind:'pillar'},p2:Block={x:6,y:0,z:5,kind:'pillar'};
+ const aq1:Block={x:5,y:1,z:5,kind:'aqueduct',facing:1},aq2:Block={x:6,y:1,z:5,kind:'aqueduct',facing:1};
+ const dst:Block={x:7,y:0,z:5,kind:'cistern',facing:2};
+ assert.equal(validation([p1,p2,dst],aq1,'aqueduct',10,1),'');
+ assert.equal(validation([p1,p2,dst,aq1],aq2,'aqueduct',10,1),'');
+ const flow=previewAqueductFlow([p1,p2,dst,aq2],aq1,1);
+ assert.equal(flow.length,3,'flow preview traces aq1 -> aq2 -> lower cistern');
+ assert.equal(aqueductDownstream([p1,p2,dst,aq1,aq2],aq2)[0],dst);
 });

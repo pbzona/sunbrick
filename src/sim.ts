@@ -1,7 +1,7 @@
 import { elevation, inBounds, isStreamBank, landCells, MIN, SURFACE, W, H } from './land';
 export { elevation, isStreamBank, W, H, MIN, SURFACE } from './land';
 export const MAX=4;
-export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'study';
+export type Kind='room'|'hall'|'stairs'|'awning'|'kiln'|'glazer'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
@@ -45,6 +45,7 @@ export const META:Record<Kind,MetaEntry>={
  bridge:{name:'Bridge deck',cost:2,roof:true,materials:{brick:2}},
  intake:{name:'Stream intake',cost:3,roof:false,materials:{brick:3}},
  cistern:{name:'Cistern',cost:4,roof:false,materials:{brick:4}},
+ aqueduct:{name:'Aqueduct',cost:2,roof:false,materials:{brick:2}},
  study:{name:'Survey study',cost:5,roof:true,materials:{green:2,brick:3}},
 };
 export const buildMaterials=(kind:Kind)=>(Object.entries(META[kind].materials) as [BuildMaterial,number][]).filter(([,n])=>n>0);
@@ -146,6 +147,75 @@ export function bridgeSpanSupport(bs:Block[],p:Pos){
  const d=bridgeSupportDistances(next).get(key(p));
  return d!==undefined&&d<=MAX_CANTILEVER?{ok:true,span:d}:{ok:false,span:Infinity};
 }
+export function aqueductCheck(bs:Block[],p:Pos,facing:Facing):string{
+ const {dx,dz}=FACINGS[facing];
+ const nextX=p.x+dx,nextZ=p.z+dz;
+ if(inBounds(nextX,nextZ)){
+  if(elevation(nextX,nextZ)>p.y)return 'Aqueducts cannot flow uphill into higher terrain.';
+  const upAhead=lookup(bs,{x:nextX,y:p.y+1,z:nextZ});
+  if(upAhead&&(upAhead.kind==='aqueduct'||upAhead.kind==='cistern'))return 'Aqueducts cannot flow uphill into a higher channel or tank.';
+ }
+ // Reject continuing an existing lower aqueduct uphill into p.
+ const prevX=p.x-dx,prevZ=p.z-dz;
+ if(inBounds(prevX,prevZ)){
+  const lowBehind=lookup(bs,{x:prevX,y:p.y-1,z:prevZ});
+  if(lowBehind?.kind==='aqueduct'&&orientation(lowBehind)===facing)return 'Aqueducts cannot climb uphill from a lower channel.';
+ }
+ return '';
+}
+export function aqueductDownstream(bs:Block[],b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Block[]{
+ const {dx,dz}=FACINGS[orientation(b)];
+ const targets:Block[]=[],seen=new Set<string>();
+ const addHighestAt=(x:number,z:number,maxY:number,requireOutward=false)=>{
+  if(!inBounds(x,z))return;
+  for(let y=maxY;y>=MIN;y--){
+   const t=lookup(bs,{x,y,z});
+   if(!t||t.site)continue;
+   if(t.kind==='aqueduct'){
+    if(requireOutward){
+     const td=FACINGS[orientation(t)];
+     if(t.x+td.dx===b.x&&t.z+td.dz===b.z)return; // don't flow back into upstream source
+    }
+    if(!seen.has(key(t))){seen.add(key(t));targets.push(t);}
+    return;
+   }
+   if(t.kind==='cistern'||t.kind==='farm'){
+    if(!requireOutward&&!seen.has(key(t))){seen.add(key(t));targets.push(t);}
+    return;
+   }
+   return; // solid building blocks gravity drop
+  }
+ };
+ // Primary gravity flow straight ahead (same level or dropping down to a lower terrace).
+ addHighestAt(b.x+dx,b.z+dz,b.y,false);
+ // Side splits: adjacent aqueducts on the same level pointing away from b branch the flow.
+ for(const s of sides(b)){
+  if(s.x===b.x+dx&&s.z===b.z+dz)continue;
+  const sideBlock=lookup(bs,s);
+  if(sideBlock&&!sideBlock.site&&sideBlock.kind==='aqueduct'&&sideBlock.y===b.y){
+   const sd=FACINGS[orientation(sideBlock)];
+   if(!(sideBlock.x+sd.dx===b.x&&sideBlock.z+sd.dz===b.z)&&!seen.has(key(sideBlock))){
+    seen.add(key(sideBlock));targets.push(sideBlock);
+   }
+  }
+ }
+ return targets;
+}
+export function previewAqueductFlow(bs:Block[],p:Pos,facing:Facing):Pos[]{
+ const probe:Block={...p,kind:'aqueduct',facing};
+ const simBlocks=[...bs.filter(b=>key(b)!==key(p)),probe];
+ const visited=new Set<string>([key(p)]),out:Pos[]=[p],queue:Block[]=[probe];
+ for(let i=0;i<queue.length&&out.length<24;i++){
+  const cur=queue[i];
+  if(cur.kind!=='aqueduct')continue;
+  for(const nxt of aqueductDownstream(simBlocks,cur)){
+   const k=key(nxt);if(visited.has(k))continue;
+   visited.add(k);out.push({x:nxt.x,y:nxt.y,z:nxt.z});
+   if(nxt.kind==='aqueduct')queue.push(nxt);
+  }
+ }
+ return out;
+}
 export function allBridgesSupported(bs:Block[]){
  const bridges=bs.filter(b=>b.kind==='bridge');
  if(!bridges.length)return true;
@@ -177,6 +247,10 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
   for(const c of base){
    if(!ground(bs,c))return base.length>1?'Needs level solid ground or flat roof under the entire footprint.':'Needs solid ground or a flat roof directly below.';
   }
+ }
+ if(t==='aqueduct'){
+  const aqErr=aqueductCheck(bs,p,facing);
+  if(aqErr)return aqErr;
  }
  if(t==='intake'&&!isStreamBank(p.x,p.y,p.z))return 'Place a stream intake on the lowest southern bank overlooking the stream.';
  if(t==='stairs'&&Object.values(landings(p,facing)).some(n=>n.x<0||n.x>=W||n.z<0||n.z>=H))return 'Turn the stairs: a landing would be off the grid.';
@@ -252,7 +326,7 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
  if(terrainInShade(o,d))return false;
  const self=lookup(bs,p);
  return !bs.some(b=>{
-  if(b.site||(self===b&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','intake'].includes(b.kind))return false;
+  if(b.site||(self===b&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','intake','aqueduct'].includes(b.kind))return false;
   const {minX,maxX,minY,maxY,minZ,maxZ}=blockBounds(b);
   const low=b.kind==='awning'?minY+.68:minY+.02, high=b.kind==='awning'?minY+.79:maxY, side=b.kind==='awning'?.49:.47;
   return hit(o,d,[minX-side,low,minZ-side],[maxX+side,high,maxZ+side]);
