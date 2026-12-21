@@ -24,6 +24,10 @@ Requires Node 20+. The WebGL build at `dist/index.html` is self-contained and ru
 
 Select **Path** (**P**) and click or drag to mark a connected strip of ground or a completed flat roof. Paths are free and take effect immediately. Use the **Erase** brush to remove paths without touching the buildings. Use stairs to join levels; paths do not bypass missing supports or change the stair direction. Geckos use the fastest walkable route, so a longer paved route can beat a shorter dirt shortcut. Ground is still walkable without paths.
 
+## Workshop HUD
+
+The canyon fills the screen. Use **Routes**, **Homes**, **Works**, or **Food** in the build dock to open that category, or use a build shortcut directly. **Inspect** opens a card at the selected building, path, or plan. The top-right buttons open the **Colony ledger** and **Camera & controls**; the sun button opens the forecast without changing the simulation. Resource counts are always visible at the top.
+
 ## Controls
 
 - Select a tool and click or tap an empty ground tile or flat rooftop. The preview shows the intended piece. Under **Surface**, ground and rooftops are picked automatically; **Ground only** and level filters target a specific elevation.
