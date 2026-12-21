@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {accessible,lit,paths,report,start,validation,type Block} from '../src/sim';
+import {accessible,lit,paths,report,start,validation,links,landings,sampleWalk,turn,type Block,type Facing} from '../src/sim';
 const west:Block={x:2,y:1,z:3,kind:'room'};
 const stairs:Block={x:2,y:0,z:4,kind:'stairs'};
 const initial=start();
@@ -33,7 +33,41 @@ test('validate costs, stacking, original structures, and gate',()=>{
  assert.match(validation([...initial,west,{...west,y:2}],west,'remove',6),/above/);
 });
 test('stairs connect neighboring roof cells but not diagonal rooms',()=>{
- const route=paths([...initial,west,stairs]);
- assert.equal(accessible(west,route),true);
- assert.equal(accessible({x:1,y:1,z:3},route),false);
+ const bs=[...initial,west,stairs],route=paths(bs);
+ assert.equal(accessible(west,route,bs),true);
+ assert.equal(accessible({x:1,y:1,z:3},route,bs),false);
+});
+
+test('all four stair orientations have one low port and one high port',()=>{
+ for(const facing of [0,1,2,3] as Facing[]){
+  const b:Block={x:4,y:0,z:3,kind:'stairs',facing};const b1={...b,y:1};
+  const {low,high}=landings(b,facing);
+  const roof:Block={x:high.x,y:0,z:high.z,kind:'room'};
+  const bs=[b,roof];
+  const asPos=({x,y,z}:Block)=>({x,y,z});
+  assert.deepEqual(links(bs,b).map(n=>asPos(n as Block)),[low,asPos(b1)]);
+  assert.deepEqual(links(bs,b1).map(n=>asPos(n as Block)),[high,asPos(b)]);
+ }
+ assert.equal(turn(0,-1),3);
+});
+test('an otherwise valid staircase facing away from the room cannot fulfill the goal',()=>{
+ for(const facing of [1,2,3] as Facing[])assert.equal(report([...initial,west,{...stairs,facing}]).upper,false);
+ assert.equal(report([...initial,west,{...stairs,facing:0}]).pass,true);
+});
+test('a blocked foot does not let geckos cut in from the side',()=>{
+ const blocked:Block={x:2,y:0,z:5,kind:'room'};
+ const bs=[...initial,west,stairs,blocked];
+ assert.equal(report(bs).upper,false);
+ assert.equal(accessible(stairs,paths(bs),bs),false);
+});
+test('reject flights whose endpoints would exit the grid',()=>{
+ assert.match(validation(initial,{x:0,y:0,z:4},'stairs',6,1),/landing/);
+ assert.equal(validation(initial,{x:0,y:0,z:4},'stairs',6,0),'');
+});
+test('walking samples the stair treads and reaches the same landings in reverse',()=>{
+ const bs=[stairs],top={...stairs,y:1};
+ assert.deepEqual(sampleWalk(bs,stairs,top,0),{x:2,y:0,z:4.5});
+ assert.deepEqual(sampleWalk(bs,stairs,top,.3),{x:2,y:.375,z:4.2});
+ assert.deepEqual(sampleWalk(bs,stairs,top,1),{x:2,y:1,z:3.5});
+ assert.deepEqual(sampleWalk(bs,top,stairs,.5),sampleWalk(bs,stairs,top,.5));
 });

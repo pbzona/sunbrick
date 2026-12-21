@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { W,H,PHASES, META, lookup, paths, lit, type Block,type Pos,type Tool, key } from './sim';
+import { W,H,PHASES, META, lookup, paths, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, links, sampleWalk, walkPoint, type Facing } from './sim';
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
 const box=new T.BoxGeometry(1,1,1), sphere=new T.SphereGeometry(1,12,8), cyl=new T.CylinderGeometry(1,1,1,12), rock=new T.DodecahedronGeometry(1,0);
@@ -36,8 +36,19 @@ function arch(g:T.Group,c:number,glow:number){
 function model(kind:Block['kind']){
  const g=new T.Group();
  if(kind==='stairs'){
-  for(let i=0;i<8;i++){const h=(i+1)*.125;slab(g,0,h/2,.39-i*.11,.74,h,.117,i%2?0xc58960:0xcd9166);slab(g,0,h-.009,.435-i*.11,.76,.024,.029,0xe9b386);}
-  for(const x of [-.38,.38]){for(let i=0;i<3;i++)slab(g,x,.23+i*.35,.38-i*.33,.033,.35,.033,0x553a36);const rail=slab(g,x,.69,.0,.037,.035,1.2,0x67463a);rail.rotation.x=.79;}
+  const run=1/TREADS;
+  for(let i=0;i<TREADS;i++){
+   const h=(i+1)/TREADS,z=.5-(i+.5)*run;
+   slab(g,0,h/2,z,.76,h,run+.003,i%2?0xb5704c:0xc18157);
+   slab(g,0,h-.014,z+.054,.8,.028,.024,0xffd19b);
+  }
+  // High and low sills deliberately use different finishes.
+  slab(g,0,.013,.471,.8,.026,.057,0xd1a375);
+  slab(g,0,.982,-.47,.85,.036,.059,0x698e7a);
+  for(const x of [-.405,.405]){
+   for(let i=0;i<4;i++)slab(g,x,.197+i*.25,.434-i*.25,.045,.245,.045,0x583d32);
+   const rail=slab(g,x,.657,-.003,.048,.051,1.32,0x774a37);rail.rotation.x=.79;
+  }
   return g;
  }
  if(kind==='awning'){
@@ -82,7 +93,7 @@ function batch(root:T.Group){
  }
 }
 function freeOverlay(group:T.Group){
- group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(!Array.isArray(o.material))o.material.dispose();}});
+ group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Line){o.geometry.dispose();if(!Array.isArray(o.material))o.material.dispose();}});
  group.clear();
 }
 function gecko(c:number){
@@ -97,12 +108,12 @@ export class Scene{
  scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
  az=.58; elevation=.66; zoom=1; target=new T.Vector3(3.5,.18,3.05); viewWidth=1; viewHeight=1;
- objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); ghost=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; nodes:Pos[][]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=-1; phase=2; buildingCache=new Map<Block['kind'],T.Group>();
+ objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; nodes:Pos[][]=[]; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
+ overlay=true; level=-1; phase=2; previewId=''; buildingCache=new Map<Block['kind'],T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
-  this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.ghost,this.hemi,this.sun,this.sun.target);
+  this.scene.add(this.terr,this.objects,this.highlights,this.grid,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(1536,1536);Object.assign(this.sun.shadow.camera,{left:-9,right:9,top:9,bottom:-9,near:.1,far:36});this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
   this.land();batch(this.terr);
   for(let i=0;i<6;i++){const a=gecko([0xa8a968,0xd7ab62,0x88a087,0xc09861,0xbab87a,0x85a077][i]);this.agents.push(a);this.scene.add(a.g);}
@@ -157,8 +168,8 @@ export class Scene{
  }
  inGrid(x:number,y:number,z:number){return x>=0&&z>=0&&x<W&&z<H?{x,y,z}:null;}
  rebuild(bs:Block[],phase:number,overlay:boolean,floor:number){
-  this.objects.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
-  for(const b of bs){let source=this.buildingCache.get(b.kind);if(!source){source=model(b.kind);batch(source);this.buildingCache.set(b.kind,source);}const m=source.clone();m.position.set(b.x,b.y,b.z);this.objects.add(m);if(floor>=0&&b.y>floor)m.visible=false;}
+  this.blocks=bs;this.objects.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
+  for(const b of bs){const m=this.building(b.kind).clone();m.position.set(b.x,b.y,b.z);if(b.kind==='stairs')m.rotation.y=-(b.facing??0)*Math.PI/2;this.objects.add(m);if(floor>=0&&b.y>floor)m.visible=false;}
   const gridPts=[];const y=(floor<0?0:floor)+.018;
   for(let i=0;i<=W;i++)gridPts.push(i-.5,y,-.5,i-.5,y,H-.5);
   for(let i=0;i<=H;i++)gridPts.push(-.5,y,i-.5,W-.5,y,i-.5);
@@ -174,25 +185,59 @@ export class Scene{
   }
   const pp=paths(bs);
   this.nodes=Array.from({length:6},(_,i)=>{
-   const locations=[...pp.values()];let p=locations[(i*11+3)%locations.length];const seq=[p];const step=(p:Pos,d:Pos)=>{return Math.abs(p.x-d.x)+Math.abs(p.z-d.z)===1&&p.y===d.y||p.x===d.x&&p.z===d.z&&Math.abs(p.y-d.y)===1&&(lookup(bs,p.y<d.y?p:d)?.kind==='stairs');};
-   for(let j=0;j<7;j++){const near=locations.filter(d=>step(p,d)&&key(d)!==key(seq.at(-2)??{x:-1,y:-1,z:-1}));if(!near.length)break;p=near[(i*11+j*3)%near.length];seq.push(p);}
+   const locations=[...pp.values()];let p=locations[(i*11+3)%locations.length];const seq=[p];
+   for(let j=0;j<7;j++){const previous=seq.at(-2);const near=links(bs,p).filter(d=>!previous||key(d)!==key(previous));if(!near.length)break;p=near[(i*11+j*3)%near.length];seq.push(p);}
    return [...seq,...seq.slice(1,-1).reverse()];
   });
+  // Give one settler a round trip to the highest reachable landing.
+  const goal=[...pp.values()].reduce((a,b)=>b.y>a.y?b:a);
+  if(goal.y>0){const origin=pp.values().next().value!;const queue=[origin],prev=new Map<string,Pos>();prev.set(key(origin),origin);
+   for(let i=0;i<queue.length&& !prev.has(key(goal));i++)for(const n of links(bs,queue[i]))if(!prev.has(key(n))){queue.push(n);prev.set(key(n),queue[i]);}
+   const seq=[goal];while(key(seq.at(-1)!)!==key(origin))seq.push(prev.get(key(seq.at(-1)!))!);
+   this.nodes[0]=[...seq.reverse(),...seq.slice(1,-1).reverse()];
+  }
  }
- preview(p:Pos|null,tool:Tool,valid:boolean){
-  freeOverlay(this.ghost);if(!p)return;
-  const color=valid?0xf4efbf:0xf18a75;
-  const shape=new T.BoxGeometry(.965,tool==='inspect'||tool==='remove'?.055:.985,.965);
-  const m=new T.Mesh(shape,new T.MeshBasicMaterial({color,transparent:true,opacity:.13,depthWrite:false}));m.position.set(p.x,p.y+(tool==='inspect'||tool==='remove'?1.025:.5),p.z);this.ghost.add(m);
-  const edge=new T.LineSegments(new T.EdgesGeometry(shape),new T.LineBasicMaterial({color,transparent:true,opacity:.86}));edge.position.copy(m.position);this.ghost.add(edge);
+ building(kind:Block['kind']){
+  let source=this.buildingCache.get(kind);if(!source){source=model(kind);batch(source);this.buildingCache.set(kind,source);}return source;
+ }
+ preview(p:Pos|null,tool:Tool,valid:boolean,facing:Facing,status?:{low:boolean,high:boolean}){
+  const id=p?`${key(p)}/${tool}/${valid}/${facing}/${status?.low}/${status?.high}`:'';if(id===this.previewId)return;this.previewId=id;
+  freeOverlay(this.ghost);
+  this.shell.traverse(o=>{if(o instanceof T.Mesh&&!Array.isArray(o.material))o.material.dispose();});this.shell.clear();
+  if(!p)return;
+  const color=valid?0xffe9b5:0xff8977;
+  const floor=(x:number,y:number,z:number,size:number,c:number)=>{
+   const d=size/2,pts=[new T.Vector3(x-d,y,z-d),new T.Vector3(x+d,y,z-d),new T.Vector3(x+d,y,z+d),new T.Vector3(x-d,y,z+d)];
+   const loop=new T.LineLoop(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:c,depthTest:false,transparent:true,opacity:.92}));loop.renderOrder=5;this.ghost.add(loop);
+   const tile=new T.Mesh(new T.PlaneGeometry(size,size),new T.MeshBasicMaterial({color:c,transparent:true,opacity:.14,depthWrite:false}));tile.rotation.x=-Math.PI/2;tile.position.set(x,y,z);this.ghost.add(tile);
+  };
+  const placing=tool==='room'||tool==='stairs'||tool==='awning';
+  floor(p.x,p.y+(placing?.038:1.027),p.z,.96,color);
+  if(!placing){const box=new T.EdgesGeometry(new T.BoxGeometry(.98,.98,.98));const edge=new T.LineSegments(box,new T.LineBasicMaterial({color:tool==='remove'?0xfea18a:color,transparent:true,opacity:.88}));edge.position.set(p.x,p.y+.5,p.z);this.ghost.add(edge);return;}
+  const build=this.building(tool).clone();build.position.set(p.x,p.y+.018,p.z);build.rotation.y=tool==='stairs'?-facing*Math.PI/2:0;
+  build.traverse(o=>{if(!(o instanceof T.Mesh)||Array.isArray(o.material))return;const old=o.material as T.MeshStandardMaterial;const c=old.color.clone().lerp(new T.Color(color),valid?.26:.74);
+    o.material=new T.MeshStandardMaterial({color:c,roughness:.9,transparent:true,opacity:valid?.79:.37,depthWrite:valid});o.castShadow=false;o.receiveShadow=false;});
+  this.shell.add(build);
+  if(tool==='stairs'){
+   const {low,high}=landings(p,facing); const {dx,dz}=FACINGS[facing];
+   if(low.x>=0&&low.x<W&&low.z>=0&&low.z<H)floor(low.x,low.y+.028,low.z,.65,status?.low?0xf3cc8b:0xff8977);
+   if(high.x>=0&&high.x<W&&high.z>=0&&high.z<H)floor(high.x,high.y+.025,high.z,.72,status?.high?0xbcf2ce:0xff8977);
+   // Readable from any orbit angle: a filled arrow points at the upper landing.
+   const shape=new T.Shape();shape.moveTo(-.083,-.34);shape.lineTo(.083,-.34);shape.lineTo(.083,.14);shape.lineTo(.23,.14);shape.lineTo(0,.46);shape.lineTo(-.23,.14);shape.lineTo(-.083,.14);shape.closePath();
+   for(const edge of [true,false]){
+    const m=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:edge?0x302a24:status?.high?0xc7f4d1:0xffdbb0,side:T.DoubleSide,transparent:true,opacity:1,depthTest:false,depthWrite:false}));
+    m.rotation.x=-Math.PI/2;m.rotateZ(-facing*Math.PI/2);if(edge)m.scale.setScalar(1.15);
+    m.position.set(p.x+dx*.06,p.y+1.17,p.z+dz*.06);m.renderOrder=edge?6:7;this.ghost.add(m);
+   }
+  }
  }
  orient(delta:number){this.az+=delta;this.cameraUpdate();}
  draw(t:number){
   for(let i=0;i<6;i++){
    const ns=this.nodes[i];if(!ns?.length)continue;const a=this.agents[i], k=t*(.49+i*.018)+i*.33,j=Math.floor(k)%ns.length,f=k-Math.floor(k),p=ns[j],q=ns[(j+1)%ns.length];
    a.g.visible=this.level<0||p.y<=this.level;
-   a.g.position.set(T.MathUtils.lerp(p.x,q.x,f)+Math.sin(i*3)*.11,T.MathUtils.lerp(p.y,q.y,f)+Math.abs(Math.sin(k*13))*.024,T.MathUtils.lerp(p.z,q.z,f)+Math.cos(i*3)*.11);
-   if(q.x!==p.x||q.z!==p.z)a.g.rotation.y=Math.atan2(q.x-p.x,q.z-p.z);
+   const pt=sampleWalk(this.blocks,p,q,f);a.g.position.set(pt.x,pt.y+Math.abs(Math.sin(k*13))*.024,pt.z);
+   const from=walkPoint(this.blocks,p),to=walkPoint(this.blocks,q);if(to.x!==from.x||to.z!==from.z)a.g.rotation.y=Math.atan2(to.x-from.x,to.z-from.z);
    for(let j=0;j<4;j++)a.feet[j].rotation.y=Math.sin(k*13+j*Math.PI/2)*.58;
   }
   this.renderer.render(this.scene,this.camera);this.drawLabels();

@@ -2,7 +2,16 @@ export const W=8,H=7,MAX=3;
 export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery';
 export type Tool='inspect'|'room'|'stairs'|'awning'|'remove';
 export type Pos={x:number,y:number,z:number};
-export type Block=Pos&{kind:Kind,fixed?:boolean};
+export type Facing=0|1|2|3;
+export type Block=Pos&{kind:Kind,fixed?:boolean,facing?:Facing};
+export const FACINGS=[{label:'North',mark:'N',dx:0,dz:-1},{label:'East',mark:'E',dx:1,dz:0},{label:'South',mark:'S',dx:0,dz:1},{label:'West',mark:'W',dx:-1,dz:0}] as const;
+export const turn=(f:Facing,delta=1)=>((f+delta+4)%4) as Facing;
+export const address=(p:Pos)=>`${'ABCDEFGH'[p.x]}${p.z+1}`;
+export const TREADS=8, STAIR_EDGE=.5;
+export function landings(p:Pos,facing:Facing=0){
+ const {dx,dz}=FACINGS[facing];
+ return {low:{x:p.x-dx,y:p.y,z:p.z-dz},high:{x:p.x+dx,y:p.y+1,z:p.z+dz}};
+}
 export const META={room:{name:'Terrace room',cost:4,roof:true},stairs:{name:'Stairs',cost:2,roof:false},awning:{name:'Shade sail',cost:2,roof:false},kiln:{name:'Sun kiln',cost:0,roof:true},nursery:{name:'Nursery',cost:0,roof:true}};
 export const PHASES=[{label:'Dawn',hour:'07:00',sun:[1,.75,.18]},{label:'Noon',hour:'12:00',sun:[.16,1,.66]},{label:'Afternoon',hour:'16:00',sun:[-1,.64,.10]},{label:'Dusk',hour:'19:00',sun:null}] as const;
 export const key=(p:Pos)=>`${p.x},${p.y},${p.z}`;
@@ -13,7 +22,7 @@ export const camp={x:4,y:0,z:6};
 export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:5,y:0,z:3,kind:'kiln',fixed:true}];
 export const lookup=(bs:Block[],p:Pos)=>bs.find(b=>key(b)===key(p));
 export const ground=(bs:Block[],p:Pos)=>p.y===0||!!META[lookup(bs,up(p,-1))?.kind as Kind]?.roof;
-export function validation(bs:Block[],p:Pos,t:Tool,bricks:number){
+export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0){
  const b=lookup(bs,p);
  if(t==='inspect')return '';
  if(!inside(p))return 'Outside the building grid.';
@@ -21,25 +30,52 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number){
  if(b)return 'That cell is occupied. Try the level above.';
  if(key(p)===key(camp))return 'Keep the settlement gate clear.';
  if(!ground(bs,p))return 'Needs solid ground or a flat roof directly below.';
+ if(t==='stairs'&&Object.values(landings(p,facing)).some(n=>n.x<0||n.x>=W||n.z<0||n.z>=H))return 'Turn the stairs: a landing would be off the grid.';
  if(bricks<META[t].cost)return `Needs ${META[t].cost} bricks.`;
  return '';
 }
+// A stair tile has two ports, one at each end of its run, not four edges on each floor.
+function stairPort(bs:Block[],p:Pos){
+ const here=lookup(bs,p), below=lookup(bs,up(p,-1));
+ if(here?.kind==='stairs')return {stair:here,top:false};
+ if(below?.kind==='stairs')return {stair:below,top:true};
+ return null;
+}
+export function walkable(bs:Block[],p:Pos){
+ if(p.x<0||p.x>=W||p.z<0||p.z>=H||p.y<0||p.y>MAX+1)return false;
+ const kind=lookup(bs,p)?.kind;
+ return (!kind||kind==='stairs'||kind==='awning')&&(ground(bs,p)||stairPort(bs,p)?.top===true);
+}
+function faces(bs:Block[],from:Pos,to:Pos){
+ const port=stairPort(bs,from);if(!port)return true;
+ const {low,high}=landings(port.stair,port.stair.facing);
+ return key(to)===key(port.top?high:low);
+}
+export function links(bs:Block[],p:Pos){
+ const near=sides(p).filter(n=>faces(bs,p,n)&&faces(bs,n,p));
+ const port=stairPort(bs,p);
+ if(port)near.push(up(p,port.top?-1:1));
+ return near.filter(n=>walkable(bs,n));
+}
 export function paths(bs:Block[]){
- const node=new Map<string,Pos>();
- for(let x=0;x<W;x++)for(let z=0;z<H;z++)for(let y=0;y<=MAX+1;y++){
-  const p={x,y,z}, h=lookup(bs,p)?.kind, below=lookup(bs,up(p,-1))?.kind;
-  if((!h||h==='stairs'||h==='awning')&&(ground(bs,p)||below==='stairs'))node.set(key(p),p);
- }
- const route=new Map<string,Pos>(); const queue=[camp]; route.set(key(camp),camp);
- for(let i=0;i<queue.length;i++){
-  const p=queue[i]; const near=sides(p);
-  if(lookup(bs,p)?.kind==='stairs')near.push(up(p));
-  if(lookup(bs,up(p,-1))?.kind==='stairs')near.push(up(p,-1));
-  for(const n of near){const id=key(n); if(node.has(id)&&!route.has(id)){route.set(id,n);queue.push(n);}}
- }
+ const route=new Map<string,Pos>(),queue=[camp];route.set(key(camp),camp);
+ for(let i=0;i<queue.length;i++)for(const n of links(bs,queue[i])){const id=key(n);if(!route.has(id)){route.set(id,n);queue.push(n);}}
  return route;
 }
-export const accessible=(p:Pos,route:Map<string,Pos>)=>sides(p).some(n=>route.has(key(n)))||route.has(key(p));
+export const accessible=(p:Pos,route:Map<string,Pos>,bs:Block[])=>walkable(bs,p)?route.has(key(p)):sides(p).some(n=>route.has(key(n))&&faces(bs,n,p));
+// Match animation endpoints and cadence to the visible tread geometry.
+export function walkPoint(bs:Block[],p:Pos):Pos{
+ const port=stairPort(bs,p);if(!port)return p;
+ const {dx,dz}=FACINGS[port.stair.facing??0], k=port.top?STAIR_EDGE:-STAIR_EDGE;
+ return {...p,x:p.x+dx*k,z:p.z+dz*k};
+}
+export function sampleWalk(bs:Block[],from:Pos,to:Pos,t:number):Pos{
+ const a=walkPoint(bs,from),b=walkPoint(bs,to);
+ const stair=from.x===to.x&&from.z===to.z&&from.y!==to.y;
+ const y=a.y+(b.y-a.y)*t;
+ const rise=y-Math.min(a.y,b.y);
+ return {x:a.x+(b.x-a.x)*t,y:stair?Math.min(a.y,b.y)+Math.ceil(rise*TREADS-1e-8)/TREADS:y,z:a.z+(b.z-a.z)*t};
+}
 function hit(o:number[],d:readonly number[],lo:number[],hi:number[]){
  let tmin=.001,tmax=30;
  for(let i=0;i<3;i++){
@@ -59,8 +95,8 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
 }
 export function report(bs:Block[]){
  const n=bs.find(b=>b.kind==='nursery')!,k=bs.find(b=>b.kind==='kiln')!, route=paths(bs);
- const kiln=PHASES.map((_,i)=>(i===1||i===2)&&accessible(k,route)&&lit(bs,k,i));
- const cool=accessible(n,route)&&!lit(bs,n,2);
- const upper=bs.some(b=>b.kind==='room'&&b.y>0&&accessible(b,route));
+ const kiln=PHASES.map((_,i)=>(i===1||i===2)&&accessible(k,route,bs)&&lit(bs,k,i));
+ const cool=accessible(n,route,bs)&&!lit(bs,n,2);
+ const upper=bs.some(b=>b.kind==='room'&&b.y>0&&accessible(b,route,bs));
  return {kiln,cool,upper,pass:kiln[1]&&kiln[2]&&cool&&upper};
 }
