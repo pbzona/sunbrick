@@ -7,6 +7,7 @@ export const blank=():Stock=>({clay:0,fuel:0,green:0,brick:0,food:0,water:0});
 export const HOUR=4;
 export const BATCH=4, MAX_POP=18;
 export const INTAKE_CAPACITY=16, INTAKE_START_SUPPLY=12, INTAKE_DRAW=4, INTAKE_REFILL_RATE=.5;
+export const CISTERN_CAPACITY=24, WATER_PER_GECKO_DAY=1;
 const BINS=32;
 export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, supply?:number};
 export type Site={delivered:number,progress:number,priority:boolean};
@@ -19,6 +20,7 @@ const createAgent=(id:number,p:Pos=camp):Agent=>({id,pos:p,route:[],step:0});
 export function newWorld():World{
  const blocks:Block[]=[
   {...pos(5,0,5),kind:'room',facing:2}, {...pos(6,0,7),kind:'depot',facing:2,fixed:true},
+  {...pos(7,0,7),kind:'cistern',facing:2},
   {...pos(2,0,5),kind:'pit',fixed:true}, {...pos(9,0,5),kind:'brush',fixed:true},
   {...pos(3,0,4),kind:'rack'}, {...pos(6,0,4),kind:'kiln',facing:2},
   {...pos(8,0,7),kind:'farm'},{...pos(9,0,7),kind:'farm'},
@@ -58,7 +60,24 @@ export const nextCold=(w:World)=>isCold(w)?0:((3-cycle(day(w))+8)%8);
 export const clock=(w:World)=>`${String(Math.floor(hour(w))).padStart(2,'0')}:${String(Math.floor(hour(w)%1*60)).padStart(2,'0')}`;
 const complete=(w:World)=>w.blocks.filter(b=>!b.site);
 export const stock=(w:World):Stock=>{const total=blank();for(const f of Object.values(w.facilities))for(const g of GOODS)total[g]+=f.stock[g];return total;};
-export const stored=(w:World,g:Good)=>w.blocks.reduce((n,b)=>n+(!b.site&&b.kind==='depot'?(w.facilities[key(b)]?.stock[g]??0):0),0);
+export const cisterns=(w:World,onlyReachable=true)=>complete(w).filter(b=>b.kind==='cistern'&&(!onlyReachable||reach(w,b)));
+export const waterStored=(w:World,onlyReachable=true)=>cisterns(w,onlyReachable).reduce((n,b)=>n+(w.facilities[key(b)]?.stock.water??0),0);
+export const waterCapacity=(w:World,onlyReachable=true)=>cisterns(w,onlyReachable).length*CISTERN_CAPACITY;
+export const waterDemandPerDay=(w:World)=>w.agents.length*WATER_PER_GECKO_DAY;
+export const waterDays=(w:World)=>{const d=waterDemandPerDay(w);return d>0?waterStored(w,true)/d:0;};
+export function withdrawWater(w:World,amount:number,fromKey?:string){
+ if(amount<=0)return 0;
+ const tanks=cisterns(w,true).filter(b=>!fromKey||key(b)===fromKey);
+ let left=amount,taken=0;
+ for(const b of tanks){
+  const f=w.facilities[key(b)];if(!f||f.stock.water<=0)continue;
+  const draw=Math.min(left,f.stock.water);
+  f.stock.water-=draw;taken+=draw;left-=draw;
+  if(left<=0)break;
+ }
+ return taken;
+}
+export const stored=(w:World,g:Good)=>g==='water'?waterStored(w,true):w.blocks.reduce((n,b)=>n+(!b.site&&b.kind==='depot'?(w.facilities[key(b)]?.stock[g]??0):0),0);
 export const unsupported=(w:World,p:Pos,tool:Tool,facing:Facing)=>validation(w.blocks,p,tool,Infinity,facing);
 export function addSite(w:World,p:Pos,tool:Block['kind'],facing:Facing){
  const why=unsupported(w,p,tool,facing);if(why)return why;
@@ -119,6 +138,20 @@ export function remove(w:World,p:Pos){
  const id=key(p),b=nav(w).byKey.get(id)!;
  // Cancelled plans return delivered bricks. Demolition salvages half the bricks used.
  const c={...(w.facilities[id]?.stock??blank())};c.brick+=b.site?w.sites[id]?.delivered??0:Math.floor(META[b.kind].cost/2);
+ if(b.kind==='cistern'&&!b.site){
+  if(c.water>0)w.notice=`Cistern reclaimed; ${fmtQty(c.water)} water drained.`;
+  c.water=0;
+ }else if(c.water>0){
+  let left=c.water;
+  for(const tank of cisterns(w,true)){
+   if(key(tank)===id)continue;
+   const tf=w.facilities[key(tank)];if(!tf)continue;
+   const accept=Math.min(left,Math.max(0,CISTERN_CAPACITY-tf.stock.water));
+   tf.stock.water+=accept;left-=accept;
+   if(left<=0)break;
+  }
+  c.water=0;
+ }
  storeAtCamp(w,c);
  w.blocks=w.blocks.filter(x=>key(x)!==id);delete w.facilities[id];delete w.sites[id];pruneTrails(w);return '';
 }
@@ -134,7 +167,8 @@ const sourceFor:Record<Good,Block['kind'][]>= {clay:['pit'],fuel:['brush'],green
 function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
  const depots=complete(w).filter(b=>b.kind==='depot'&&reach(w,b));
  if(a.cargo){
-  const d=depots.find(b=>assignPath(w,a,n,key(b)));if(d){a.job={type:'haul',from:'',to:key(d),...a.cargo,picked:true};return;}
+  const targets=a.cargo.good==='water'?cisterns(w,true).filter(b=>(w.facilities[key(b)]?.stock.water??0)<CISTERN_CAPACITY):depots;
+  const d=targets.find(b=>assignPath(w,a,n,key(b)));if(d){a.job={type:'haul',from:'',to:key(d),...a.cargo,picked:true};return;}
   return;
  }
  type Offer={score:number,first:string,j:Job};const offers:Offer[]=[];
@@ -155,7 +189,8 @@ function assign(w:World,a:Agent,n:Nav,r:ReturnType<typeof reserves>){
   if(b.site){if(!site)continue;demand(b,'brick',META[b.kind].cost,site.priority?103:81);if(site.delivered>=META[b.kind].cost&&!r.busy.has(id))offers.push({score:site.priority?102:78,first:id,j:{type:'work',at:id,left:jobTime(b)-site.progress}});continue;}
   if(b.kind==='rack')demand(b,'clay',8,70);
   if(b.kind==='kiln'){demand(b,'green',8,76);demand(b,'fuel',3,72);}
-  if(b.kind==='depot'){demand(b,'food',22,w.hungry?105:stored(w,'food')<w.agents.length*2?91:62,true);demand(b,'water',20,stored(w,'water')<w.agents.length*2?64:38,true);demand(b,'brick',BINS,56,true);demand(b,'clay',8,30,true);demand(b,'fuel',6,29,true);}
+  if(b.kind==='cistern')demand(b,'water',CISTERN_CAPACITY,waterStored(w,true)<waterDemandPerDay(w)*2?68:44,true);
+  if(b.kind==='depot'){demand(b,'food',22,w.hungry?105:stored(w,'food')<w.agents.length*2?91:62,true);demand(b,'brick',BINS,56,true);demand(b,'clay',8,30,true);demand(b,'fuel',6,29,true);}
   if(!r.busy.has(id)&&canWork(b,f)){
    const score=b.kind==='kiln'?79:b.kind==='rack'?74:b.kind==='farm'?(stored(w,'food')<w.agents.length*2?92:55):b.kind==='intake'?(stored(w,'water')<w.agents.length*2?54:34):b.kind==='pit'?47:45;
    offers.push({score,first:id,j:{type:'work',at:id,left:jobTime(b)}});
@@ -206,8 +241,14 @@ function advance(w:World,a:Agent,dt:number,n:Nav){
  if(w.sites[j.to]&&item.good==='brick'){
   const site=w.sites[j.to],b=n.byKey.get(j.to)!,needed=Math.max(0,META[b.kind].cost-site.delivered),amount=Math.min(needed,item.amount);
   site.delivered+=amount;w.delivered+=amount;if(amount<item.amount){item.amount-=amount;a.job=undefined;return;}
- }else if(w.facilities[j.to])w.facilities[j.to].stock[item.good]+=item.amount;
- else {a.job=undefined;return;}
+ }else if(w.facilities[j.to]){
+  const target=n.byKey.get(j.to);
+  if(target?.kind==='cistern'&&item.good==='water'){
+   const space=Math.max(0,CISTERN_CAPACITY-w.facilities[j.to].stock.water),accepted=Math.min(space,item.amount);
+   w.facilities[j.to].stock.water+=accepted;
+   if(accepted<item.amount){item.amount-=accepted;a.job=undefined;return;}
+  }else w.facilities[j.to].stock[item.good]+=item.amount;
+ }else {a.job=undefined;return;}
  a.cargo=undefined;a.job=undefined;
 }
 function dawn(w:World){
@@ -254,13 +295,21 @@ export const intakeSummary=(w:World,f:Facility)=>{
  const refill=rate<=0?'Refill 0/hr (stream dry)':supply>=INTAKE_CAPACITY?`Refill +${fmtQty(rate)}/hr (basin full)`:`Refill +${fmtQty(rate)}/hr`;
  return `${fmtQty(supply)} / ${INTAKE_CAPACITY} basin supply · ${refill}`;
 };
+export const cisternSummary=(w:World,f:Facility)=>{
+ const vol=Math.max(0,f.stock.water),d=waterDemandPerDay(w),days=d>0?vol/d:0;
+ return `${fmtQty(vol)} / ${CISTERN_CAPACITY} water · ${days.toFixed(1)} days at current demand`;
+};
 export const buildingStatus=(w:World,b:Block)=>{
  const id=key(b),s=w.sites[id],f=w.facilities[id];if(!reach(w,b))return 'No walking route from the gate';
  if(b.site)return `${s.delivered} / ${META[b.kind].cost} bricks delivered${s.delivered>=META[b.kind].cost?' · waiting for a builder':''}`;
  if(!f)return '';
  if(b.kind==='rack')return f.drying?`Drying batch · ${Math.min(99,Math.round(f.drying/11*100))}%`:f.stock.green>=BATCH?`${f.stock.green} ready for the kiln`:f.stock.clay<BATCH?'Waiting for clay':'Waiting for a worker to mold clay';
  if(b.kind==='kiln')return f.firing?`Firing · ${Math.round((7-f.firing)/7*100)}%`:f.stock.green<BATCH?'Waiting for dried bricks':f.stock.fuel<1?'Waiting for brushwood':'Waiting for a worker to load the kiln';
- if(b.kind==='depot')return `${f.stock.brick} bricks · ${f.stock.food} food · ${f.stock.water} water in store`;
+ if(b.kind==='depot')return `${f.stock.brick} bricks · ${f.stock.food} food in store`;
+ if(b.kind==='cistern'){
+  const tanks=cisterns(w,true);
+  return tanks.length>1?`${cisternSummary(w,f)} (colony: ${fmtQty(waterStored(w,true))} / ${waterCapacity(w,true)} · ${waterDays(w).toFixed(1)}d)`:cisternSummary(w,f);
+ }
  if(b.kind==='intake')return `${intakeSummary(w,f)}${f.stock.water>0?` · ${f.stock.water} ready to haul`:''}`;
  if(b.kind==='room'||b.kind==='heat')return `${Math.round(f.heat)} warmth stored${b.kind==='room'?' · 6 beds':''}`;
  if(b.kind==='nursery')return lit(complete(w),b,2)?'Afternoon sun · no growth bonus':'Afternoon shade · supports one extra newcomer per day';

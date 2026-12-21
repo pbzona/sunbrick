@@ -1,7 +1,7 @@
 import { elevation, inBounds, isStreamBank, landCells, MIN, W, H } from './land';
 export { elevation, isStreamBank, W, H, MIN, SURFACE } from './land';
 export const MAX=4;
-export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'intake';
+export type Kind='room'|'stairs'|'awning'|'kiln'|'nursery'|'rack'|'depot'|'farm'|'pit'|'brush'|'heat'|'deck'|'intake'|'cistern';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
 export type Pos={x:number,y:number,z:number};
@@ -16,7 +16,7 @@ export function landings(p:Pos,facing:Facing=0){
  const {dx,dz}=FACINGS[facing];
  return {low:{x:p.x-dx,y:p.y,z:p.z-dz},high:{x:p.x+dx,y:p.y+1,z:p.z+dz}};
 }
-export const META={room:{name:'Terrace room',cost:4,roof:true},stairs:{name:'Stairs',cost:2,roof:false},awning:{name:'Shade sail',cost:2,roof:false},kiln:{name:'Sun kiln',cost:6,roof:true},nursery:{name:'Nursery',cost:7,roof:true},rack:{name:'Drying rack',cost:3,roof:false},depot:{name:'Storehouse',cost:5,roof:true},farm:{name:'Food plot',cost:2,roof:false},pit:{name:'Clay bank',cost:0,roof:false},brush:{name:'Brushwood grove',cost:0,roof:false},heat:{name:'Sun wall',cost:3,roof:true},deck:{name:'Terrace deck',cost:2,roof:true},intake:{name:'Stream intake',cost:3,roof:false}};
+export const META={room:{name:'Terrace room',cost:4,roof:true},stairs:{name:'Stairs',cost:2,roof:false},awning:{name:'Shade sail',cost:2,roof:false},kiln:{name:'Sun kiln',cost:6,roof:true},nursery:{name:'Nursery',cost:7,roof:true},rack:{name:'Drying rack',cost:3,roof:false},depot:{name:'Storehouse',cost:5,roof:true},farm:{name:'Food plot',cost:2,roof:false},pit:{name:'Clay bank',cost:0,roof:false},brush:{name:'Brushwood grove',cost:0,roof:false},heat:{name:'Sun wall',cost:3,roof:true},deck:{name:'Terrace deck',cost:2,roof:true},intake:{name:'Stream intake',cost:3,roof:false},cistern:{name:'Cistern',cost:4,roof:false}};
 export const PHASES=[{label:'Dawn',hour:'07:00',sun:[1,.75,.18]},{label:'Noon',hour:'12:00',sun:[.16,1,.66]},{label:'Afternoon',hour:'16:00',sun:[-1,.64,.10]},{label:'Dusk',hour:'19:00',sun:null}] as const;
 export const key=(p:Pos)=>`${p.x},${p.y},${p.z}`;
 export const up=(p:Pos,n=1)=>({...p,y:p.y+n});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,tick,addSite,remove,stock,stored,phase,phaseAt,day,nextCold,isCold,buildingStatus,intakeSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld,tick,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,withdrawWater,phase,phaseAt,day,nextCold,isCold,buildingStatus,intakeSummary,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {key,lit,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -90,7 +90,7 @@ test('bank intake is reachable, draws finite water, hauls it to storage, and rep
  }
  assert.ok(sawWaterCargo);
  assert.ok(stored(w,'water')>=4);
- assert.match(buildingStatus(w,building(w,'depot')),/water in store/);
+ assert.match(buildingStatus(w,building(w,'cistern')),/water · .*days at current demand/);
 });
 
 test('zero stream flow stops refill and caps total water drawn to existing finite basin supply',()=>{
@@ -152,4 +152,70 @@ test('stream intakes can only be placed on the lowest southern bank',()=>{
  assert.match(addSite(w,{x:5,y:0,z:6},'intake',2),/southern bank/);
  assert.match(addSite(w,{x:5,y:-1,z:9},'intake',2),/southern bank/);
  assert.equal(addSite(w,{x:6,y:-2,z:12},'intake',2),'');
+});
+
+test('cisterns accept deliveries up to capacity and never overflow when full',()=>{
+ const w=newWorld(),tank=building(w,'cistern'),id=key(tank);
+ w.facilities[id].stock.water=CISTERN_CAPACITY-2;
+ w.facilities[key(building(w,'intake'))].stock.water=8;
+ run(w,90);
+ assert.equal(w.facilities[id].stock.water,CISTERN_CAPACITY);
+ assert.equal(waterStored(w),CISTERN_CAPACITY);
+ assert.equal(waterCapacity(w),CISTERN_CAPACITY);
+ assert.equal(waterDays(w),CISTERN_CAPACITY/w.agents.length);
+ assert.match(buildingStatus(w,tank),/24 \/ 24 water · 4\.0 days at current demand/);
+ // Extra time with flowing stream cannot push a full tank past capacity.
+ run(w,60);
+ assert.equal(w.facilities[id].stock.water,CISTERN_CAPACITY);
+});
+
+test('withdrawals only pull from reachable cisterns and ignore isolated tanks',()=>{
+ const w=newWorld(),tank=building(w,'cistern'),id=key(tank);
+ w.facilities[id].stock.water=12;
+ // Put a second cistern on the unreachable upper terrace at (13, 1, 5).
+ const remote:Block={x:13,y:1,z:5,kind:'cistern',facing:2};
+ w.blocks=[...w.blocks,remote];
+ w.facilities[key(remote)]={stock:{...blank(),water:18},drying:0,firing:0,heat:50};
+ assert.equal(reach(w,remote),false);
+ assert.equal(waterStored(w,true),12);
+ assert.equal(waterCapacity(w,true),CISTERN_CAPACITY);
+ assert.equal(waterDays(w),12/w.agents.length);
+ assert.equal(withdrawWater(w,10,key(remote)),0);
+ assert.equal(w.facilities[key(remote)].stock.water,18);
+ assert.equal(withdrawWater(w,5),5);
+ assert.equal(w.facilities[id].stock.water,7);
+ assert.equal(withdrawWater(w,20),7);
+ assert.equal(w.facilities[id].stock.water,0);
+ assert.equal(w.facilities[key(remote)].stock.water,18);
+ // Now lose access to the remaining tank by walling off its four neighbors.
+ w.facilities[id].stock.water=9;
+ for(const [x,z] of [[7,6],[7,8],[8,7]]){
+  if(!w.blocks.some(b=>b.x===x&&b.y===0&&b.z===z)){
+   const wall:Block={x,y:0,z,kind:'room',facing:2};
+   w.blocks=[...w.blocks,wall];
+   w.facilities[key(wall)]={stock:blank(),drying:0,firing:0,heat:50};
+  }
+ }
+ // (8,0,7) is a farm (non-walkable), (6,0,7) is depot (non-walkable), (7,0,6) & (7,0,8) are rooms -> tank at (7,0,7) is isolated!
+ assert.equal(reach(w,tank),false);
+ assert.equal(waterStored(w,true),0);
+ assert.equal(waterCapacity(w,true),0);
+ assert.equal(waterDays(w),0);
+ assert.equal(withdrawWater(w,4),0);
+ assert.equal(w.facilities[id].stock.water,9);
+ assert.match(buildingStatus(w,tank),/No walking route/);
+ assert.match(cisternSummary(w,w.facilities[id]),/9 \/ 24 water/);
+});
+
+test('reclaiming a cistern with water inside salvages half its bricks and drains the water cleanly',()=>{
+ const w=newWorld(),tank=building(w,'cistern'),id=key(tank),depot=building(w,'depot');
+ w.facilities[id].stock.water=15;
+ const bricksBefore=w.facilities[key(depot)].stock.brick;
+ assert.equal(remove(w,tank),'');
+ assert.equal(w.facilities[key(depot)].stock.brick,bricksBefore+2);
+ assert.equal(w.facilities[key(depot)].stock.water,0);
+ assert.equal(waterStored(w),0);
+ assert.equal(waterCapacity(w),0);
+ assert.equal(stock(w).water,0);
+ assert.match(w.notice,/15 water drained/);
 });

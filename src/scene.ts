@@ -1,12 +1,12 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { INTAKE_CAPACITY,type Agent,type Good,type World } from './economy';
+import { CISTERN_CAPACITY,INTAKE_CAPACITY,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { landCells } from './land';
 import { trailCheck,type TrailMap } from './trails';
 import { W,H,MIN,SURFACE,elevation,ground,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
-export const height=(kind:Block['kind'])=>(({intake:.82,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
+export const height=(kind:Block['kind'])=>(({intake:.82,cistern:.78,rack:.35,farm:.25,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??1);
 const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,brick:0xd6583d,food:0xa0b967,water:0x29b7cc};
 const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
 const matlib=new Map<string,T.MeshStandardMaterial>();
@@ -69,6 +69,27 @@ function model(kind:Block['kind']){
  if(kind==='rack'){
   for(const x of [-.36,.36])for(const z of [-.36,.36])slab(g,x,.139,z,.07,.278,.07,0x775042);
   slab(g,0,.27,0,.87,.064,.83,0xa67751);
+  return g;
+ }
+ if(kind==='cistern'){
+  slab(g,0,.045,0,.92,.11,.92,palette.brick);
+  part(g,cyl,0,.13,0,.493,.09,.493,palette.grout);
+  part(g,cyl,0,.175,0,.36,.02,.36,0x764939);
+  // Twelve tangent masonry panels leave a hollow well matching the water disc.
+  for(let i=0;i<12;i++){
+   const panel=new T.Group();panel.rotation.y=(i+.5)*Math.PI/6;g.add(panel);
+   slab(panel,0,.435,.389,.236,.54,.09,i%2?palette.clay:0xbc704e);
+   slab(panel,0,.62,.435,.244,.088,.03,0x307976);
+   slab(panel,0,.741,.399,.243,.078,.122,i%3?palette.cream:palette.roof);
+   if(i%3===1){
+    slab(panel,0,.239,.44,.16,.16,.08,palette.roof);
+    slab(panel,0,.427,.444,.105,.225,.044,palette.grout);
+   }
+  }
+  // Graduated sight glass faces the approach, readable even at low water.
+  slab(g,0,.458,.449,.113,.57,.042,palette.cream);
+  slab(g,0,.458,.472,.074,.534,.012,palette.dark);
+  for(let i=1;i<4;i++)slab(g,.055,.19+i*.133,.481,.047,.016,.009,palette.cream);
   return g;
  }
  if(kind==='intake'){
@@ -287,10 +308,14 @@ export class Scene{
     if(b.kind==='kiln')for(let i=0;i<3;i++)items.push(oval(m,(i-1)*.05,.194,.454,.034,.072,.027,0xffae55,0xb74814));
     if(b.kind==='depot')for(let i=0;i<4;i++)items.push(slab(m,.32+(i%2)*.115,.036+Math.floor(i/2)*.058,.505,.103,.056,.155,0xc86245));
     let basin:T.Group|undefined;
+    if(b.kind==='intake'||b.kind==='cistern'){
+     const tank=b.kind==='cistern';
+     basin=new T.Group();basin.position.x=tank?0:.11;m.add(basin);
+     part(basin,tank?cyl:box,0,0,0,tank?.359:.502,.012,tank?.359:.662,0x36a4ac,0x07333e).castShadow=false;
+     for(const z of [-.13,.12])slab(basin,0,.008,z,.13,.004,.022,0xa2e4d8).castShadow=false;
+    }
+    if(b.kind==='cistern')items.push(slab(m,0,.19,.48,.066,1,.006,0x36a4ac,0x07333e));
     if(b.kind==='intake'){
-     basin=new T.Group();m.add(basin);
-     slab(basin,.11,0,0,.502,.012,.662,0x36a4ac,0x07333e).castShadow=false;
-     for(const z of [-.13,.12])slab(basin,.11,.008,z,.13,.004,.022,0xa2e4d8).castShadow=false;
      for(let i=0;i<4;i++){
       const jug=new T.Group();jug.position.set(-.345,.15,(1.5-i)*.22);m.add(jug);
       jar(jug,0,0,0,.24);part(jug,cyl,0,.155,0,.084,.034,.084,palette.teal);items.push(jug);
@@ -418,11 +443,15 @@ export class Scene{
   if(moving)this.stream.current.value=t;
   for(const [key,work] of this.industry){const f=world.facilities[key];if(!f)continue;
    if(work.basin){
-    const fill=Math.min(1,Math.max(0,(f.supply??0)/INTAKE_CAPACITY));
-    work.basin.visible=(f.supply??0)>=.25;
-    work.basin.position.y=.115+.18*fill+.003*Math.sin(this.stream.current.value*2);
-    for(let i=1;i<work.basin.children.length;i++)work.basin.children[i].position.x=.11+.09*Math.sin(this.stream.current.value*1.6+i*3);
-    work.items.forEach((jug,i)=>jug.visible=f.stock.water>2*i);
+    const tank=work.kind==='cistern',volume=tank?f.stock.water:(f.supply??0);
+    const fill=Math.min(1,Math.max(0,volume/(tank?CISTERN_CAPACITY:INTAKE_CAPACITY)));
+    work.basin.visible=volume>=.25;
+    work.basin.position.y=(tank?.19+.533*fill:.115+.18*fill)+.003*Math.sin(this.stream.current.value*2);
+    for(let i=1;i<work.basin.children.length;i++)work.basin.children[i].position.x=.09*Math.sin(this.stream.current.value*1.6+i*3);
+    if(tank){
+     const gauge=work.items[0];gauge.visible=work.basin.visible;
+     gauge.scale.y=.533*fill;gauge.position.y=.19+gauge.scale.y/2;
+    }else work.items.forEach((jug,i)=>jug.visible=f.stock.water>2*i);
     continue;
    }
    const count=work.kind==='rack'?(f.drying?5:0)+Math.min(4,f.stock.green):work.kind==='kiln'?(f.firing?3:0):Math.min(4,Math.ceil(f.stock.brick/4));
