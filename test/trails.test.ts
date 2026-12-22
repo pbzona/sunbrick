@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fastestRoute,traceCells,trailCheck,travelCost,type TrailMap} from '../src/trails';
 import {key,links,paths,entranceTile,type Block,type Pos} from '../src/sim';
-import {addSite,buildingStatus,newWorld,paintTrail,pathConnected,reach,remove,stock,tick,trailsOf,blank} from '../src/economy';
+import {addSite,buildingStatus,newEstablishedWorld as newWorld,paintTrail,pathConnected,reach,remove,stock,tick,trailsOf,blank} from '../src/economy';
 const pt=(x:number,z:number,y=0):Pos=>({x,y,z});
 
 test('a drag fills orthogonal gaps without jumping floors',()=>{
@@ -65,7 +65,7 @@ test('starter paths connect every starting building doorway to the gate, and era
  assert.equal(paintTrail(w,[kilnDoor],true).count,1);
  assert.equal(pathConnected(w,kiln),false);
  assert.equal(reach(w,kiln),false);
- assert.match(buildingStatus(w,kiln),/No path from the gate to the doorway/);
+ assert.match(buildingStatus(w,kiln),/No path from the Colony Center to the doorway/);
  // Give the kiln ready materials: while disconnected, workers will not load or fire it.
  w.facilities[key(kiln)].stock.green=4;w.facilities[key(kiln)].stock.fuel=2;
  for(let i=0;i<160;i++)tick(w,.125);

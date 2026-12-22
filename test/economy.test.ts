@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {homeCoolingLevel,isCooledTile,key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -1559,4 +1559,30 @@ test('default 1x day pacing runs at a calm Timberborn-like rhythm with balanced 
  assert.equal(realSecondsPerDay(1),240,'1x calm pace is 4 real minutes per 24h game day');
  assert.ok(realSecondsPerDay(2)<realSecondsPerDay(1)&&realSecondsPerDay(4)<realSecondsPerDay(2),'2x and 4x progressively accelerate');
  assert.equal(realSecondsPerDay(4),40,'4x fast-forward stays snappy at 40 seconds per day');
+});
+
+test('newWorld starts as a clean blank canvas rooted at the Colony Center and bootstraps shelter, water, and food cleanly',()=>{
+ const w=newBlankWorld();
+ // Only the fixed Colony Center + natural clay/brush nodes exist — no pre-built town, stairs, kiln, farms, cisterns, or roads!
+ const constructed=w.blocks.filter(b=>b.kind!=='pit'&&b.kind!=='brush');
+ assert.equal(constructed.length,1,'blank canvas starts with only the Colony Center hub');
+ const hub=constructed[0];
+ assert.equal(hub.kind,'depot');
+ assert.equal(hub.fixed,true);
+ assert.equal(reach(w,hub),true,'Colony Center is rooted to its own entrance path');
+ assert.equal(Object.keys(w.trails??{}).length,1,'only the single Colony Center threshold stone is pre-laid');
+ // Starter water casks inside the Colony Center keep geckos hydrated while the player plans their first river intake & cistern.
+ assert.ok(waterStored(w,true)>=12,'Colony Center provides starter drinking water casks');
+ assert.equal(canAnyGeckoDrink(w),true);
+ // Blocking the Colony Center entrance is rejected cleanly, while the legacy camp tile (5,0,8) is now freely buildable!
+ assert.match(addSite(w,{x:6,y:0,z:8},'room',2),/Colony Center entrance/);
+ assert.equal(addSite(w,{x:5,y:0,z:8},'room',2),'','legacy unused camp gate tile is now freely buildable');
+ // Bootstrap a room, cistern, and food plot directly from the blank canvas!
+ assert.equal(paintTrail(w,[{x:7,y:0,z:8},{x:8,y:0,z:8}]).count,2);
+ assert.equal(addSite(w,{x:7,y:0,z:7},'cistern',2),'');
+ assert.equal(addSite(w,{x:8,y:0,z:7},'farm',2),'');
+ run(w,90);
+ assert.ok(w.blocks.some(b=>b.kind==='room'&&!b.site),'geckos build first shelter from blank canvas');
+ assert.ok(w.blocks.some(b=>b.kind==='cistern'&&!b.site),'geckos build first cistern from blank canvas');
+ assert.ok(w.blocks.some(b=>b.kind==='farm'&&!b.site),'geckos build first food plot from blank canvas');
 });

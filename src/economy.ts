@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,homeCoolingLevel,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,homeCoolingLevel,hubTile,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','charcoal','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -139,6 +139,21 @@ export function geckoNeedSummary(a:Agent){
  return pct>100?`${pct}% work · Thriving`:`${pct}% work · Steady`;
 }
 export function newWorld():World{
+ // Clean blank-canvas start: only the Colony Center hub, natural clay/desert-plant nodes, and 6 starting geckos.
+ const blocks:Block[]=[
+  {...pos(6,0,7),kind:'depot',facing:2,fixed:true},
+  {...pos(2,0,5),kind:'pit',fixed:true},{...pos(1,0,6),kind:'pit',fixed:true},
+  {...pos(9,0,4),kind:'brush',fixed:true},{...pos(10,0,5),kind:'brush',fixed:true},
+ ];
+ const hubDoor=pos(6,0,8);
+ const starterPos=[[6,8],[5,8],[7,8],[5,7],[7,7],[6,6]];
+ const w:World={blocks,trails:{[key(hubDoor)]:hubDoor},trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z),4+i)),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'Colony Center established on open canyon stone. Lay paths from the entrance, reach the river, and build your settlement.',produced:0,delivered:0};
+ for(const b of blocks)w.facilities[key(b)]=facility(b.kind==='depot'?{food:28,water:18,brick:18,green:8}:{});
+ assignHomes(w);
+ return w;
+}
+/** Established starter town fixture used by focused unit tests for individual mechanics. */
+export function newEstablishedWorld():World{
  const blocks:Block[]=[
   {...pos(5,0,5),kind:'room',facing:2}, {...pos(6,0,7),kind:'depot',facing:2,fixed:true},
   {...pos(7,0,7),kind:'cistern',facing:2},
@@ -151,7 +166,7 @@ export function newWorld():World{
   {...pos(3,-2,12),kind:'intake',facing:2,fixed:true},
  ];
  const starterTrail=[
-  // Gate & eastern supply street (depot doorway, cistern, starting farms)
+  // Colony Center & eastern supply street (depot doorway, cistern, starting farms)
   pos(5,0,8),pos(6,0,8),pos(7,0,8),pos(8,0,8),pos(9,0,8),
   // Central avenue (starting room doorway, kiln doorway, brushwood spur)
   pos(5,0,7),pos(5,0,6),pos(4,0,6),pos(6,0,6),pos(6,0,5),pos(7,0,5),pos(8,0,5),
@@ -313,13 +328,14 @@ export const clock=(w:World)=>`${String(Math.floor(hour(w))).padStart(2,'0')}:${
 const complete=(w:World)=>w.blocks.filter(b=>!b.site);
 export const stock=(w:World):Stock=>{const total=blank();for(const f of Object.values(w.facilities))for(const g of GOODS)total[g]+=f.stock[g];return total;};
 export const cisterns=(w:World,onlyReachable=true)=>complete(w).filter(b=>b.kind==='cistern'&&(!onlyReachable||reach(w,b)));
-export const waterStored=(w:World,onlyReachable=true)=>cisterns(w,onlyReachable).reduce((n,b)=>n+(w.facilities[key(b)]?.stock.water??0),0);
-export const waterCapacity=(w:World,onlyReachable=true)=>cisterns(w,onlyReachable).length*CISTERN_CAPACITY;
+export const waterHolders=(w:World,onlyReachable=true)=>complete(w).filter(b=>(b.kind==='cistern'||(b.kind==='depot'&&b.fixed&&(w.facilities[key(b)]?.stock.water??0)>0))&&(!onlyReachable||reach(w,b)));
+export const waterStored=(w:World,onlyReachable=true)=>waterHolders(w,onlyReachable).reduce((n,b)=>n+(w.facilities[key(b)]?.stock.water??0),0);
+export const waterCapacity=(w:World,onlyReachable=true)=>cisterns(w,onlyReachable).length*CISTERN_CAPACITY+complete(w).filter(b=>b.kind==='depot'&&b.fixed&&(w.facilities[key(b)]?.stock.water??0)>0&&(!onlyReachable||reach(w,b))).reduce((n,b)=>n+Math.ceil(w.facilities[key(b)]?.stock.water??0),0);
 export const waterDemandPerDay=(w:World)=>w.agents.length*WATER_PER_GECKO_DAY;
 export const waterDays=(w:World)=>{const d=waterDemandPerDay(w);return d>0?waterStored(w,true)/d:0;};
 export function withdrawWater(w:World,amount:number,fromKey?:string){
  if(amount<=0)return 0;
- const tanks=cisterns(w,true).filter(b=>!fromKey||key(b)===fromKey);
+ const tanks=waterHolders(w,true).filter(b=>!fromKey||key(b)===fromKey);
  let left=amount,taken=0;
  for(const b of tanks){
   const f=w.facilities[key(b)];if(!f||f.stock.water<=0)continue;
@@ -382,16 +398,17 @@ function nav(w:World){
   const here=byKey.get(key(p)),below=byKey.get(key(up(p,-1)));
   return !!(here?.kind==='stairs'&&!here.site||below?.kind==='stairs'&&!below.site);
  };
- // Continuous paved network from the gate via path tiles, stairs, and paved roofs.
- const paved=new Set<string>([key(camp)]),pq:Pos[]=[camp];
+ // Continuous paved network from the Colony Center entrance via path tiles, stairs, and paved roofs.
+ const root=hubTile(w.blocks),rootId=key(root);
+ const paved=new Set<string>([rootId]),pq:Pos[]=[root];
  for(let i=0;i<pq.length;i++){
   for(const q of edges.get(key(pq[i]))??[]){
    const id=key(q);
    if(paved.has(id))continue;
-   if(trails[id]||id===key(camp)||isStairNode(q)){paved.add(id);pq.push(q);}
+   if(trails[id]||id===rootId||isStairNode(q)){paved.add(id);pq.push(q);}
   }
  }
- // Bounded off-path walking distance from the paved gate network.
+ // Bounded off-path walking distance from the paved Colony Center network.
  const pavedDist=new Map<string,number>();
  const dq:Pos[]=[];
  for(const id of paved){const p=reachable.get(id);if(p){pavedDist.set(id,0);dq.push(p);}}
@@ -816,7 +833,7 @@ function finishWork(w:World,id:string){
  }
 }
 function assignDrink(w:World,a:Agent,n:Nav){
- const tanks=cisterns(w,true).filter(b=>(w.facilities[key(b)]?.stock.water??0)>=.25);
+ const tanks=waterHolders(w,true).filter(b=>(w.facilities[key(b)]?.stock.water??0)>=.25);
  if(!tanks.length)return false;
  tanks.sort((x,y)=>(Math.abs(x.x-a.pos.x)+Math.abs(x.z-a.pos.z)+Math.abs(x.y-a.pos.y)*2)-(Math.abs(y.x-a.pos.x)+Math.abs(y.z-a.pos.z)+Math.abs(y.y-a.pos.y)*2));
  for(const tank of tanks){
@@ -930,7 +947,7 @@ function canReachBlock(blocks:Block[],area:{has(k:string):boolean},b:Block){
 }
 export function canAnyGeckoDrink(w:World){
  if(!w.agents.length)return false;
- const n=nav(w),tanks=complete(w).filter(b=>b.kind==='cistern'&&(w.facilities[key(b)]?.stock.water??0)>=.25);
+ const n=nav(w),tanks=waterHolders(w,false).filter(b=>(w.facilities[key(b)]?.stock.water??0)>=.25);
  if(!tanks.length)return false;
  for(const a of w.agents){
   const area=n.reachable.has(key(a.pos))?n.reachable:componentFrom(w.blocks,a.pos);
@@ -1334,7 +1351,7 @@ export const buildingStatus=(w:World,b:Block)=>{
  if(!reach(w,b)){
   if(b.site)return `Too far off-path · extend a path within ${OFF_PATH_CONSTRUCTION_RANGE} tiles to build`;
   if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return `Too far off-path · extend a path within ${OFF_PATH_GATHER_RANGE} tiles to gather`;
-  return hasDirectionalEntrance(b.kind)?'No path from the gate to the doorway':'No path from the gate';
+  return hasDirectionalEntrance(b.kind)?'No path from the Colony Center to the doorway':'No path from the Colony Center';
  }
  if(b.site){
   const labels:Record<BuildMaterial,string>={green:'mudbrick',brick:'brick',glazed:'glazed'};
@@ -1494,8 +1511,8 @@ export function diagnoseWorkplace(w:World,b:Block):WorkplaceDiagnosis{
   for(let i=0;i<pts.length-1;i++)cost+=travelCost(tr,pts[i],pts[i+1]);
   routes.push({kind,label,good,points:pts,cost});
  };
- // 1) Gate route
- makeRoute('gate','Gate',camp,id);
+ // 1) Colony Center access route
+ makeRoute('gate','Colony Center',hubTile(w.blocks),id);
  const doors=n.door.get(id)??[];
  const fromDoor=doors[0];
  if(fromDoor){

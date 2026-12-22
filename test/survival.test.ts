@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
- newWorld, addSite, tick, day, stored, waterStored, waterCapacity,
+ newEstablishedWorld as newWorld, addSite, tick, day, stored, waterStored, waterCapacity,
  weatherSchedule, activeWeather, isColonyLost, HOUR, type World,
 } from '../src/economy';
 import { key, type Facing, type Kind, type Pos } from '../src/sim';

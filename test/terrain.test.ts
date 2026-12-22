@@ -4,7 +4,7 @@ import { H, W } from '../src/sim';
 import { canyonStream, channel, groundHeight, terraceMesh } from '../src/terrain';
 
 import { isRiverTile, isStreamBank, landCells, START_H, START_W, WATER_LEVEL } from '../src/land';
-import { addSite, newWorld, paintTrail, reach, tick, trailsOf } from '../src/economy';
+import { addSite, newEstablishedWorld as newWorld, paintTrail, reach, tick, trailsOf } from '../src/economy';
 import { MAX, MAX_TERRAIN, MIN, SURFACE, elevation, ground, key, lit, maxBuildLevel, paths, validation, isVisibleAtCutaway, visibleBlocksAtCutaway, cutawayPickable, type Block } from '../src/sim';
 import { trailCheck } from '../src/trails';
 

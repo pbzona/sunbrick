@@ -89,7 +89,7 @@ $('app').innerHTML=`
   <section id="colony-lost" class="colony-lost plate" role="alertdialog" aria-labelledby="colony-lost-title" hidden><span class="kicker">SETTLEMENT FALLEN</span><h2 id="colony-lost-title">No settlers remain</h2><p id="colony-lost-detail"></p><button id="restart-colony" class="soft-button" type="button">${icon('reset')} Start a fresh colony</button></section>
  </div>
 </main>`;
-const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v17',TEMP_UNIT_STORE='sunbrick-temp-unit';
+const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v18',TEMP_UNIT_STORE='sunbrick-temp-unit';
 let tempUnit:TempUnit='C';
 try{if(!test&&localStorage.getItem(TEMP_UNIT_STORE)==='F')tempUnit='F';}catch{/* optional storage */}
 function toggleTempUnit(){
@@ -312,9 +312,10 @@ function updateHUD(){
     const entries=f?Object.entries(f.stock).filter(([,n])=>n>0).map(([g,n])=>`${fmtQty(n)} ${nameGood[g as Good].toLowerCase()}`).join(' · '):'';
     const extra=chosen.kind==='intake'&&f&&!reach(world,chosen)?intakeSummary(world,f):chosen.kind==='cistern'&&f?(!reach(world,chosen)?`${cisternSummary(world,f)} (isolated)`:world.waterReserve>0?`Drinking reserve: ${world.waterReserve} water protected from irrigation`:''):'';
     const stallHtml=diag.stall!=='none'?`<div class="stall-badge" data-stall="${diag.stall}">${diag.explanation}</div>`:'';
-    const routeHtml=diag.routes.length?`<div class="route-summary">${diag.routes.map(r=>`<span class="route-chip ${r.kind}">${r.kind==='gate'?'Gate':r.kind==='input'?'In':'Out'}: ${r.label} (${r.cost.toFixed(1)})</span>`).join('')}</div>`:'';
+    const routeHtml=diag.routes.length?`<div class="route-summary">${diag.routes.map(r=>`<span class="route-chip ${r.kind}">${r.kind==='gate'?'Hub':r.kind==='input'?'In':'Out'}: ${r.label} (${r.cost.toFixed(1)})</span>`).join('')}</div>`:'';
     const depotFilter=chosen.kind==='depot'&&!chosen.site&&f?`<div class="depot-filters">${DEPOT_GOODS.map(g=>{const on=depotAccepts(f,g),tgt=depotTarget(f,g);return `<div class="filter-row"><label><input type="checkbox" data-depot-filter="${g}" ${on?'checked':''}/> ${nameGood[g]}</label><div class="filter-stepper"><button type="button" class="square small" data-depot-target="${g}" data-delta="-4" aria-label="Decrease ${nameGood[g]} target">−</button><b>${tgt}</b><button type="button" class="square small" data-depot-target="${g}" data-delta="4" aria-label="Increase ${nameGood[g]} target">+</button></div></div>`;}).join('')}</div>`:'';
-    content=`<div class="inspect-title">${icon(titleIcon)}<h2>${META[chosen.kind].name}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${stallHtml}${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${routeHtml}${depotFilter}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
+    const titleName=chosen.kind==='depot'&&chosen.fixed?'Colony Center':META[chosen.kind].name;
+    content=`<div class="inspect-title">${icon(titleIcon)}<h2>${titleName}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${stallHtml}${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${routeHtml}${depotFilter}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
    }else if(trail){scene?.renderSupplyRoutes([],floor);content=`<div class="inspect-title">${icon('path')}<h2>Settlement path</h2></div><p>Geckos travel faster along connected path tiles.</p>`;}
   }
   const inspector=$('inspector');if(inspector.dataset.content!==content){inspector.innerHTML=content;inspector.dataset.content=content;}

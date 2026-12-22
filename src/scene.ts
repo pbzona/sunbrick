@@ -4,7 +4,7 @@ import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,a
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
 import { inBounds,isRiverTile,landCells,WATER_LEVEL } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 // Keep the same haze at the orbit target while clearing the opposite cliff
 // even when the camera is panned beyond the edge of the map.
@@ -420,7 +420,35 @@ function windcatcher(g:T.Group){
  slab(g,0,2.009,.025,.776,.049,.807,0x449e91).rotation.x=-.16;
  slab(g,0,2.066,.417,.806,.068,.063,glaze);
 }
-function model(kind:Block['kind']){
+function colonyCenter(g:T.Group){
+ const stone=0xf0bb81,glaze=0x287674,ochre=0xe4a145,timber=0x744631;
+ for(const x of [-.405,.405])for(const z of [-.405,.405]){
+  slab(g,x,.46,z,.112,.78,.112,stone);
+  slab(g,x,.137,z,.143,.11,.143,palette.roof);
+  slab(g,x,.81,z,.143,.092,.143,palette.cream);
+ }
+ arch(g,palette.cream,0);
+ // A flush sun mosaic keeps the roof and any path above it at exactly L1.
+ slab(g,0,.87,0,.946,.092,.946,glaze);
+ slab(g,0,.939,0,.968,.058,.968,stone);
+ for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+  const color=i===0&&j===0?ochre:i*j===0?glaze:palette.cream;
+  slab(g,i*.298,.984,j*.298,.288,.032,.288,color);
+ }
+ for(const x of [-.315,.315]){
+  slab(g,x,.628,.478,.047,.22,.055,timber).rotation.x=.72;
+  jar(g,x,.005,.548,.247,x<0?glaze:palette.brick);
+  part(g,cyl,x,.15,.548,.089,.027,.089,palette.cream);
+ }
+ slab(g,0,.705,.527,.81,.053,.229,timber);
+ slab(g,0,.758,.523,.84,.059,.26,glaze).rotation.x=.13;
+ slab(g,0,.719,.654,.84,.034,.025,ochre);
+ slab(g,0,.744,.676,.099,.099,.026,palette.cream).rotation.z=Math.PI/4;
+ part(g,cyl,0,.744,.696,.039,.018,.039,ochre).rotation.x=Math.PI/2;
+}
+
+type ModelKind=Block['kind']|'colonyCenter';
+function model(kind:ModelKind){
  const g=new T.Group();
  if(kind==='windmill'){windmill(g);return g;}
  if(kind==='shaft'){driveShaft(g);return g;}
@@ -587,6 +615,7 @@ function model(kind:Block['kind']){
  }
  slab(g,0,.044,0,.92,.088,.92,0x9e644e);
  slab(g,0,.48,0,.779,.82,.779,kind==='nursery'?0xb97753:0xb56f50);bricks(g);
+ if(kind==='colonyCenter'){colonyCenter(g);return g;}
  for(const x of [-.42,.42])for(const z of [-.42,.42])slab(g,x,.503,z,.075,.82,.075,0xd18d63);
  if(kind==='study'){surveyStudy(g);return g;}
  if(kind==='glazer'){glazeKiln(g);return g;}
@@ -738,7 +767,7 @@ export class Scene{
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX,0,CZ); viewWidth=1; viewHeight=1;
  private firstView=true;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<Block['kind'],T.Group>();
+ overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<ModelKind,T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
   this.renderer.localClippingEnabled=true;
@@ -804,10 +833,6 @@ export class Scene{
   }
   for(const [x,z,s] of [[-.36,1.8,.39],[-.34,4.7,.32],[7.35,1.5,.33],[7.37,4.1,.46],[.25,6.25,.29],[6.95,6.27,.31],[.5,-.31,.32],[4,-.35,.42],[6.6,-.29,.28]])plant(g,x,elevation(Math.round(x),Math.round(z))+.011,z,s);
   for(const [x,z,s] of [[.33,.4,.26],[.11,.47,.18],[7.23,5.5,.21],[7.15,5.78,.18],[3.63,6.25,.21],[4.39,6.28,.18]])jar(g,x,elevation(Math.round(x),Math.round(z)),z,s);
-  for(const x of [camp.x-.40,camp.x+.40]){slab(g,x,.258,camp.z+.39,.105,.51,.106,0x72503e);slab(g,x,.518,camp.z+.39,.16,.046,.14,0xe3b27d);}
-  slab(g,camp.x,.48,camp.z+.39,.91,.051,.08,0x9b654b);
-  for(let i=0;i<7;i++){const f=slab(g,camp.x-.27+i*.09,.426-i%2*.027,camp.z+.41,.068,.087,.012,i%2?0xca9861:0x588779);f.rotation.z=(i-3)*.032;}
-
  }
  private weatherDay=0;
  private weather:WeatherEvent|null=null;
@@ -996,7 +1021,7 @@ export class Scene{
   if(this.firstView){this.firstView=false;this.home();}
   for(const b of bs){
    const plot=b.site?undefined:b.kind==='farm'?farmPlot():b.kind==='orchard'?orchardPlot():undefined;
-   const m=b.site?new T.Group():plot?.group??this.building(b.kind).clone();
+   const m=b.site?new T.Group():plot?.group??this.building(b.fixed&&b.kind==='depot'?'colonyCenter':b.kind).clone();
    if(b.site){
     // Build the frame in local coordinates; the parent rotates around the anchor.
     const [w,,d]=blockSize(b.kind),cx=(w-1)/2,cz=(d-1)/2;
@@ -1025,7 +1050,12 @@ export class Scene{
      const hot=b.kind==='glazer'&&i===1;
      items.push(oval(m,(i-1)*.05,.194,.454,.034,.072,.027,hot?0xffe490:0xffae55,hot?0xff8b2e:0xb74814));
     }
-    if(b.kind==='depot')for(let i=0;i<4;i++)items.push(slab(m,.32+(i%2)*.115,.036+Math.floor(i/2)*.058,.505,.103,.056,.155,0xc86245));
+    if(b.kind==='depot')for(let i=0;i<4;i++){
+     // Stack supplies beside the Center rather than through the threshold jars.
+     const rise=Math.floor(i/2)*.058;
+     items.push(b.fixed?slab(m,.447,.116+rise,(i%2)*.165-.08,.103,.056,.155,0xc86245)
+                       :slab(m,.32+(i%2)*.115,.036+rise,.505,.103,.056,.155,0xc86245));
+    }
     let basin:T.Group|undefined,outlets:Block[]|undefined;
     if(b.kind==='aqueduct'){
      outlets=aqueductDownstream(bs,b);
@@ -1215,7 +1245,7 @@ export class Scene{
    const m=new T.MeshBasicMaterial({color:(i||erase)?0xf39481:0xe8dfab,transparent:true,opacity:i?.27:.46,depthWrite:false,side:T.DoubleSide});const o=new T.Mesh(g,m);o.renderOrder=4;this.trailGhost.add(o);
   }
  }
- building(kind:Block['kind']){
+ building(kind:ModelKind){
   let source=this.buildingCache.get(kind);
   if(!source){
    source=model(kind);

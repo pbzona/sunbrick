@@ -101,6 +101,7 @@ export const isVisibleAtCutaway=(y:number,level:number)=>level===SURFACE||y<=lev
 export const visibleBlocksAtCutaway=(bs:Block[],level:number)=>level===SURFACE?bs:bs.filter(b=>b.y<=level);
 export const cutawayPickable=(p:Pos,level:number)=>level===SURFACE?inBounds(p.x,p.z):inBounds(p.x,p.z)&&p.y===level&&p.y>=elevation(p.x,p.z);
 export const camp={x:5,y:0,z:8};
+export const hubTile=(bs:Block[]):Pos=>{const hub=bs.find(b=>b.fixed&&b.kind==='depot');return hub?entranceTile(hub):camp;};
 export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:5,y:0,z:3,kind:'kiln',fixed:true}];
 export const IRRIGATION_RANGE=3;
 export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&Math.abs(b.y-p.y)<=1&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=IRRIGATION_RANGE);
@@ -261,7 +262,8 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
   if(c.y<elevation(c.x,c.z))return 'Solid terrain occupies this level.';
   if(isRiverTile(c.x,c.z)&&c.y===elevation(c.x,c.z)&&t!=='pillar')return 'River channel is underwater; place a stone pillar or bridge across.';
   if(lookup(bs,c))return 'A building already occupies this tile. Use Surface to build on its roof.';
-  if(key(c)===key(camp))return 'Keep the settlement gate clear.';
+  const hub=bs.find(b=>b.fixed&&b.kind==='depot');
+  if(hub?key(c)===key(entranceTile(hub)):key(c)===key(camp))return hub?'Keep the Colony Center entrance clear.':'Keep the settlement gate clear.';
  }
  if(t==='bridge'){
   if(!bridgeSpanSupport(bs,p).ok)return `Unsupported span: bridges can cantilever at most ${MAX_CANTILEVER} tiles from a pillar, cliff ledge, or roof.`;
@@ -310,7 +312,7 @@ export function links(bs:Block[],p:Pos){
  return near.filter(n=>walkable(bs,n));
 }
 export function paths(bs:Block[]){
- const route=new Map<string,Pos>(),queue=[camp];route.set(key(camp),camp);
+ const root=hubTile(bs),route=new Map<string,Pos>(),queue=[root];route.set(key(root),root);
  for(let i=0;i<queue.length;i++)for(const n of links(bs,queue[i])){const id=key(n);if(!route.has(id)){route.set(id,n);queue.push(n);}}
  return route;
 }
