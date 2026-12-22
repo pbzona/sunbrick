@@ -241,6 +241,10 @@ export function weatherForecast(w:World,count=3){
 export const weatherKindLabel=(k:WeatherKind)=>k==='cold'?'Cold snap':k==='drought'?'Drought':k==='heatwave'?'Heatwave':k==='sandstorm'?'Sandstorm':'Temperate';
 export const weatherSeverityLabel=(s:WeatherSeverity)=>s===1?'Mild':s===2?'Moderate':'Severe';
 export type TempBand='cold'|'cool'|'mild'|'warm'|'hot';
+export type TempUnit='C'|'F';
+export const toDisplayTemp=(celsius:number,unit:TempUnit='C')=>unit==='F'?Math.round(celsius*9/5+32):Math.round(celsius);
+export const formatTemp=(celsius:number,unit:TempUnit='C')=>`${toDisplayTemp(celsius,unit)}°${unit}`;
+export const formatTempRange=(range:{low:number,high:number},unit:TempUnit='C')=>`${toDisplayTemp(range.low,unit)}°–${toDisplayTemp(range.high,unit)}°${unit}`;
 const weatherTempOffset=(kind:WeatherKind,severity:WeatherSeverity=1)=>kind==='cold'?-(5+severity*4):kind==='drought'?(1+severity*3):kind==='heatwave'?(6+severity*4):kind==='sandstorm'?2:0;
 export function ambientTemp(w:World){
  const h=hour(w),ev=activeWeather(w);

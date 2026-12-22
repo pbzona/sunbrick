@@ -65,9 +65,11 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 .clockline #day {display:block;font-size:10px}
 .clockline #time {display:block;font-size:18px;line-height:1.1;letter-spacing:-.03em;min-width:50px}
 .temp-readout {
-  min-width:39px;padding:4px 3px;border-radius:3px;text-align:center;white-space:nowrap;
+  pointer-events:auto;cursor:pointer;border:1px solid transparent;
+  min-width:44px;padding:4px 5px;border-radius:3px;text-align:center;white-space:nowrap;
   font-size:12px;line-height:1.2;font-weight:650;font-variant-numeric:tabular-nums;
 }
+.temp-readout:hover {border-color:rgba(0,0,0,.18)}
 .temp-readout[data-band="cold"] {color:#1e5479;background:#d6e9f6}
 .temp-readout[data-band="cool"] {color:var(--water);background:#e1eeeb}
 .temp-readout[data-band="mild"] {color:var(--ink);background:var(--well)}
