@@ -3,7 +3,7 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
 import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
-import { newWorld,restartColony,isColonyLost,addSite,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit } from './economy';
+import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
@@ -80,7 +80,7 @@ $('app').innerHTML=`
   <section id="menu-panel" class="popover plate menu-panel" aria-label="Camera and controls" hidden>
    <div class="popover-head"><div><span class="kicker">SUNBRICK</span><h2>Camera &amp; controls</h2></div><button class="square small" data-close="menu" aria-label="Close camera and controls">${icon('close')}</button></div>
    <div class="camera-tools" role="group" aria-label="Camera controls"><button id="left" class="square" title="Orbit left (Q)" aria-label="Orbit left">${icon('rotate')}</button><button id="right" class="square" title="Orbit right (E)" aria-label="Orbit right"><span class="flip">${icon('rotate')}</span></button><button id="zoom-in" class="square" aria-label="Zoom in">${icon('plus')}</button><button id="zoom-out" class="square" aria-label="Zoom out">${icon('minus')}</button><button id="home" class="square" title="Center camera" aria-label="Center camera">${icon('home')}</button></div>
-   <dl class="bindings"><div><dt>Pan</dt><dd>WASD · Shift faster</dd></div><div><dt>Orbit / zoom</dt><dd>Drag / Scroll</dd></div><div><dt>Rotate preview</dt><dd>R / Shift+R</dd></div><div><dt>Pause / inspect</dt><dd>Space / V</dd></div><div><dt>Sun overlay</dt><dd>H</dd></div></dl>
+   <dl class="bindings"><div><dt>Pan</dt><dd>WASD · Shift faster</dd></div><div><dt>Orbit / zoom</dt><dd>Drag / Scroll</dd></div><div><dt>Rotate preview</dt><dd>R / Shift+R</dd></div><div><dt>Undo / redo</dt><dd>Cmd/Ctrl+Z · Shift+Z</dd></div><div><dt>Copy building</dt><dd>Alt+Click</dd></div><div><dt>Pause / inspect</dt><dd>Space / V</dd></div><div><dt>Sun overlay</dt><dd>H</dd></div></dl>
    <button id="temp-unit-toggle" class="soft-button" type="button" aria-pressed="false">Temperature: Celsius (°C)</button>
    <button id="labels-toggle" class="soft-button" aria-pressed="false">Show facility labels</button>
    <details class="help"><summary>How the town works</summary><p>Geckos haul bricks to blueprints. Click a blueprint using Inspect to prioritize it. Drying racks work faster in sun; kilns burn brushwood. Place stairs on the lower side of a cliff with the arrow facing the upper bench. Flat roofs support buildings, decking, and paths.</p></details>
@@ -89,7 +89,7 @@ $('app').innerHTML=`
   <svg class="inspect-leader" id="inspect-leader" width="100%" height="100%" aria-hidden="true" hidden><path/><circle r="3"/></svg>
   <section class="inspect-card plate" id="inspect-card" aria-label="Selected object" hidden>
    <div class="inspect-meta"><span id="inspected-tile"></span><button id="inspect-close" class="square small" title="Clear selection" aria-label="Close inspector">${icon('close')}</button></div>
-   <div id="inspector"></div><div id="inspect-actions" class="inspect-actions"><button id="priority" class="soft-button priority" hidden></button><button id="facility-pause" class="soft-button" type="button" hidden></button><button id="facility-priority" class="soft-button" type="button" hidden></button><button id="gecko-follow" class="soft-button" type="button" hidden></button><button id="gecko-home" class="soft-button" type="button" hidden>Locate home</button><button id="gecko-dest" class="soft-button" type="button" hidden>Locate target</button></div>
+   <div id="inspector"></div><div id="inspect-actions" class="inspect-actions"><button id="priority" class="soft-button priority" hidden></button><button id="facility-pause" class="soft-button" type="button" hidden></button><button id="facility-priority" class="soft-button" type="button" hidden></button><button id="copy-building" class="soft-button" type="button" hidden>Copy</button><button id="gecko-follow" class="soft-button" type="button" hidden></button><button id="gecko-home" class="soft-button" type="button" hidden>Locate home</button><button id="gecko-dest" class="soft-button" type="button" hidden>Locate target</button></div>
   </section>
   <div class="build-wrap" aria-label="Construction"><div id="tool-advice" class="tool-advice" hidden><span id="active-key" class="key-chip"></span><p id="hint" aria-live="polite"></p><div class="work-actions"><div id="path-mode" class="path-mode" role="group" aria-label="Path brush" hidden><button data-brush="lay">Lay</button><button data-brush="erase">Erase</button></div><button id="facing" class="soft-button facing" title="Rotate placement preview (R / Shift+R)" hidden>${icon('rotate')} <span></span><kbd>R</kbd></button></div></div>
    <div id="build-tray" class="build-tray plate" aria-label="Building choices" hidden>${categories.map(c=>`<div data-tray="${c.id}" class="tray-group" hidden>${c.tools.map(toolButton).join('')}</div>`).join('')}</div>
@@ -121,7 +121,35 @@ const orientations:Partial<Record<Kind,Facing>>={stairs:0};
 let hover:Pos|null=null,selected:Pos|null=null,selectedAgentId:number|null=null,followAgent=false,scene:Scene|undefined,cursor:{x:number,y:number}|undefined,shownPhase=-2,shownBlocks:Block[]|null=null,lastSave=0,refreshAt=0;
 let timer:number|undefined;
 const stage=$('stage');
-let erasePath=false,stroke:Map<string,Pos>|null=null,strokeLast:Pos|null=null;
+let erasePath=false,stroke:Map<string,Pos>|null=null,strokeLast:Pos|null=null,rowStart:Pos|null=null,rowCells:Pos[]=[];
+const undoStack:EditRecord[]=[],redoStack:EditRecord[]=[];
+function recordEdit(rec:EditRecord){
+ undoStack.push(rec);if(undoStack.length>40)undoStack.shift();
+ redoStack.length=0;
+}
+function runUndo(){
+ const rec=undoStack.pop();if(!rec){flash('Nothing to undo.');return;}
+ const n=applyUndo(world,rec);
+ redoStack.push(rec);
+ save();redraw(true);updateHUD();placement();
+ flash(n?`Undid ${rec.kind==='paths'?'path edit':META[rec.tool].name.toLowerCase()}.`:'Nothing left to undo.');
+}
+function runRedo(){
+ const rec=redoStack.pop();if(!rec){flash('Nothing to redo.');return;}
+ const n=applyRedo(world,rec);
+ undoStack.push(rec);
+ save();redraw(true);updateHUD();placement();
+ flash(n?`Redid ${rec.kind==='paths'?'path edit':META[rec.tool].name.toLowerCase()}.`:'Nothing left to redo.');
+}
+function eyedropperAt(p:Pos){
+ const b=lookup(world.blocks,p);
+ if(!b||!isBuild(b.kind)||b.kind==='pit')return false;
+ if(!isToolUnlocked(world,b.kind)){flash(`${names[b.kind]} is locked — research it first.`,true);return true;}
+ facing=b.facing??(b.kind==='stairs'?0:2);
+ choose(b.kind);
+ flash(`Copied ${names[b.kind]} (${FACINGS[facing].label}).`);
+ return true;
+}
 let openCategory:Category|null=null,showLabels=false;
 type Popover='research'|'ledger'|'menu'|'sun';
 let popup:Popover|null=null;
@@ -343,6 +371,7 @@ function updateHUD(){
  const fPause=$('facility-pause'),fPri=$('facility-priority');
  fPause.hidden=inspectCard.hidden||!controllable;
  fPri.hidden=inspectCard.hidden||!controllable;
+ $('copy-building').hidden=inspectCard.hidden||!chosen||chosen.kind==='pit'||(chosen.kind==='depot'&&!!chosen.fixed);
  if(controllable){
   fPause.textContent=controllable.paused?'Resume site':'Pause site';
   fPause.setAttribute('aria-pressed',String(!!controllable.paused));
@@ -390,7 +419,7 @@ function placement(){
  turnBtn.querySelector('span')!.textContent=`${tool==='stairs'?'Uphill':'Face'} ${FACINGS[facing].mark}`;
  scene?.placementGrid(world.blocks,tool,Infinity,floor,facing);
  scene?.preview(tool==='path'||!isBuild(tool)&&!b?null:target,tool,!why,facing,ends);
- scene?.previewTrail(tool==='path'?(stroke?[...stroke.values()]:hover?[hover]:[]):[],erasePath,trailMap);
+ scene?.previewTrail(tool==='path'?(stroke?[...stroke.values()]:hover?[hover]:[]):rowCells.length>1?rowCells:[],erasePath&&tool==='path',trailMap);
 }
 function choose(t:Tool,revealCategory=true){
  if(!isToolUnlocked(world,t)){
@@ -410,8 +439,10 @@ function changeFacing(delta=1){
  facing=turn(facing,delta);orientations[tool]=facing;placement();
 }
 function applyPath(tiles:Pos[]){
+ const before=trailsOf(world);
+ const changed=tiles.filter(p=>erasePath?!!before[key(p)]:!before[key(p)]&&!trailCheck(world.blocks,p));
  const result=paintTrail(world,tiles,erasePath);
- if(result.count){save();redraw();}
+ if(result.count){if(changed.length)recordEdit({kind:'paths',cells:changed.map(p=>({...p})),erase:erasePath});save();redraw();}
  if(result.blocked&&!result.count){flash(tiles.length===1?trailCheck(world.blocks,tiles[0]):'Blocked tiles skipped. Use a ground or roof level that is clear.',true);}
  else if(result.count){flash(`${result.count} path ${result.count===1?'tile':'tiles'} ${erasePath?'erased':'laid'}${result.blocked?` · ${result.blocked} blocked`:''}.`);}
  placement();
@@ -433,6 +464,7 @@ function apply(p:Pos){
  const removedOwner=tool==='remove'?lookup(world.blocks,p):undefined;
  const error=tool==='remove'?remove(world,p):addSite(world,p,tool,facing);
  if(error){flash(error,true);return;}
+ if(tool!=='remove')recordEdit({kind:'sites',tool,facing,cells:[{...p}]});
  flash(tool==='remove'?'Plan cancelled or materials salvaged.':`${META[tool].name} planned · workers will deliver ${formatMaterialCost(tool)}.`);
  if(tool==='remove'&&selected&&(key(selected)===key(p)||(removedOwner&&key(selected)===key(removedOwner))))selected=null;
  hover=null;save();redraw();updateHUD();placement();
@@ -478,6 +510,7 @@ $('tech-list').onclick=e=>{
  if(err){flash(err,true);return;}
  save();updateHUD();placement();
 };
+$('copy-building').onclick=()=>{if(!selected)return;eyedropperAt(selected);};
 $('gecko-follow').onclick=()=>{if(selectedAgentId===null)return;followAgent=!followAgent;updateHUD();};
 $('gecko-home').onclick=()=>{const info=selectedAgentId!==null?inspectGecko(world,selectedAgentId):null;if(info?.homePos)focusTile(info.homePos);};
 $('gecko-dest').onclick=()=>{const info=selectedAgentId!==null?inspectGecko(world,selectedAgentId):null;if(info?.destinationPos)focusTile(info.destinationPos);};
@@ -492,6 +525,7 @@ function openMapPicker(){
 }
 function startFreshColony(mapId:MapId=world.mapId){
  $('map-picker').hidden=true;
+ undoStack.length=0;redoStack.length=0;
  world=restartColony(mapId);
  save();
  setPopup(null);selected=null;selectedAgentId=null;followAgent=false;
@@ -550,7 +584,13 @@ window.addEventListener('blur',clearPan);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearPan();});
 document.addEventListener('focusin',e=>{if(textControl(e.target))clearPan();});
 window.addEventListener('keydown',e=>{
- if(textControl(e.target)||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(textControl(e.target))return;
+ if((e.metaKey||e.ctrlKey)&&!e.altKey){
+  const lk=e.key.toLowerCase();
+  if(lk==='z'){e.preventDefault();if(e.shiftKey)runRedo();else runUndo();return;}
+  if(lk==='y'){e.preventDefault();runRedo();return;}
+ }
+ if(e.altKey||e.ctrlKey||e.metaKey)return;
  fastPan=e.shiftKey;
  if(isPanKey(e.code)){e.preventDefault();if(!heldPan.size)panAt=performance.now();heldPan.add(e.code);return;}
  const k=e.key.toUpperCase();
@@ -562,19 +602,26 @@ window.addEventListener('keydown',e=>{
  if(k==='ESCAPE'){if(popup){setPopup(null,true);return;}if(floor!==SURFACE){setFloor(SURFACE);return;}selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);choose('inspect');}});
 window.addEventListener('pagehide',save);
 if(scene){
- const canvas=scene.renderer.domElement;let drag:{id:number;x:number;y:number;ox:number;oy:number;move:boolean;pan:boolean;click:boolean;paint:boolean}|null=null;
+ const canvas=scene.renderer.domElement;let drag:{id:number;x:number;y:number;ox:number;oy:number;move:boolean;pan:boolean;click:boolean;paint:boolean;row:boolean;alt:boolean}|null=null;
  const sample=(x:number,y:number)=>{cursor={x,y};const next=scene!.pick(x,y,world.blocks,tool,floor);if((next?key(next):'')!==(hover?key(hover):'')){hover=next;placement();}};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.addEventListener('pointerdown',e=>{
   if(drag||e.button>2)return;
-  const pan=e.shiftKey||e.button===1,paint=tool==='path'&&e.button===0&&!pan&&!popup;
-  drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,move:false,pan,click:e.button===0,paint};pointerHeld=true;canvas.setPointerCapture(e.pointerId);sample(e.clientX,e.clientY);
+  const pan=e.shiftKey||e.button===1,paint=tool==='path'&&e.button===0&&!pan&&!popup&&!e.altKey;
+  const row=isBuild(tool)&&DRAGGABLE_BUILD_KINDS.has(tool)&&e.button===0&&!pan&&!popup&&!e.altKey;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,move:false,pan,click:e.button===0,paint,row,alt:e.altKey};pointerHeld=true;canvas.setPointerCapture(e.pointerId);sample(e.clientX,e.clientY);
   if(paint){stroke=new Map();strokeLast=null;if(hover)extendPath(hover);}
+  if(row&&hover){rowStart={...hover};rowCells=[{...hover}];placement();}
  });
  canvas.addEventListener('pointermove',e=>{const x=e.clientX,y=e.clientY;if(!drag){sample(x,y);return;}if(drag.id!==e.pointerId)return;
   if(drag.paint){
    cursor={x,y};const p=scene!.pick(x,y,world.blocks,'path',floor);
    if(p&&(!strokeLast||key(p)!==key(strokeLast)))extendPath(p);
+   return;
+  }
+  if(drag.row&&rowStart){
+   cursor={x,y};const p=scene!.pick(x,y,world.blocks,tool,floor);
+   if(p){const line=traceRow(rowStart,p);if(line.length!==rowCells.length||key(line[line.length-1])!==key(rowCells[rowCells.length-1])){rowCells=line;hover=line[line.length-1];placement();}}
    return;
   }
   if(!drag.move&&Math.hypot(x-drag.ox,y-drag.oy)>5){drag.move=true;hover=null;placement();}
@@ -583,14 +630,29 @@ if(scene){
  });
  const finish=(e:PointerEvent,cancel=false)=>{
   if(!drag||drag.id!==e.pointerId)return;
-  const click=!drag.move&&drag.click&&!drag.pan&&!cancel,paint=drag.paint;drag=null;pointerHeld=false;
+  const click=!drag.move&&drag.click&&!drag.pan&&!cancel,paint=drag.paint,row=drag.row,alt=drag.alt;drag=null;pointerHeld=false;
   if(paint){
    if(!cancel&&stroke){const p=scene!.pick(e.clientX,e.clientY,world.blocks,'path',floor);if(p)extendPath(p);}
    const tiles=stroke?[...stroke.values()]:[];stroke=null;strokeLast=null;
    if(!cancel&&tiles.length)applyPath(tiles);else placement();return;
   }
+  if(row){
+   const cells=[...rowCells];rowStart=null;rowCells=[];
+   if(!cancel&&cells.length>1&&isBuild(tool)){
+    const res=addSiteRow(world,cells,tool,facing);
+    if(res.placed.length){
+     recordEdit({kind:'sites',tool,facing,cells:res.placed});
+     save();redraw(true);updateHUD();placement();
+     flash(`Planned ${res.placed.length} ${names[tool].toLowerCase()}${res.placed.length===1?'':'s'}${res.skipped?` (${res.skipped} skipped)`:''}.`);
+    }else{flash(res.firstError||'Could not place row there.',true);placement();}
+    return;
+   }
+   if(!cancel&&cells.length===1)apply(cells[0]);else placement();
+   return;
+  }
   if(click){
    if(popup){setPopup(null);return;}
+   if(alt){sample(e.clientX,e.clientY);if(hover&&eyedropperAt(hover))return;}
    if(tool==='inspect'){
     const hitAgent=scene!.pickAgent(e.clientX,e.clientY,world);
     if(hitAgent!==null){selectGecko(hitAgent);return;}

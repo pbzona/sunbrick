@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {homeCoolingLevel,isCooledTile,key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -1605,4 +1605,29 @@ test('desert scrub groves can be cleared for construction, regrow faster near wa
  const gDry1=w.facilities[key(dryTile)].growth??0,gWet1=w.facilities[key(wetTile)].growth??0;
  assert.ok(gDry1>gDry0,'planted scrub regrows over time');
  assert.ok(gWet1>gDry1,'scrub near the riverbank regrows faster than dry upland scrub');
+});
+
+test('builder QoL: drag-row skips invalid tiles cleanly and undo/redo conserves materials',()=>{
+ const w=newBlankWorld();
+ // Drag a 4-tile row across (4,0,7)..(7,0,7) — note (6,0,7) is occupied by the Colony Center!
+ const cells=traceRow({x:4,y:0,z:7},{x:7,y:0,z:7});
+ assert.equal(cells.length,4);
+ const res=addSiteRow(w,cells,'deck',2);
+ assert.equal(res.placed.length,3,'places valid cells and skips occupied Colony Center');
+ assert.equal(res.skipped,1);
+ // Simulate partial brick delivery into one planned site, then undo: all bricks conserved!
+ const siteKey=key(res.placed[0]);
+ const depot=w.blocks.find(b=>b.fixed&&b.kind==='depot')!;
+ const bricksBefore=stock(w).brick;
+ w.facilities[key(depot)].stock.brick-=1;
+ w.sites[siteKey].delivered=1;
+ w.sites[siteKey].deliveredByGood={brick:1};
+ const rec={kind:'sites' as const,tool:'deck' as const,facing:2 as const,cells:res.placed};
+ assert.equal(applyUndo(w,rec),3,'undo cancels all 3 planned sites');
+ assert.equal(stock(w).brick,bricksBefore,'undo refunds delivered bricks with zero loss or duplication');
+ assert.equal(applyRedo(w,rec),3,'redo cleanly restores the row');
+ // Path undo/redo round-trip.
+ const pathRec={kind:'paths' as const,cells:[{x:7,y:0,z:8},{x:8,y:0,z:8}],erase:false};
+ assert.equal(applyRedo(w,pathRec),2);
+ assert.equal(applyUndo(w,pathRec),2);
 });

@@ -551,6 +551,35 @@ export function setDedicatedHaulers(w:World,count:number){
 export const isDedicatedHauler=(w:World,a:Agent)=>w.agents.indexOf(a)>=0&&w.agents.indexOf(a)<w.dedicatedHaulers;
 const primaryDepot=(w:World)=>w.blocks.find(b=>b.kind==='depot'&&b.fixed)!;
 function storeAtCamp(w:World,c:Stock){const s=w.facilities[key(primaryDepot(w))].stock;for(const good of GOODS)s[good]+=c[good];}
+export const DRAGGABLE_BUILD_KINDS=new Set<Kind>(['deck','pillar','bridge','aqueduct','farm','orchard','brush','shaft','awning']);
+export function traceRow(from:Pos,to:Pos):Pos[]{
+ const dx=to.x-from.x,dz=to.z-from.z;
+ const useX=Math.abs(dx)>=Math.abs(dz);
+ const steps=Math.abs(useX?dx:dz),dir=Math.sign(useX?dx:dz);
+ const out:Pos[]=[];
+ for(let i=0;i<=steps;i++)out.push({x:from.x+(useX?i*dir:0),y:from.y,z:from.z+(useX?0:i*dir)});
+ return out;
+}
+export function addSiteRow(w:World,cells:Pos[],tool:Kind,facing:Facing){
+ const placed:Pos[]=[];let skipped=0,firstError='';
+ for(const p of cells){
+  const err=addSite(w,p,tool,facing);
+  if(!err)placed.push({...p});
+  else{skipped++;if(!firstError)firstError=err;}
+ }
+ return {placed,skipped,firstError};
+}
+export type EditRecord={kind:'sites',tool:Kind,facing:Facing,cells:Pos[]}|{kind:'paths',cells:Pos[],erase:boolean};
+export function applyUndo(w:World,rec:EditRecord){
+ if(rec.kind==='paths')return paintTrail(w,rec.cells,!rec.erase).count;
+ let undone=0;
+ for(let i=rec.cells.length-1;i>=0;i--)if(!remove(w,rec.cells[i]))undone++;
+ return undone;
+}
+export function applyRedo(w:World,rec:EditRecord){
+ if(rec.kind==='paths')return paintTrail(w,rec.cells,rec.erase).count;
+ return addSiteRow(w,rec.cells,rec.tool,rec.facing).placed.length;
+}
 export function remove(w:World,p:Pos){
  const why=unsupported(w,p,'remove',0);if(why)return why;
  const b=lookup(w.blocks,p)!;
