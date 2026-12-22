@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fastestRoute,traceCells,trailCheck,travelCost,type TrailMap} from '../src/trails';
+import {fastestRoute,traceCells,tracePathLine,trailCheck,travelCost,type TrailMap} from '../src/trails';
 import {key,links,paths,entranceTile,type Block,type Pos} from '../src/sim';
 import {addSite,buildingStatus,newEstablishedWorld as newWorld,paintTrail,pathConnected,reach,remove,stock,tick,trailsOf,blank} from '../src/economy';
 const pt=(x:number,z:number,y=0):Pos=>({x,y,z});
@@ -114,4 +114,17 @@ test('organic dirt courtyards work without mandatory paving while pathConnected 
  w.facilities[key(stranded)]={stock:blank(),drying:0,firing:0,heat:50};
  assert.equal(reach(w,stranded),false,'upper room without stairs is genuinely unreachable');
  assert.match(buildingStatus(w,stranded),/No walking route/);
+});
+
+test('tracePathLine produces clean 1-tile-wide straight lines and single-corner 90-degree bends instead of paintbrush blobs',()=>{
+ // Straight X and Z lines
+ assert.deepEqual(tracePathLine(pt(2,5),pt(6,5),'x'),[pt(2,5),pt(3,5),pt(4,5),pt(5,5),pt(6,5)]);
+ assert.deepEqual(tracePathLine(pt(2,5),pt(2,2),'z'),[pt(2,5),pt(2,4),pt(2,3),pt(2,2)]);
+ // Single 90° L-bend: X-first vs Z-first (exact |dx| + |dz| + 1 cells, single corner, never stair-stepped)
+ const bendX=tracePathLine(pt(1,1),pt(4,3),'x');
+ assert.deepEqual(bendX,[pt(1,1),pt(2,1),pt(3,1),pt(4,1),pt(4,2),pt(4,3)]);
+ const bendZ=tracePathLine(pt(1,1),pt(4,3),'z');
+ assert.deepEqual(bendZ,[pt(1,1),pt(1,2),pt(1,3),pt(2,3),pt(3,3),pt(4,3)]);
+ // Never jumps floors mid-drag
+ assert.ok(tracePathLine(pt(1,1,2),pt(3,3,0),'x').every(p=>p.y===2));
 });

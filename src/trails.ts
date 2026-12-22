@@ -10,6 +10,16 @@ export function trailCheck(blocks:Block[],p:Pos){
  if(b&&(b.site||b.kind!=='awning'&&b.kind!=='deck'&&b.kind!=='bridge'))return b.kind==='stairs'?'Stairs already connect their two landings. Add a path beside them.':'A building occupies this tile.';
  return '';
 }
+// Follow a straight line or clean single-corner 90° L-bend (1 tile wide, never a smeared brush or stair-step diagonal).
+export function tracePathLine(from:Pos,to:Pos,axis:'x'|'z'='x'):Pos[]{
+ const sx=Math.sign(to.x-from.x),sz=Math.sign(to.z-from.z);
+ const line:Pos[]=[{...from}];
+ let x=from.x,z=from.z;
+ const stepX=()=>{while(x!==to.x){x+=sx;line.push({x,y:from.y,z});}};
+ const stepZ=()=>{while(z!==to.z){z+=sz;line.push({x,y:from.y,z});}};
+ if(axis==='x'){stepX();stepZ();}else{stepZ();stepX();}
+ return line;
+}
 // Follow the drag with edge-connected cells, never a diagonal gap.
 export function traceCells(from:Pos,to:Pos):Pos[]{
  const dx=Math.abs(to.x-from.x),dz=Math.abs(to.z-from.z),sx=Math.sign(to.x-from.x),sz=Math.sign(to.z-from.z);

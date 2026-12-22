@@ -2,7 +2,7 @@ import './style.css';
 import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { DesertAudio } from './audio';
-import { traceCells,trailCheck } from './trails';
+import { tracePathLine,trailCheck } from './trails';
 import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,blockSize,elevation,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,isRiverFertile,COOLING_RANGE,isCooledTile, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
 import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,effectiveStreamFlow,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,pathConnected,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
@@ -10,10 +10,10 @@ const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColo
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
 icons.path='<path d="M5 21V11c0-4 3-7 7-7h7M10 21V11c0-1.1.9-2 2-2h7M19 4h2m-2 5h2"/>';
 const tools:Tool[]=['path','room','hall','courtyard','windcatcher','stairs','deck','pillar','bridge','rack','kiln','glazer','charburner','mirror','windmill','shaft','mill','pump','depot','study','farm','orchard','brush','intake','cistern','aqueduct','heat','awning','nursery','inspect','remove'];
-const names:Record<Tool,string>={path:'Path',room:'Room',hall:'Terrace hall',courtyard:'Courtyard home',windcatcher:'Windcatcher',stairs:'Stairs',deck:'Deck',pillar:'Pillar',bridge:'Bridge deck',rack:'Drying rack',kiln:'Kiln',glazer:'Glaze kiln',charburner:'Charcoal clamp',mirror:'Solar concentrator',windmill:'Windmill',shaft:'Drive shaft',mill:'Brick press',pump:'Water pump',depot:'Storehouse',study:'Survey study',farm:'Food plot',orchard:'Orchard',brush:'Plant scrub',intake:'Stream intake',cistern:'Cistern',aqueduct:'Aqueduct',heat:'Sun wall',awning:'Shade sail',nursery:'Nursery',inspect:'Inspect',remove:'Reclaim',pit:'Clay bank'};
+const names:Record<Tool,string>={path:'Path',room:'Room',hall:'Terrace hall',courtyard:'Courtyard villa',windcatcher:'Windcatcher',stairs:'Stairs',deck:'Deck',pillar:'Pillar',bridge:'Bridge deck',rack:'Drying yard',kiln:'Kiln',glazer:'Glaze kiln',charburner:'Charcoal clamp',mirror:'Solar concentrator',windmill:'Windmill',shaft:'Drive shaft',mill:'Brick press',pump:'Water pump',depot:'Storehouse',study:'Survey study',farm:'Food plot',orchard:'Orchard',brush:'Plant scrub',intake:'Stream intake',cistern:'Cistern',aqueduct:'Aqueduct',heat:'Sun wall',awning:'Shade sail',nursery:'Nursery',inspect:'Inspect',remove:'Reclaim',pit:'Clay bank'};
 const keys:Partial<Record<Tool,string>>={path:'P',room:'1',hall:'B',stairs:'2',deck:'3',pillar:'L',bridge:'K',rack:'4',kiln:'5',glazer:'G',charburner:'M',mirror:'O',windmill:'N',shaft:'J',mill:'F',pump:'Y',depot:'6',study:'T',farm:'7',orchard:'Z',intake:'I',cistern:'C',aqueduct:'U',heat:'8',awning:'9',nursery:'0',inspect:'V',remove:'X'};
 const nameGood:Record<Good,string>={brick:'Bricks',glazed:'Glazed',clay:'Clay',fuel:'Brushwood',charcoal:'Charcoal',food:'Food',water:'Water',green:'Mudbricks'};
-const tip:Partial<Record<Tool,string>>={path:'Drag to lay free paths. Geckos prefer faster routes.',room:'Six beds when reachable.',hall:'Two-tile, two-story housing hall with 14 beds and a high flat roof.',courtyard:'2×2 passively cooled courtyard residence with 10 beds and a stackable flat roof.',windcatcher:`Tall passive cooling tower. Cools homes within ${COOLING_RANGE} tiles (±2 levels) during heatwaves.`,stairs:'Connect a lower tile to an upper terrace, roof, or door.',deck:'A walkable support for the next floor.',pillar:'Load-bearing stone column supporting elevated bridges and decks.',bridge:`Cantilevers up to ${MAX_CANTILEVER} tiles from a pillar, cliff, or roof. Accepts paths and stairs above while staying open underneath.`,rack:'Sun dries molded clay into mudbricks faster.',kiln:'Fires four bricks using solar heat (0 fuel, 5.0s), charcoal (1, 4.5s), or brushwood (1, 7.0s).',glazer:'Fires glazed ceramics from bricks, clay, and solar/charcoal/brushwood heat.',charburner:'Converts 2 brushwood into 2 hotter-burning charcoal (fires kilns in 4.5s vs 7.0s).',mirror:'Researched solar array. Focuses direct sunlight into an adjacent kiln for zero-fuel daytime firing.',windmill:'Generates 6+ mechanical torque (more on higher cliffs/roofs) for connected machinery.',shaft:'Transmits mechanical torque horizontally or vertically between windmills and machines.',mill:'Powered brick press (4 torque). Rapidly presses 4 clay into 4 mudbricks without sun drying.',pump:'Powered water pump (3 torque). Lifts finite water up to +3 levels from a lower intake or cistern into a higher aqueduct.',depot:'Stores local goods and supplies new construction.',study:'Staffed research house. Workers earn knowledge to unlock technologies.',farm:'Sow desert crops directly into soil for free (grows naturally along fertile riverbanks), or build a rooftop garden (2 mudbricks).',orchard:'Researched terrace orchard. Needs canyon soil (not roofs), grows slower, and yields 8 food.',intake:'Draws finite water from the canyon stream along the lowest south bank.',cistern:'Stores up to 24 drinking water when reachable from the gate.',aqueduct:'Moves water by gravity along supports from higher cisterns to lower tanks or food plots.',heat:'Stores solar warmth for homes next to it.',awning:'Casts shade without blocking the path below.',nursery:'Afternoon shade lets the colony hatch new geckos when housing and supplies are ready.',inspect:'Pick a building or construction plan to see its status.',remove:'Cancel a plan or salvage part of a building.'};
+const tip:Partial<Record<Tool,string>>={path:'Click or drag a straight line or 90° bend (R flips corner, Esc/Right-click cancels). Geckos walk 1.5× faster on paved paths.',room:'Six beds when reachable.',hall:'Two-tile, two-story housing hall with 14 beds and a high flat roof.',courtyard:'3×3 passively cooled courtyard villa with 18 beds and a stackable flat roof.',windcatcher:`Soaring 3-story passive cooling tower. Cools homes within ${COOLING_RANGE} tiles (±2 levels) during heatwaves.`,stairs:'Connect a lower tile to an upper terrace, roof, or door.',deck:'A walkable support for the next floor.',pillar:'Load-bearing stone column supporting elevated bridges and decks.',bridge:`Cantilevers up to ${MAX_CANTILEVER} tiles from a pillar, cliff, or roof. Accepts paths and stairs above while staying open underneath.`,rack:'Free sunlit 2-tile yard that dries raw clay into mudbricks.',kiln:'2×2 two-story brick kiln (built from mudbricks). Fires four bricks using solar heat (0 fuel, 5.0s), charcoal (1, 4.5s), or brushwood (1, 7.0s).',glazer:'2×2 two-story ceramic kiln. Fires glazed ceramics from bricks, clay, and solar/charcoal/brushwood heat.',charburner:'Converts 2 brushwood into 2 hotter-burning charcoal (fires kilns in 4.5s vs 7.0s).',mirror:'Researched solar array. Focuses direct sunlight into kilns within 2 tiles for zero-fuel daytime firing.',windmill:'Towering 2×2 three-story wind tower generating 6+ mechanical torque (more on higher cliffs/roofs).',shaft:'Transmits mechanical torque horizontally or vertically between windmills and machines.',mill:'Powered 2×1 brick press (4 torque). Rapidly presses 4 clay into 4 mudbricks without sun drying.',pump:'Tall 2-story water pump (3 torque). Lifts finite water up to +3 levels from a lower intake or cistern into a higher aqueduct.',depot:'2×2 storehouse (160 capacity) storing goods and supplying construction.',study:'2×2 two-story observatory and drafting house. Staff earn knowledge to unlock technologies.',farm:'Sow desert crops directly into soil for free (grows naturally along fertile riverbanks), or build a rooftop garden (2 mudbricks).',orchard:'Researched 2×2 terraced orchard. Needs canyon soil (not roofs), grows slower, and yields 12 food.',intake:'Draws finite water from the canyon stream along the lowest south bank.',cistern:'Stores up to 24 drinking water when reachable from the gate.',aqueduct:'Moves water by gravity along supports from higher cisterns to lower tanks or food plots.',heat:'Stores solar warmth for homes next to it.',awning:'Casts shade without blocking the path below.',nursery:'Afternoon shade lets the colony hatch new geckos when housing and supplies are ready.',inspect:'Pick a building or construction plan to see its status.',remove:'Cancel a plan or salvage part of a building.'};
  tip.brush='Plant sustainable desert scrub for brushwood fuel on natural canyon ground (grows faster near water).';
 const categories=[{id:'routes',name:'Routes',icon:'path',tools:['path','stairs','deck','pillar','bridge']},{id:'homes',name:'Homes',icon:'room',tools:['room','hall','courtyard','windcatcher','heat','awning','nursery']},{id:'works',name:'Works',icon:'kiln',tools:['rack','kiln','glazer','charburner','mirror','windmill','shaft','mill','depot','study']},{id:'food',name:'Supply',icon:'farm',tools:['farm','orchard','brush','intake','cistern','aqueduct','pump']}] as const;
 type Category=typeof categories[number]['id'];
@@ -138,7 +138,7 @@ const orientations:Partial<Record<Kind,Facing>>={stairs:0};
 let hover:Pos|null=null,selected:Pos|null=null,selectedAgentId:number|null=null,followAgent=false,scene:Scene|undefined,cursor:{x:number,y:number}|undefined,shownPhase=-2,shownBlocks:Block[]|null=null,lastSave=0,refreshAt=0;
 let timer:number|undefined;
 const stage=$('stage');
-let erasePath=false,stroke:Map<string,Pos>|null=null,strokeLast:Pos|null=null,rowStart:Pos|null=null,rowCells:Pos[]=[];
+let erasePath=false,pathStart:Pos|null=null,pathEnd:Pos|null=null,pathAxis:'x'|'z'|null=null,pathCells:Pos[]=[],rowStart:Pos|null=null,rowCells:Pos[]=[];
 const undoStack:EditRecord[]=[],redoStack:EditRecord[]=[];
 function recordEdit(rec:EditRecord){
  undoStack.push(rec);if(undoStack.length>40)undoStack.shift();
@@ -425,11 +425,11 @@ function placement(){
  const stair=tool==='stairs'&&hover?landings(hover,facing):null;
  const ends=stair?{low:walkable(world.blocks,stair.low),high:walkable(world.blocks,stair.high)||!!lookup(world.blocks,stair.high)}:undefined;
  const b=target&&lookup(world.blocks,target);
- const pin=$('target-pin');pin.hidden=!hover||(!isBuild(tool)&&tool!=='path')||!!stroke;
+ const pin=$('target-pin');pin.hidden=!hover||(!isBuild(tool)&&tool!=='path')||!!pathStart;
  if(!pin.hidden&&hover){pin.textContent=`${address(hover)} · L${hover.y} · ${why?'Blocked':tool==='path'?(erasePath?'Erase':'Path'):'Plan'}`;pin.dataset.invalid=String(!!why);labels();}
  $('tile-legend').hidden=!isBuild(tool);
  if(why&&tool!=='inspect')$('hint').textContent=why;
- else if(tool==='path')$('hint').textContent=erasePath?'Click or drag to erase paths. Buildings stay in place.':'Click or drag to lay free paths. Shift-drag pans the camera.';
+ else if(tool==='path')$('hint').textContent=pathStart?`${erasePath?'Erasing':'Laying'} ${pathCells.length} ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`:erasePath?'Click or drag a straight line or 90° bend to erase paths.':'Click or drag a straight line or 90° bend (R flips corner, Esc cancels).';
  else if(tool==='inspect'&&target&&trailMap[key(target)]&&!b)$('hint').textContent='Settlement path · faster hauling and walking.';
  else if(tool==='inspect'&&b)$('hint').textContent=`${META[b.kind].name} · ${buildingStatus(world,b)}`;
  else if(hover&&isBuild(tool)){
@@ -450,15 +450,16 @@ function placement(){
  turnBtn.querySelector('span')!.textContent=`${tool==='stairs'?'Uphill':'Face'} ${FACINGS[facing].mark}`;
  scene?.placementGrid(world.blocks,tool,Infinity,floor,facing);
  scene?.preview(tool==='path'||!isBuild(tool)&&!b?null:target,tool,!why,facing,ends);
- scene?.previewTrail(tool==='path'?(stroke?[...stroke.values()]:hover?[hover]:[]):rowCells.length>1?rowCells:[],erasePath&&tool==='path',trailMap);
+ scene?.previewTrail(tool==='path'?(pathStart?pathCells:hover?[hover]:[]):rowCells.length>1?rowCells:[],erasePath&&tool==='path',trailMap);
 }
+function clearPathDrag(){pathStart=null;pathEnd=null;pathAxis=null;pathCells=[];}
 function choose(t:Tool,revealCategory=true){
  if(!isToolUnlocked(world,t)){
   const req=isBuild(t)?requiredTechFor(t):undefined;
   flash(`${names[t]} is locked — research ${req?.name??'the required technology'} first.`,true);
   return;
  }
- const was=tool;tool=t;stroke=null;strokeLast=null;
+ const was=tool;tool=t;clearPathDrag();
  if(t!=='inspect'||was!==t){selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);}
  hover=cursor&&scene?scene.pick(cursor.x,cursor.y,world.blocks,tool,floor):null;
  if(isBuild(t))facing=orientations[t]??2;
@@ -478,11 +479,17 @@ function applyPath(tiles:Pos[]){
  else if(result.count){flash(`${result.count} path ${result.count===1?'tile':'tiles'} ${erasePath?'erased':'laid'}${result.blocked?` · ${result.blocked} blocked`:''}.`);}
  placement();
 }
-function extendPath(p:Pos){
- if(!stroke)return;
- const previous=strokeLast?.y===p.y?strokeLast:p;
- for(const n of traceCells(previous,p))stroke.set(key(n),n);
- strokeLast=p;hover=p;placement();
+function updatePathDrag(p:Pos){
+ if(!pathStart||p.y!==pathStart.y)return;
+ const dx=p.x-pathStart.x,dz=p.z-pathStart.z;
+ if(dx===0&&dz===0)pathAxis=null;
+ else if(dx===0)pathAxis='z';
+ else if(dz===0)pathAxis='x';
+ else if(!pathAxis)pathAxis=Math.abs(dx)>=Math.abs(dz)?'x':'z';
+ pathEnd={...p};
+ pathCells=tracePathLine(pathStart,pathEnd,pathAxis??'x');
+ hover=pathEnd;
+ placement();
 }
 function apply(p:Pos){
  if(tool==='inspect'){
@@ -633,27 +640,28 @@ window.addEventListener('keydown',e=>{
  const k=e.key.toUpperCase();
  if(k===' '){e.preventDefault();setSpeed(speed?0:beforePause);return;}
  if(e.repeat)return;const t=tools.find(t=>keys[t]===k);if(t){setPopup(null);choose(t);}
- if(k==='R')changeFacing(e.shiftKey?-1:1);if(k==='Q')orbit(-Math.PI/4);if(k==='E')orbit(Math.PI/4);if(k==='H')toggleSunTint();
+ if(k==='R'){if(pathStart&&pathEnd){pathAxis=pathAxis==='z'?'x':'z';pathCells=tracePathLine(pathStart,pathEnd,pathAxis);placement();}else changeFacing(e.shiftKey?-1:1);}if(k==='Q')orbit(-Math.PI/4);if(k==='E')orbit(Math.PI/4);if(k==='H')toggleSunTint();
  if(e.key==='['){setFloor(floor===SURFACE?MAX:Math.max(MIN,floor-1));}
  if(e.key===']'){setFloor(floor===SURFACE?SURFACE:floor>=MAX?SURFACE:floor+1);}
- if(k==='ESCAPE'){if(popup){setPopup(null,true);return;}if(floor!==SURFACE){setFloor(SURFACE);return;}selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);choose('inspect');}});
+ if(k==='ESCAPE'){if(pathStart){clearPathDrag();placement();return;}if(popup){setPopup(null,true);return;}if(floor!==SURFACE){setFloor(SURFACE);return;}selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);choose('inspect');}});
 window.addEventListener('pagehide',save);
 if(scene){
  const canvas=scene.renderer.domElement;let drag:{id:number;x:number;y:number;ox:number;oy:number;move:boolean;pan:boolean;click:boolean;paint:boolean;row:boolean;alt:boolean}|null=null;
  const sample=(x:number,y:number)=>{cursor={x,y};const next=scene!.pick(x,y,world.blocks,tool,floor);if((next?key(next):'')!==(hover?key(hover):'')){hover=next;placement();}};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.addEventListener('pointerdown',e=>{
-  if(drag||e.button>2)return;
+  if(drag){if(e.button===2&&drag.paint){clearPathDrag();drag=null;pointerHeld=false;placement();}return;}
+  if(e.button>2)return;
   const pan=e.shiftKey||e.button===1,paint=tool==='path'&&e.button===0&&!pan&&!popup&&!e.altKey;
   const row=isBuild(tool)&&DRAGGABLE_BUILD_KINDS.has(tool)&&e.button===0&&!pan&&!popup&&!e.altKey;
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,move:false,pan,click:e.button===0,paint,row,alt:e.altKey};pointerHeld=true;canvas.setPointerCapture(e.pointerId);sample(e.clientX,e.clientY);
-  if(paint){stroke=new Map();strokeLast=null;if(hover)extendPath(hover);}
+  if(paint){clearPathDrag();if(hover){pathStart={...hover};pathEnd={...hover};pathCells=[{...hover}];placement();}}
   if(row&&hover){rowStart={...hover};rowCells=[{...hover}];placement();}
  });
  canvas.addEventListener('pointermove',e=>{const x=e.clientX,y=e.clientY;if(!drag){sample(x,y);return;}if(drag.id!==e.pointerId)return;
   if(drag.paint){
    cursor={x,y};const p=scene!.pick(x,y,world.blocks,'path',floor);
-   if(p&&(!strokeLast||key(p)!==key(strokeLast)))extendPath(p);
+   if(p&&pathStart&&(!pathEnd||key(p)!==key(pathEnd)))updatePathDrag(p);
    return;
   }
   if(drag.row&&rowStart){
@@ -669,8 +677,8 @@ if(scene){
   if(!drag||drag.id!==e.pointerId)return;
   const click=!drag.move&&drag.click&&!drag.pan&&!cancel,paint=drag.paint,row=drag.row,alt=drag.alt;drag=null;pointerHeld=false;
   if(paint){
-   if(!cancel&&stroke){const p=scene!.pick(e.clientX,e.clientY,world.blocks,'path',floor);if(p)extendPath(p);}
-   const tiles=stroke?[...stroke.values()]:[];stroke=null;strokeLast=null;
+   if(!cancel&&pathStart){const p=scene!.pick(e.clientX,e.clientY,world.blocks,'path',floor);if(p)updatePathDrag(p);}
+   const tiles=pathStart?[...pathCells]:[];clearPathDrag();
    if(!cancel&&tiles.length)applyPath(tiles);else placement();return;
   }
   if(row){
@@ -730,7 +738,7 @@ function loop(t:number){
   if(pos){scene.target.lerp(scene.target.clone().set(pos.x,pos.y,pos.z),Math.min(1,dt*8+.12));scene.cameraUpdate();}
   else followAgent=false;
  }
- if(shownBlocks!==world.blocks||shownPhase!==visualPhase()){if(cursor&&scene&&!stroke)hover=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);redraw();placement();}
+ if(shownBlocks!==world.blocks||shownPhase!==visualPhase()){if(cursor&&scene&&!pathStart)hover=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);redraw();placement();}
  if(t-refreshAt>220){updateHUD();audio.updateAmbience(speed>0&&!isColonyLost(world),weatherForecast(world).current?.kind??'temperate',effectiveStreamFlow(world)>0);refreshAt=t;}
  if(t-lastSave>5000){save();lastSave=t;}
  if(scene){scene.draw(reduced?0:t/1000,world,speed?acc:0,!!speed&&!reduced);}
