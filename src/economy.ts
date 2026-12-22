@@ -595,6 +595,11 @@ export function applyRedo(w:World,rec:EditRecord){
  return addSiteRow(w,rec.cells,rec.tool,rec.facing).placed.length;
 }
 export function remove(w:World,p:Pos){
+ if(!lookup(w.blocks,p)&&w.trails?.[key(p)]){
+  paintTrail(w,[p],true);
+  w.notice='Path removed.';
+  return '';
+ }
  const why=unsupported(w,p,'remove',0);if(why)return why;
  const b=lookup(w.blocks,p)!;
  const id=key(b);

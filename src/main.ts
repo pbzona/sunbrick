@@ -451,18 +451,24 @@ function solarStripHtml(b:Block){
 }
 function placement(){
  $('tool-advice').hidden=tool==='inspect';$('active-key').textContent=keys[tool]??'';
- const trailMap=trailsOf(world);const why=hover?(tool==='path'?(erasePath?(trailMap[key(hover)]?'':'No path on this tile.'):trailCheck(world.blocks,hover)):unsupported(world,hover,tool,facing)):'';
+ const trailMap=trailsOf(world);
+ const bHover=hover&&lookup(world.blocks,hover);
+ const removePathHover=tool==='remove'&&!!hover&&!bHover&&!!trailMap[key(hover)];
+ const why=hover?(tool==='path'?(erasePath?(trailMap[key(hover)]?'':'No path on this tile.'):trailCheck(world.blocks,hover)):removePathHover?'':unsupported(world,hover,tool,facing)):'';
  let target=hover;if(tool==='inspect')target=hover??selected;
  const stair=tool==='stairs'&&hover?landings(hover,facing):null;
  const ends=stair?{low:walkable(world.blocks,stair.low),high:walkable(world.blocks,stair.high)||!!lookup(world.blocks,stair.high)}:undefined;
  const b=target&&lookup(world.blocks,target);
  const showInspectHover=tool==='inspect'&&!!hover&&!selected&&(!!b||!!trailMap[key(hover)]);
  $('tool-advice').hidden=tool==='inspect'&&!showInspectHover;$('active-key').textContent=keys[tool]??'';
- const pin=$('target-pin');pin.hidden=!hover||(!isBuild(tool)&&tool!=='path')||!!pathStart;
- if(!pin.hidden&&hover){pin.textContent=`${address(hover)} · L${hover.y} · ${why?'Blocked':tool==='path'?(erasePath?'Erase':'Path'):'Plan'}`;pin.dataset.invalid=String(!!why);labels();}
+ const pin=$('target-pin');pin.hidden=!hover||(!isBuild(tool)&&tool!=='path'&&!removePathHover)||!!pathStart;
+ if(!pin.hidden&&hover){pin.textContent=`${address(hover)} · L${hover.y} · ${why?'Blocked':removePathHover?'Erase path':tool==='path'?(erasePath?'Erase':'Path'):'Plan'}`;pin.dataset.invalid=String(!!why);labels();}
  $('tile-legend').hidden=!isBuild(tool);
  if(why&&tool!=='inspect')$('hint').textContent=why;
  else if(tool==='path')$('hint').textContent=pathStart?`${erasePath?'Erasing':'Laying'} ${pathCells.length} ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`:erasePath?'Click or drag a straight line or 90° bend to erase paths.':'Click or drag a straight line or 90° bend (R flips corner, Esc cancels).';
+ else if(tool==='remove'&&pathStart)$('hint').textContent=`Erasing ${pathCells.length} path ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`;
+ else if(removePathHover)$('hint').textContent='Remove path tile (click or drag a straight line / 90° bend to erase paths).';
+ else if(tool==='remove'&&target&&b)$('hint').textContent=`Reclaim ${b.site?`${META[b.kind].name} plan (full refund)`:META[b.kind].name}.`;
  else if(tool==='inspect'&&target&&trailMap[key(target)]&&!b)$('hint').textContent='Settlement path · 1.5× faster hauling and walking.';
  else if(tool==='inspect'&&b){const nm=b.site?`${META[b.kind].name} plan`:b.fixed&&b.kind==='depot'?'Colony Center':META[b.kind].name;$('hint').textContent=`${nm} · ${buildingStatus(world,b)}`;}
  else if(hover&&isBuild(tool)){
@@ -479,7 +485,8 @@ function placement(){
  turnBtn.querySelector('span')!.textContent=`${tool==='stairs'?'Uphill':'Face'} ${FACINGS[facing].mark}`;
  scene?.placementGrid(world.blocks,tool,Infinity,floor,facing);
  scene?.preview(tool==='path'||!isBuild(tool)&&!b?null:target,tool,!why,facing,ends);
- scene?.previewTrail(tool==='path'?(pathStart?pathCells:hover?[hover]:[]):rowCells.length>1?rowCells:[],erasePath&&tool==='path',trailMap);
+ const previewTrailCells=tool==='path'?(pathStart?pathCells:hover?[hover]:[]):tool==='remove'?(pathStart?pathCells:removePathHover&&hover?[hover]:[]):rowCells.length>1?rowCells:[];
+ scene?.previewTrail(previewTrailCells,(erasePath&&tool==='path')||tool==='remove',trailMap);
 }
 function clearPathDrag(){pathStart=null;pathEnd=null;pathAxis=null;pathCells=[];}
 function choose(t:Tool,revealCategory=true){
@@ -499,13 +506,13 @@ function changeFacing(delta=1){
  if(!isBuild(tool))return;
  facing=turn(facing,delta);orientations[tool]=facing;placement();
 }
-function applyPath(tiles:Pos[]){
+function applyPath(tiles:Pos[],erasing=erasePath){
  const before=trailsOf(world);
- const changed=tiles.filter(p=>erasePath?!!before[key(p)]:!before[key(p)]&&!trailCheck(world.blocks,p));
- const result=paintTrail(world,tiles,erasePath);
- if(result.count){if(changed.length)recordEdit({kind:'paths',cells:changed.map(p=>({...p})),erase:erasePath});if(erasePath)audio.playRemove();else audio.playPath();save();redraw();}
+ const changed=tiles.filter(p=>erasing?!!before[key(p)]:!before[key(p)]&&!trailCheck(world.blocks,p));
+ const result=paintTrail(world,tiles,erasing);
+ if(result.count){if(changed.length)recordEdit({kind:'paths',cells:changed.map(p=>({...p})),erase:erasing});if(erasing)audio.playRemove();else audio.playPath();save();redraw();}
  if(result.blocked&&!result.count){flash(tiles.length===1?trailCheck(world.blocks,tiles[0]):'Blocked tiles skipped. Use a ground or roof level that is clear.',true);}
- else if(result.count){flash(`${result.count} path ${result.count===1?'tile':'tiles'} ${erasePath?'erased':'laid'}${result.blocked?` · ${result.blocked} blocked`:''}.`);}
+ else if(result.count){flash(`${result.count} path ${result.count===1?'tile':'tiles'} ${erasing?'erased':'laid'}${result.blocked?` · ${result.blocked} blocked`:''}.`);}
  placement();
 }
 function updatePathDrag(p:Pos){
@@ -681,15 +688,18 @@ if(scene){
  canvas.addEventListener('pointerdown',e=>{
   if(drag){if(e.button===2&&drag.paint){clearPathDrag();drag=null;pointerHeld=false;placement();}return;}
   if(e.button>2)return;
-  const pan=e.shiftKey||e.button===1,paint=tool==='path'&&e.button===0&&!pan&&!popup&&!e.altKey;
+  sample(e.clientX,e.clientY);
+  const pan=e.shiftKey||e.button===1;
+  const hoverHasPath=!!hover&&!lookup(world.blocks,hover)&&!!trailsOf(world)[key(hover)];
+  const paint=(tool==='path'||(tool==='remove'&&hoverHasPath))&&e.button===0&&!pan&&!popup&&!e.altKey;
   const row=isBuild(tool)&&DRAGGABLE_BUILD_KINDS.has(tool)&&e.button===0&&!pan&&!popup&&!e.altKey;
-  drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,move:false,pan,click:e.button===0,paint,row,alt:e.altKey};pointerHeld=true;canvas.setPointerCapture(e.pointerId);sample(e.clientX,e.clientY);
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,move:false,pan,click:e.button===0,paint,row,alt:e.altKey};pointerHeld=true;canvas.setPointerCapture(e.pointerId);
   if(paint){clearPathDrag();if(hover){pathStart={...hover};pathEnd={...hover};pathCells=[{...hover}];placement();}}
   if(row&&hover){rowStart={...hover};rowCells=[{...hover}];placement();}
  });
  canvas.addEventListener('pointermove',e=>{const x=e.clientX,y=e.clientY;if(!drag){sample(x,y);return;}if(drag.id!==e.pointerId)return;
   if(drag.paint){
-   cursor={x,y};const p=scene!.pick(x,y,world.blocks,'path',floor);
+   cursor={x,y};const p=scene!.pick(x,y,world.blocks,tool==='remove'?'remove':'path',floor);
    if(p&&pathStart&&(!pathEnd||key(p)!==key(pathEnd)))updatePathDrag(p);
    return;
   }
@@ -706,9 +716,9 @@ if(scene){
   if(!drag||drag.id!==e.pointerId)return;
   const click=!drag.move&&drag.click&&!drag.pan&&!cancel,paint=drag.paint,row=drag.row,alt=drag.alt;drag=null;pointerHeld=false;
   if(paint){
-   if(!cancel&&pathStart){const p=scene!.pick(e.clientX,e.clientY,world.blocks,'path',floor);if(p)updatePathDrag(p);}
+   if(!cancel&&pathStart){const p=scene!.pick(e.clientX,e.clientY,world.blocks,tool==='remove'?'remove':'path',floor);if(p)updatePathDrag(p);}
    const tiles=pathStart?[...pathCells]:[];clearPathDrag();
-   if(!cancel&&tiles.length)applyPath(tiles);else placement();return;
+   if(!cancel&&tiles.length)applyPath(tiles,tool==='remove'?true:erasePath);else placement();return;
   }
   if(row){
    const cells=[...rowCells];rowStart=null;rowCells=[];

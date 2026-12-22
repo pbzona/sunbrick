@@ -1646,7 +1646,7 @@ export class Scene{
    if(!cutting&&!bl.site&&META[bl.kind].roof){
     // Keep the exact hit column before the next intersection overwrites out.
     const top={x:T.MathUtils.clamp(Math.round(hit.x),minX,maxX),y:maxY,z:T.MathUtils.clamp(Math.round(hit.z),minZ,maxZ)};
-    if(tool==='path'||isBuild(tool)||(tool==='inspect'&&this.lastTrails?.[key(top)]))selected=top;
+    if(tool==='path'||isBuild(tool)||((tool==='inspect'||tool==='remove')&&this.lastTrails?.[key(top)]))selected=top;
    }
   }
   if(!cutting&&tool==='bridge'){

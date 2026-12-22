@@ -128,3 +128,19 @@ test('tracePathLine produces clean 1-tile-wide straight lines and single-corner 
  // Never jumps floors mid-drag
  assert.ok(tracePathLine(pt(1,1,2),pt(3,3,0),'x').every(p=>p.y===2));
 });
+
+test('Reclaim remove() deletes ground and rooftop paths cleanly without harming buildings below',()=>{
+ const w=newWorld();
+ const gTile=pt(14,5);
+ assert.equal(paintTrail(w,[gTile]).count,1);
+ assert.ok(trailsOf(w)[key(gTile)]);
+ assert.equal(remove(w,gTile),'','Reclaim deletes ground path tile cleanly');
+ assert.equal(trailsOf(w)[key(gTile)],undefined);
+ assert.match(remove(w,gTile),/Nothing to reclaim/,'reclaiming empty tile still rejects cleanly');
+ // Rooftop path on starter room (5,0,5) -> tile (5,1,5)
+ const rTile=pt(5,5,1);
+ assert.equal(paintTrail(w,[rTile]).count,1);
+ assert.equal(remove(w,rTile),'','Reclaim deletes rooftop path cleanly');
+ assert.equal(trailsOf(w)[key(rTile)],undefined);
+ assert.ok(w.blocks.some(b=>b.x===5&&b.y===0&&b.z===5&&b.kind==='room'),'building under rooftop path stays intact');
+});
