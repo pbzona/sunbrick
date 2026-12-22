@@ -341,6 +341,38 @@ function charcoalClamp(g:T.Group){
  }
  for(const x of [-.31,-.184])part(g,rock,x,.201,.294,.081,.067,.077,0x2b2d30);
 }
+// Cached meshes share these shapes across rebuilds; only stored heat needs a
+// material per building. Vertex alpha keeps the soft edges free of textures.
+const ventStone=new T.MeshStandardMaterial({color:0x632c1c,roughness:.96,emissive:0xff621d,emissiveIntensity:0});
+function softPlane(detail:number,alpha:(x:number,z:number)=>number){
+ const g=new T.PlaneGeometry(1,1,detail,detail).rotateX(-Math.PI/2),p=g.attributes.position;
+ const rgba=[];
+ for(let i=0;i<p.count;i++)rgba.push(1,1,1,alpha(p.getX(i)*2,p.getZ(i)*2));
+ g.setAttribute('color',new T.Float32BufferAttribute(rgba,4));return g;
+}
+const shadePool=softPlane(26,(x,z)=>{
+ const edge=T.MathUtils.smoothstep(x**4+z**4,.22,1);
+ const flecks=Math.sin(14*x+3*z)*Math.cos(17*z-6*x)+.5*Math.sin(25*x+8*z);
+ return (1-edge)*(1-.65*T.MathUtils.smoothstep(flecks,.24,1.15));
+});
+const dustBand=softPlane(20,(x,z)=>{
+ const wisp=z+.17*Math.sin(x*6)+.1*Math.cos(x*11);
+ return (1-x*x)**2*(1-T.MathUtils.smoothstep(Math.abs(wisp),0,.72))*(.8+.2*Math.cos(13*x+5*z));
+});
+const beamShape=new T.CylinderGeometry(.05,.155,1,12,1,true).translate(0,.5,0);
+const beamLight=new T.MeshBasicMaterial({color:0xffc04f,transparent:true,opacity:.16,blending:T.AdditiveBlending,depthWrite:false});
+function focusSun(m:T.Group,kiln:Block){
+ const head=mirrorHead(m);
+ for(const angle of [0,Math.PI/2]){
+  const glint=oval(head,0,.042,0,.165,.009,.018,0xffd979,0xffa122);
+  glint.rotation.y=angle+.3;glint.castShadow=false;
+ }
+ // Work in the rotated mirror's local frame; its parent is not yet in the scene.
+ const beam=new T.Mesh(beamShape,beamLight);
+ beam.position.copy(head.position).add(new T.Vector3(0,.055,0).applyQuaternion(head.quaternion));
+ const aim=m.worldToLocal(new T.Vector3(kiln.x,kiln.y+1,kiln.z)).sub(beam.position);
+ beam.scale.y=aim.length();beam.quaternion.setFromUnitVectors(upAxis,aim.normalize());m.add(beam);
+}
 function mirrorHead(g:T.Group){
  const head=new T.Group();head.position.y=.61;head.rotation.x=.67;g.add(head);return head;
 }
@@ -781,8 +813,16 @@ function model(kind:ModelKind){
   slab(g,0,.48,0,.87,.78,.84,palette.brick);
   for(let y=0;y<5;y++)for(let i=0;i<4;i++)slab(g,(i-1.5)*.205,.105+y*.169,.417,.193,.131,.037,(i+y)%2?palette.adobe:palette.clay);
   coping(g,palette.adobe);
-  slab(g,0,.989,0,.88,.022,.88,palette.roof);
-  for(const x of [-.26,0,.26])slab(g,x,.961,.482,.15,.03,.012,palette.brick);
+  // Three recessed thermal flues, below the walkable coping. Keep the
+  // inserts together through batching so they cost one draw per Sun wall.
+  for(const z of [-.38,.38])slab(g,0,.989,z,.88,.022,.12,palette.roof);
+  for(const x of [-.37,-.13,.13,.37])slab(g,x,.989,0,Math.abs(x)>.2?.14:.18,.022,.64,palette.roof);
+  for(const x of [-.26,0,.26]){
+   slab(g,x,.983,0,.08,.01,.64,palette.dark).material=ventStone;
+   slab(g,x,.954,.482,.156,.043,.012,palette.brick);
+   slab(g,x,.954,.489,.12,.023,.006,palette.dark).material=ventStone;
+  }
+  for(const y of [.19,.528])slab(g,0,y,.422,.76,.031,.008,palette.dark).material=ventStone;
   return g;
  }
  plinth(g,.92);
@@ -1182,12 +1222,13 @@ export class Scene{
  private surfaceCache?:{blocks:Block[];tops:number[];spans:Map<number,Pos>};
  private machines=new Map<string,{kind:Block['kind'];rotors:T.Object3D[]}>();
  private lastSpinTime=0;
- private geckoTime=0;
+ private animationTime=0;
  private walkFraction=0;
  private drawGeckos?:ReturnType<typeof geckoBatches>;
  private routeSignature='';
  private terrace!:ReturnType<typeof terraceMesh>;
  private cutHeight=new T.Uniform(Infinity);
+ private daylight=new T.Uniform(1);
  private canopy=new T.MeshStandardMaterial({color:0x96d2bf,transparent:true,opacity:.14,depthWrite:false});
  selectedAgentId:number|null=null;
  private agentRing=new T.Mesh(new T.RingGeometry(.33,.394,48),new T.MeshBasicMaterial({color:0x42e3cc,transparent:true,opacity:.94,depthWrite:false,toneMapped:false}));
@@ -1196,14 +1237,20 @@ export class Scene{
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX,0,CZ); viewWidth=1; viewHeight=1;
  private firstView=true;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:Gecko[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<ModelKind,T.Group>();
+ overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof farmPlot>;vents?:T.MeshStandardMaterial}>(); buildingCache=new Map<ModelKind,T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.02;
   this.renderer.localClippingEnabled=true;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
   this.scene.add(this.terr,this.objects,this.routeOverlay,this.highlights,this.grid,this.zone,this.trailMesh,this.trailGhost,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
   this.agentRing.rotation.x=-Math.PI/2;this.agentRing.renderOrder=6;this.agentRing.visible=false;
-  this.scene.add(this.agentRing);
+  this.scene.add(this.agentRing,this.dust);
+  for(let i=0;i<5;i++){
+   const band=new T.Mesh(dustBand,this.dustTint);
+   band.scale.set(21+i*2,1,3+i%3);band.rotation.set(.15,.16,0);
+   band.position.set(0,.52+.3*(i%3),1+i*5);this.dust.add(band);
+  }
+  this.dust.visible=false;
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);
   Object.assign(this.sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,near:.1,far:72});
   this.sun.shadow.camera.updateProjectionMatrix();
@@ -1244,7 +1291,14 @@ export class Scene{
       vColor.rgb*=vec3(0.54,0.62,0.68);
      }
      #include <project_vertex>`);
-    shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','{\n#include <clipping_planes_fragment>\n}');
+    // Cool the sky bounce where the existing sun shadow falls behind a cliff.
+    // Reuse the direct light calculation, without another shadow-map sample.
+    shader.uniforms.daylight=this.daylight;
+    shader.fragmentShader=`uniform float daylight;\n`+shader.fragmentShader.replace('#include <aomap_fragment>',`
+     #include <aomap_fragment>
+     float shelter=daylight*(1.0-smoothstep(0.0,0.08,reflectedLight.directDiffuse.r));
+     reflectedLight.indirectDiffuse*=mix(vec3(1.0),vec3(0.78,0.94,1.17),shelter);
+    `).replace('#include <clipping_planes_fragment>','{\n#include <clipping_planes_fragment>\n}');
    };
    this.terr.add(surface);
   }
@@ -1280,10 +1334,14 @@ export class Scene{
    m.rotation.set(rng()*.33,rng()*6,rng()*.25);m.castShadow=false;
   }
  }
+ private sailPools=new Map<string,T.Mesh>();
+ private shade=new T.MeshBasicMaterial({color:0x35465a,transparent:true,vertexColors:true,depthWrite:false});
+ private dust=new T.Group();
+ private dustTint=new T.MeshBasicMaterial({color:0xffd58a,transparent:true,vertexColors:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true});
  private weatherDay=0;
  private weather:WeatherEvent|null=null;
  setPhase(p:number){
-  this.phase=p;
+  this.phase=p;this.daylight.value=p===3?0:1;
   const s=PHASES[p].sun??[-.65,.52,-.3];
   // Preserve each phase's direction but center all four shadow volumes on
   // the building envelope, including the roof of the highest occupied cell.
@@ -1302,13 +1360,19 @@ export class Scene{
    const dust=this.weather?.kind==='sandstorm'?this.weather.severity:0;
    fog.near=fogNear-5*dust;fog.far=fogFar-10*dust;
   }
+  const hot=this.weather?.kind==='heatwave'&&p!==3?this.weather.severity:0;
+  this.shade.opacity=.42+.045*hot;
   if(!this.weather)return;
   const light=weatherLight[this.weather.kind],night=p===3?1:0,strength=.18+.14*this.weather.severity;
   this.sun.color.lerp(new T.Color(light.sun[night]),strength);
   this.hemi.color.lerp(new T.Color(light.sky[night]),strength);
   fog?.color.lerp(new T.Color(light.haze[p]),strength);
   const glare=this.weather.kind==='heatwave'&&(p===0||p===3)?.35:1;
-  this.sun.intensity*=1+strength*light.direct*glare;
+  this.sun.intensity*=1+strength*light.direct*glare+.035*hot;
+  if(hot&&fog instanceof T.Fog){
+   fog.color.lerp(new T.Color(0xffd489),.1*hot);
+   fog.near-=3*hot;
+  }
   this.hemi.intensity*=1+strength*light.ambient;
  }
  population(settlers:number){
@@ -1473,6 +1537,8 @@ export class Scene{
   }
   if(this.level!==floor)this.clipTerrain(floor);
   const previous=this.machines;this.machines=new Map();
+  for(const work of this.industry.values())work.vents?.dispose();
+  this.sailPools.clear();
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   if(this.firstView){this.firstView=false;this.home();}
   for(const b of bs){
@@ -1491,12 +1557,24 @@ export class Scene{
      if(old?.kind===b.kind)rotors.forEach((o,i)=>o.rotation.z=old.rotors[i].rotation.z);
      this.machines.set(id,{kind:b.kind,rotors});
     }
-    if(b.kind==='mirror'&&phase!==3&&lit(bs,b,phase,.6)){
-     const head=mirrorHead(m);
-     for(const angle of [0,Math.PI/2]){
-      const glint=oval(head,0,.042,0,.165,.009,.018,0xffd979,0xffa122);
-      glint.rotation.y=angle+.3;glint.castShadow=false;
+    if(b.kind==='mirror'&&phase!==3&&isVisibleAtCutaway(b.y,floor)&&lit(bs,b,phase,.6)){
+     const kiln=bs.find(k=>!k.site&&(k.kind==='kiln'||k.kind==='glazer')&&isVisibleAtCutaway(k.y,floor)&&
+      Math.abs(k.x-b.x)+Math.abs(k.z-b.z)<=2&&Math.abs(k.y-b.y)<=1);
+     if(kiln)focusSun(m,kiln);
+    }
+    if(phase!==3&&(b.kind==='awning'||b.kind==='courtyard')){
+     const pool=new T.Mesh(shadePool,this.shade);
+     // The courtyard garden sits on a recessed slab below its glazed skylight.
+     if(b.kind==='courtyard'){pool.position.set(.5,.864+.015,.5);pool.scale.setScalar(.68);}
+     else{
+      this.sailPools.set(key(b),pool);
+      pool.position.y=this.lastTrails?.[key(b)] ? .063 : .015;
      }
+     m.add(pool);
+    }
+    let vents:T.MeshStandardMaterial|undefined;
+    if(b.kind==='heat')for(const mesh of m.children)if(mesh instanceof T.Mesh&&mesh.material===ventStone){
+     mesh.material=vents=ventStone.clone();
     }
     const items:T.Object3D[]=[];
     if(b.kind==='brush'){
@@ -1539,7 +1617,7 @@ export class Scene{
       jar(jug,0,0,0,.24);part(jug,cyl,0,.155,0,.084,.034,.084,palette.teal);items.push(jug);
      }
     }
-    if(items.length||plot)this.industry.set(key(b),{kind:b.kind,items,basin,outlets,plot});
+    if(items.length||plot||vents)this.industry.set(key(b),{kind:b.kind,items,basin,outlets,plot,vents});
    }
    if(!b.site&&b.y===floor&&(b.kind==='deck'||b.kind==='bridge'||b.kind==='awning')){
     // Leave the supports solid; ghost only the overhead pieces. The shared
@@ -1668,6 +1746,8 @@ export class Scene{
  }
  renderTrails(trails:TrailMap,level:number){
   if(trails===this.lastTrails&&this.trailLevel===level&&this.trailBlocks===this.blocks)return;this.lastTrails=trails;this.trailLevel=level;this.trailBlocks=this.blocks;
+  // Paved walks sit above the sand. Keep the pool on the visible surface.
+  for(const [id,pool] of this.sailPools)pool.position.y=trails[id] ? .063 : .015;
   // All meshes in this group own their baked geometry and share palette materials.
   this.trailMesh.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});this.trailMesh.clear();
   const doors=new Map<string,string>();
@@ -1849,9 +1929,18 @@ export class Scene{
     this.weather=next;this.setPhase(this.phase);
    }
   }
-  // Use the same network snapshot as blockPowerInfo, once per frame rather
-  // than recomputing every network for each gear. Never catch up paused time.
   const dt=T.MathUtils.clamp(t-this.lastSpinTime,0,.1);this.lastSpinTime=t;
+  // Advance poses, travel and dust together, without catching up paused time.
+  if(moving){this.animationTime+=dt;this.walkFraction=fraction;}
+  const storm=this.weather?.kind==='sandstorm'&&this.level===SURFACE?this.weather.severity:0;
+  this.dust.visible=storm>0;
+  if(storm){
+   this.dustTint.opacity=(.19+.05*storm)*(this.phase===3?.55:1);
+   for(let i=0;i<this.dust.children.length;i++){
+    this.dust.children[i].position.x=CX+15*Math.sin(this.animationTime*.087+i*2.4);
+   }
+  }
+  // Reuse a single power network snapshot rather than recomputing it per gear.
   if(moving&&this.machines.size)for(const network of powerNetworks(world)){
    if(!network.supply)continue;
    for(const id of network.keys){
@@ -1864,6 +1953,13 @@ export class Scene{
   this.stream.visible=isVisibleAtCutaway(WATER_LEVEL,this.level)&&effectiveStreamFlow(world)>0;
   if(moving)this.stream.current.value=t;
   for(const [id,work] of this.industry){const f=world.facilities[id];if(!f)continue;
+   if(work.vents){
+    const charge=T.MathUtils.clamp(f.heat/130,0,1);
+    // Fade through the final unit before homes start receiving stored heat.
+    const radiating=T.MathUtils.smoothstep(f.heat,15,16);
+    work.vents.emissiveIntensity=(.48*radiating+1.65*charge)*(this.phase===3?1:this.phase===2?.48:.22);
+    continue;
+   }
    if(work.kind==='brush'){work.items[0].visible=f.stock.fuel>0;work.plot?.update(true,T.MathUtils.clamp(f.growth??1,0,1));continue;}
    if(work.plot){
     work.plot.update((f.moisture??0)>0,T.MathUtils.clamp(f.growth??0,0,1));
@@ -1917,8 +2013,6 @@ export class Scene{
    work.items.forEach((item,i)=>item.visible=i<count);
   }
   if(this.settlers!==workers.length)this.population(workers.length);
-  // Freeze both the pose and fractional travel when the HUD pauses the clock.
-  if(moving){this.geckoTime+=dt;this.walkFraction=fraction;}
   this.agentRing.visible=false;
   const lift=(cell:Pos)=>this.lastTrails?.[key(cell)] ? .049 : cell.y===elevation(cell.x,cell.z) ? -.012 : 0;
   for(let i=0;i<this.settlers;i++){
@@ -1927,7 +2021,7 @@ export class Scene{
    const pt=sampleWalk(this.blocks,p,q,step);
    a.g.visible=this.level===SURFACE||pt.y<=this.level+.05;
    a.g.position.set(pt.x,pt.y,pt.z);
-   poseGecko(a,worker,this.geckoTime,moving?dt:0);
+   poseGecko(a,worker,this.animationTime,moving?dt:0);
    // The soles meet sand or the raised path cap; keep the tracking anchor on
    // sampleWalk so a threshold transition cannot jolt the follow camera.
    a.body.position.y=T.MathUtils.lerp(lift(p),lift(q),T.MathUtils.smoothstep(step,.28,.72))/a.g.scale.y;
@@ -1937,7 +2031,7 @@ export class Scene{
     this.agentRing.position.set(pt.x,pt.y+.06,pt.z);
     // Aim for at least 24 screen pixels per unit on narrow viewports.
     const scale=T.MathUtils.clamp(24*(this.camera.top-this.camera.bottom)/this.viewHeight,1,1.8);
-    this.agentRing.scale.setScalar(scale*(1+.04*a.walk*Math.sin(this.geckoTime*4)));
+    this.agentRing.scale.setScalar(scale*(1+.04*a.walk*Math.sin(this.animationTime*4)));
    }
    const from=walkPoint(this.blocks,p),to=walkPoint(this.blocks,q);if(to.x!==from.x||to.z!==from.z)a.g.rotation.y=Math.atan2(to.x-from.x,to.z-from.z);
   }
