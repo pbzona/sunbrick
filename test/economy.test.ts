@@ -1710,3 +1710,13 @@ test('natural resources are walkable soil patches, fertile riverbanks irrigate c
  assert.equal(unlockTech(fresh,'ceramics'),'');
  assert.ok(visibleTools(fresh,works).includes('glazer'),'unlocking ceramics reveals Glaze kiln in build dock');
 });
+
+test('blank-canvas settlers drink starter water casks from the Colony Center without dehydrating before a cistern is built',()=>{
+ const w=newBlankWorld();
+ const startWater=waterStored(w,true);
+ assert.equal(startWater,18);
+ run(w,270); // ~2.8 game days without any cistern built
+ assert.ok(w.waterDrunk>0,'settlers drink directly from Colony Center starter water casks');
+ assert.ok(waterStored(w,true)<startWater,'starter water volume decreases as geckos drink');
+ assert.equal(w.deaths.length,0,'no dehydration deaths while Colony Center has starter water');
+});

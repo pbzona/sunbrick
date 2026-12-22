@@ -337,7 +337,8 @@ export const clock=(w:World)=>`${String(Math.floor(hour(w))).padStart(2,'0')}:${
 const complete=(w:World)=>w.blocks.filter(b=>!b.site);
 export const stock=(w:World):Stock=>{const total=blank();for(const f of Object.values(w.facilities))for(const g of GOODS)total[g]+=f.stock[g];return total;};
 export const cisterns=(w:World,onlyReachable=true)=>complete(w).filter(b=>b.kind==='cistern'&&(!onlyReachable||reach(w,b)));
-export const waterHolders=(w:World,onlyReachable=true)=>complete(w).filter(b=>(b.kind==='cistern'||(b.kind==='depot'&&b.fixed&&(w.facilities[key(b)]?.stock.water??0)>0))&&(!onlyReachable||reach(w,b)));
+export const isWaterHolderBlock=(b?:Block)=>!!b&&!b.site&&(b.kind==='cistern'||(b.kind==='depot'&&!!b.fixed));
+export const waterHolders=(w:World,onlyReachable=true)=>complete(w).filter(b=>isWaterHolderBlock(b)&&(b.kind==='cistern'||(w.facilities[key(b)]?.stock.water??0)>0)&&(!onlyReachable||reach(w,b)));
 export const waterStored=(w:World,onlyReachable=true)=>waterHolders(w,onlyReachable).reduce((n,b)=>n+(w.facilities[key(b)]?.stock.water??0),0);
 export const waterCapacity=(w:World,onlyReachable=true)=>cisterns(w,onlyReachable).length*CISTERN_CAPACITY+complete(w).filter(b=>b.kind==='depot'&&b.fixed&&(w.facilities[key(b)]?.stock.water??0)>0&&(!onlyReachable||reach(w,b))).reduce((n,b)=>n+Math.ceil(w.facilities[key(b)]?.stock.water??0),0);
 export const waterDemandPerDay=(w:World)=>w.agents.length*WATER_PER_GECKO_DAY;
@@ -928,7 +929,7 @@ function advance(w:World,a:Agent,dt:number,n:Nav){
  if(!(n.door.get(at)??[]).some(p=>key(p)===key(a.pos))){if(!assignPath(w,a,n,at))a.job=undefined;return;}
  if(j.type==='drink'){
   const tankBlock=n.byKey.get(j.at),f=w.facilities[j.at];
-  if(tankBlock?.kind==='cistern'&&!tankBlock.site&&f&&f.stock.water>=.25){
+  if(isWaterHolderBlock(tankBlock)&&f&&f.stock.water>=.25){
    const drink=Math.min(DRINK_RATION,f.stock.water);
    f.stock.water=Math.max(0,f.stock.water-drink);
    w.waterDrunk+=drink;
