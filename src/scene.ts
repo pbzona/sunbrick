@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isHousing,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
+import { MAX_POP,AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isHousing,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, sandstone, terraceMesh } from './terrain';
 import { inBounds,isRiverTile,landCells,WATER_LEVEL } from './land';
 import { trailCheck,type TrailMap } from './trails';
@@ -784,14 +784,163 @@ function freeOverlay(group:T.Group){
  group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.Line){o.geometry.dispose();if(!Array.isArray(o.material))o.material.dispose();}});
  group.clear();
 }
-function gecko(c:number){
- const g=new T.Group();oval(g,0,.108,0,.073,.064,.143,c);oval(g,0,.16,.123,.106,.081,.1,c);oval(g,0,.115,.177,.081,.029,.07,0xeccc87);
- for(const x of [-.075,.075]){oval(g,x,.195,.15,.032,.038,.031,0xf5d78f);oval(g,x*1.15,.199,.17,.015,.025,.017,0x2b2926);oval(g,x*1.19,.21,.178,.006,.007,.006,0xffedc1);}
- for(let i=0;i<5;i++)oval(g,Math.sin(i*.63)*.042,.097-i*.011,-.134-i*.045,.044-i*.006,.038-i*.005,.049,c);
- const feet=[];
- for(const x of [-1,1])for(const z of [-1,1]){const foot=new T.Group();foot.position.set(x*.067,.065,z*.062);g.add(foot);oval(foot,x*.048,-.019,0,.058,.022,.025,c);for(let i=0;i<3;i++)oval(foot,x*(.077+i*.008),-.038,(i-1)*.026,.023,.009,.013,c);feet.push(foot);}
- const cargo=slab(g,0,.208,-.019,.11,.06,.155,loads.brick);cargo.visible=false;
- return {g,feet,cargo};
+// Elliptical cross-sections along local +Z: low hips, raised shoulders and a
+// broad cheek tapering into a blunt snout. One set of shapes serves the colony.
+function geckoProfile(rings:[number,number,number,number][]){
+ const positions:number[]=[],indices:number[]=[],sides=16;
+ for(const [i,[z,y,w,h]] of rings.entries())for(let j=0;j<sides;j++){
+  const angle=j*Math.PI*2/sides;
+  positions.push(w*Math.cos(angle),y+h*Math.sin(angle),z);
+  if(!i)continue;
+  const a=(i-1)*sides+j,b=(i-1)*sides+(j+1)%sides;
+  indices.push(a,b,a+sides,b,b+sides,a+sides);
+ }
+ const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+ geo.setIndex(indices);geo.computeVertexNormals();return geo;
+}
+const geckoBack=geckoProfile([[-.17,-.029,0,0],[-.127,-.013,.056,.051],[-.067,0,.081,.068],
+ [0,.009,.086,.073],[.065,.014,.071,.063],[.125,.035,.056,.048],[.155,.041,0,0]]);
+const geckoHead=geckoProfile([[-.061,0,0,0],[-.037,.006,.082,.067],[.01,.009,.119,.086],
+ [.06,.005,.126,.081],[.104,-.003,.104,.064],[.143,-.012,.077,.044],[.161,-.017,.043,.031],[.168,-.02,0,0]]);
+const pad=new T.SphereGeometry(1,8,5),pupil=new T.SphereGeometry(1,14,9);
+const tailLink=new T.CylinderGeometry(.8,1,1,10),tailTip=new T.CylinderGeometry(.05,1,1,10);
+const geckoCoats=[ // scales, freckles and woven neckerchief
+ [0xb9b164,0x756335,0xad5339],[0xe29c4f,0x945135,0x386968],[0x84a37b,0x406953,0xb4553a],
+ [0xd4885f,0x884739,0x386968],[0xcaaa70,0x856141,0x477a72],[0x82a392,0x455e53,0xb75f3f],
+];
+function pivot(parent:T.Group,x:number,y:number,z:number){
+ const node=new T.Group();node.position.set(x,y,z);parent.add(node);return node;
+}
+function gecko(index:number){
+ const [skin,spots,cloth]=geckoCoats[index%geckoCoats.length],cream=0xffdda5;
+ const g=new T.Group(),body=pivot(g,0,0,0),spine=pivot(body,0,.109,0),head=pivot(spine,0,.058,.108);
+ const dot=(node:T.Group,x:number,y:number,z:number,w:number,h:number,d:number,color:number)=>part(node,pad,x,y,z,w,h,d,color);
+ part(spine,geckoBack,0,0,0,1,1,1,skin);
+ oval(spine,0,-.022,-.008,.077,.049,.131,cream);
+ // Follow the slope of the shoulders and hips so the pigment hugs the skin.
+ for(const [z,y,tilt] of [[-.095,.052,-.43],[-.04,.073,-.2],[.021,.079,.07],[.068,.075,.06]]){
+  dot(spine,0,y,z,index%2?.018:.028,.003,.014,spots).rotation.x=tilt;
+  for(const side of [-1,1]){
+   const mark=dot(spine,side*.041,y-.01,z+.005,.012,.003,.012,index%2?spots:cream);
+   mark.rotation.set(tilt,0,-side*.54);
+  }
+ }
+ const scarf=pivot(spine,0,.026,.079);
+ const band=oval(scarf,0,0,0,.089,.074,.029,cloth);
+ dot(scarf,-.078,-.004,-.009,.024,.022,.018,cream);
+ dot(scarf,-.089,-.017,-.033,.017,.013,.041,cloth).rotation.x=-.45;
+ // A contrasting lower jaw and a curved lip line, tucked into the cheeks.
+ part(head,geckoHead,0,0,0,1,1,1,skin);
+ oval(head,0,-.039,.077,.108,.043,.09,cream);
+ oval(head,0,-.028,.096,.099,.014,.077,0x63412e);
+ oval(head,0,-.012,.103,.098,.028,.07,skin);
+ const eyes=pivot(head,0,.026,.075),lids=pivot(head,0,.026,.075);
+ for(const side of [-1,1]){
+  dot(head,side*.038,.008,.158,.007,.005,.006,spots);
+  dot(head,side*.078,.065,.052,.052,.022,.045,skin);
+  dot(head,side*.046,.083,.028,.014,.003,.016,spots).rotation.z=-side*.3;
+  const lid=pivot(lids,side*.108,0,0);lid.rotation.y=side*.84;
+  oval(lid,0,0,.005,.034,.004,.009,0x513425);
+  const eye=pivot(eyes,side*.103,0,0);eye.rotation.y=side*.84;
+  oval(eye,0,0,0,.042,.046,.032,0x54311f);
+  oval(eye,0,0,.009,.039,.042,.031,0xe8a84c);
+  part(eye,pupil,0,.002,.02,.033,.036,.026,0x191817);
+  dot(eye,-.01,.017,.043,.009,.009,.006,0xfff8db);
+  dot(eye,.014,-.01,.043,.004,.004,.003,cream);
+ }
+ // The elbows point aft and the knees forward. The lower pivot folds back
+ // out to the pad, leaving three independently splayed digits on each foot.
+ function leg(side:number,end:number){
+  const upper=pivot(body,side*.058,.098,end*.078);
+  const lower=pivot(upper,side*.055,-.025,-end*.051);
+  const thigh=dot(upper,side*.027,-.012,-end*.026,.048,.027,.027,skin);
+  thigh.rotation.y=side*end*.75;thigh.rotation.z=-side*.3;
+  dot(lower,0,0,0,.026,.024,.025,skin);
+  const shin=dot(lower,side*.016,-.025,end*.02,.02,.041,.02,skin);
+  shin.rotation.set(-end*.63,0,side*.48);
+  const foot=pivot(lower,side*.032,-.056,end*.042);
+  dot(foot,0,0,0,.027,.013,.025,skin);
+  for(const toe of [-1,0,1]){
+   const angle=side*(.87+toe*.68),x=Math.sin(angle),z=Math.cos(angle);
+   dot(foot,x*.026,0,z*.026,.007,.007,.024,skin).rotation.y=angle;
+   dot(foot,x*.046,0,z*.046,.012,.008,.013,cream);
+  }
+  return {upper,lower,foot,side,end};
+ }
+ const frontL=leg(-1,1),frontR=leg(1,1),backL=leg(-1,-1),backR=leg(1,-1);
+ const tail=pivot(spine,0,-.014,-.121),links:T.Group[]=[];
+ let joint=tail;
+ for(let i=0;i<7;i++){
+  const radius=.048*.8**i,shade=i===1||i===4?cream:i===2?spots:skin;
+  part(joint,i===6?tailTip:tailLink,0,0,-.022,radius,.048,radius,shade).rotation.x=-Math.PI/2;
+  if(i)dot(joint,0,0,0,radius,radius,radius,shade);
+  links.push(joint);joint=pivot(joint,0,0,-.044);
+ }
+ const pack=pivot(spine,0,.076,-.045);
+ slab(pack,0,0,0,.152,.018,.136,timber);
+ const cargo=slab(pack,0,.044,0,.138,.077,.117,loads.brick);
+ for(const x of [-.045,.045])slab(pack,x,.044,0,.012,.081,.121,cream);
+ return {g,body,spine,head,eyes,lids,scarf,band,cloth,pack,cargo,tail,links,legs:[frontL,frontR,backL,backR],stride:0,walk:0};
+}
+type Gecko=ReturnType<typeof gecko>;
+// Rigs stay off-scene. Collect matching parts into one draw per shared shape,
+// regardless of population. Capacity includes hidden packs and scarves.
+function geckoBatches(scene:T.Scene,prototype:Gecko){
+ const counts=new Map<T.BufferGeometry,number>(),batches=new Map<T.BufferGeometry,T.InstancedMesh>();
+ prototype.g.traverse(o=>{if(o instanceof T.Mesh)counts.set(o.geometry,(counts.get(o.geometry)??0)+1);});
+ for(const [geometry,n] of counts){
+  const material=new T.MeshStandardMaterial({roughness:geometry===pupil?.21:.88});
+  const mesh=new T.InstancedMesh(geometry,material,n*MAX_POP);
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  mesh.setColorAt(0,new T.Color());mesh.instanceColor?.setUsage(T.DynamicDrawUsage);
+  mesh.frustumCulled=false; // The population moves between terraces every frame.
+  mesh.castShadow=geometry!==pad;mesh.receiveShadow=true;
+  batches.set(geometry,mesh);scene.add(mesh);
+ }
+ function collect(o:T.Object3D){
+  if(!(o instanceof T.Mesh))return;
+  const mesh=batches.get(o.geometry)!;
+  mesh.setMatrixAt(mesh.count,o.matrixWorld);mesh.setColorAt(mesh.count,o.material.color);mesh.count++;
+ }
+ return (rigs:Gecko[])=>{
+  for(const mesh of batches.values())mesh.count=0;
+  for(const rig of rigs)if(rig.g.visible){rig.g.updateMatrixWorld();rig.g.traverseVisible(collect);}
+  for(const mesh of batches.values()){
+   mesh.instanceMatrix.needsUpdate=true;
+   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+  }
+ };
+}
+function poseGecko(a:Gecko,worker:Agent,time:number,dt:number){
+ const young=worker.stage==='hatchling',active=worker.route.length>0;
+ const sleeping=!active&&worker.job?.type==='sleep',working=!active&&worker.job?.type==='work';
+ const clock=time+worker.id*1.73,breath=Math.sin(clock*(sleeping?1.7:2.6));
+ a.walk=T.MathUtils.damp(a.walk,active?1:0,15,dt);
+ a.stride+=dt*a.walk*10;
+ const wave=Math.sin(a.stride)*a.walk,bob=Math.sin(a.stride*2)*a.walk;
+ const nod=working?.5-.5*Math.cos(clock*5):0;
+ a.g.scale.setScalar(young?.65:1);
+ a.spine.position.y=(sleeping?.075:.109)+breath*.003+bob*.005;
+ a.spine.rotation.y=wave*.085;
+ a.head.scale.setScalar(young?1.13:1);
+ a.head.position.y=(sleeping?.023:.058)+breath*.003-nod*.022;
+ a.head.rotation.set((sleeping?.16:-.06)+nod*.25+.04*bob,(sleeping?.48:0)-wave*.14,.03*breath);
+ a.eyes.visible=!sleeping;a.lids.visible=sleeping;
+ a.scarf.visible=!young;a.band.material=mat(worker.stage==='elder'?0xcad1ad:a.cloth);
+ a.pack.visible=!!worker.cargo;if(worker.cargo)a.cargo.material=mat(loads[worker.cargo.good]);
+ for(const {upper,lower,foot,side,end} of a.legs){
+  // Opposite diagonals share the forward (lifted) half of the stride.
+  const lift=Math.max(0,-Math.cos(a.stride)*side*end)*a.walk;
+  upper.rotation.y=end*wave*.49;
+  upper.position.y=sleeping?.075:.098;
+  lower.rotation.z=side*(sleeping?.42:.48*lift);
+  lower.rotation.y=-end*wave*.17;
+  foot.rotation.z=-lower.rotation.z;
+ }
+ for(const [i,link] of a.links.entries()){
+  link.rotation.x=i===0?(sleeping?-.08:-.25):i===3?.2:0;
+  link.rotation.y=(sleeping?.47:.16*Math.cos(i*.62))+.04*Math.sin(clock*2-i*.48)+.11*a.walk*Math.sin(a.stride-i*.65);
+ }
 }
 export class Scene{
  stream=canyonStream();
@@ -799,6 +948,9 @@ export class Scene{
  private surfaceCache?:{blocks:Block[];tops:number[];spans:Map<number,Pos>};
  private machines=new Map<string,{kind:Block['kind'];rotors:T.Object3D[]}>();
  private lastSpinTime=0;
+ private geckoTime=0;
+ private walkFraction=0;
+ private drawGeckos?:ReturnType<typeof geckoBatches>;
  private routeSignature='';
  private terrace=terraceMesh();
  private cutHeight=new T.Uniform(Infinity);
@@ -809,7 +961,7 @@ export class Scene{
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffeed8,0x886353,2.04);
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX,0,CZ); viewWidth=1; viewHeight=1;
  private firstView=true;
- objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
+ objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:Gecko[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
  overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<ModelKind,T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.02;
@@ -909,8 +1061,9 @@ export class Scene{
   this.hemi.intensity*=1+strength*light.ambient;
  }
  population(settlers:number){
-  this.settlers=Math.min(18,settlers);
-  while(this.agents.length<this.settlers){const a=gecko([0xa8a968,0xd7ab62,0x88a087,0xc09861,0xbab87a,0x85a077][this.agents.length%6]);this.agents.push(a);this.scene.add(a.g);}
+  this.settlers=Math.min(MAX_POP,settlers);
+  while(this.agents.length<this.settlers)this.agents.push(gecko(this.agents.length));
+  if(this.agents.length)this.drawGeckos??=geckoBatches(this.scene,this.agents[0]);
   this.agents.forEach((a,i)=>a.g.visible=i<this.settlers);
  }
  resize(){
@@ -964,10 +1117,13 @@ export class Scene{
   const rect=this.renderer.domElement.getBoundingClientRect();
   const x=cx-rect.left,y=cy-rect.top;
   let nearest:number|null=null,radius=24;
+  const distanceTo=(part:T.Group)=>{
+   const m=part.matrixWorld.elements,p=this.project(m[12],m[13],m[14]);
+   return Math.hypot(x-p.x*rect.width/this.viewWidth,y-p.y*rect.height/this.viewHeight);
+  };
   for(const [i,agent] of world.agents.entries()){
-   const g=this.agents[i]?.g;if(!g?.visible)continue;
-   const p=this.project(g.position.x,g.position.y+.14*g.scale.y,g.position.z);
-   const distance=Math.hypot(x-p.x*rect.width/this.viewWidth,y-p.y*rect.height/this.viewHeight);
+   if(!this.agents[i]?.g.visible)continue;
+   const distance=Math.min(distanceTo(this.agents[i].spine),distanceTo(this.agents[i].eyes));
    if(distance<=radius){nearest=agent.id;radius=distance;}
   }
   return nearest;
@@ -1494,26 +1650,31 @@ export class Scene{
    work.items.forEach((item,i)=>item.visible=i<count);
   }
   if(this.settlers!==workers.length)this.population(workers.length);
+  // Freeze both the pose and fractional travel when the HUD pauses the clock.
+  if(moving){this.geckoTime+=dt;this.walkFraction=fraction;}
   this.agentRing.visible=false;
+  const lift=(cell:Pos)=>this.lastTrails?.[key(cell)] ? .049 : cell.y===elevation(cell.x,cell.z) ? -.012 : 0;
   for(let i=0;i<this.settlers;i++){
    const worker=workers[i];if(!worker)continue;const a=this.agents[i],p=worker.pos,q=worker.route[0]??p;
-   const active=worker.route.length>0, step=active?Math.min(.999,worker.step+(moving?fraction*1.25:0)):0;
-   const pt=sampleWalk(this.blocks,p,q,step),wiggle=active&&moving?Math.sin(t*15+i):0;
-   a.g.scale.setScalar(worker.stage==='hatchling'?.65:1);
+   const active=worker.route.length>0, step=active?Math.min(.999,worker.step+this.walkFraction*1.25):0;
+   const pt=sampleWalk(this.blocks,p,q,step);
    a.g.visible=this.level===SURFACE||pt.y<=this.level+.05;
-   a.g.position.set(pt.x,pt.y+Math.abs(wiggle)*.022,pt.z);
+   a.g.position.set(pt.x,pt.y,pt.z);
+   poseGecko(a,worker,this.geckoTime,moving?dt:0);
+   // The soles meet sand or the raised path cap; keep the tracking anchor on
+   // sampleWalk so a threshold transition cannot jolt the follow camera.
+   a.body.position.y=T.MathUtils.lerp(lift(p),lift(q),T.MathUtils.smoothstep(step,.28,.72))/a.g.scale.y;
    if(worker.id===this.selectedAgentId&&a.g.visible){
     this.agentRing.visible=true;
     // Follow the walk surface rather than the body's vertical bob.
     this.agentRing.position.set(pt.x,pt.y+.06,pt.z);
     // Aim for at least 24 screen pixels per unit on narrow viewports.
     const scale=T.MathUtils.clamp(24*(this.camera.top-this.camera.bottom)/this.viewHeight,1,1.8);
-    this.agentRing.scale.setScalar(scale*(active&&moving?1+.04*Math.sin(t*4):1));
+    this.agentRing.scale.setScalar(scale*(1+.04*a.walk*Math.sin(this.geckoTime*4)));
    }
    const from=walkPoint(this.blocks,p),to=walkPoint(this.blocks,q);if(to.x!==from.x||to.z!==from.z)a.g.rotation.y=Math.atan2(to.x-from.x,to.z-from.z);
-   for(let j=0;j<4;j++)a.feet[j].rotation.y=wiggle*(j%2?-.47:.47);
-   a.cargo.visible=!!worker.cargo;if(worker.cargo)a.cargo.material=mat(loads[worker.cargo.good]);
   }
+  this.drawGeckos?.(this.agents);
   this.renderer.render(this.scene,this.camera);this.drawLabels();
  }
 }
