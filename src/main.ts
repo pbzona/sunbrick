@@ -3,8 +3,8 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { DesertAudio } from './audio';
 import { tracePathLine,trailCheck } from './trails';
-import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,blockSize,elevation,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,isRiverFertile,COOLING_RANGE,isCooledTile,GATHER_RANGE,gatherPostTargets,SUN_SENSITIVE_KINDS,solarSensorFor,solarProfile,autoOrientTool, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
-import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,effectiveStreamFlow,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,pathConnected,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
+import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,blockSize,elevation,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,AQUEDUCT_IRRIGATION_RANGE,isIrrigatedTile,isRiverFertile,COOLING_RANGE,isCooledTile,GATHER_RANGE,gatherPostTargets,SUN_SENSITIVE_KINDS,solarSensorFor,solarProfile,autoOrientTool, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
+import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,aqueductFacingsForPath,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,effectiveStreamFlow,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,pathConnected,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
@@ -71,7 +71,7 @@ $('app').innerHTML=`
  <div class="hud">
   <section class="timeplate plate" aria-label="Colony time"><div class="clockline"><span class="sunseal">${icon('sun')}</span><div><span id="day">DAY 01</span><strong id="time">07:00</strong></div><button id="temp-readout" type="button" class="temp-readout" data-band="mild" title="Ambient canyon temperature (click to switch °C / °F)">17°C</button><div class="speeds" role="group" aria-label="Simulation speed"><button data-speed="0" aria-label="Pause (Space)">${icon('pause')}</button><button data-speed="1" title="Calm pace (4 min/day)" aria-label="Calm speed">1×</button><button data-speed="2" title="Brisk pace (1.6 min/day)" aria-label="Brisk speed">2×</button><button data-speed="4" title="Fast pace (40 sec/day)" aria-label="Fast speed">4×</button></div></div><p id="weather-chip" class="weather-chip"></p><p id="drought-warning" class="drought-warning" role="alert" hidden></p></section>
   <section class="stockbar plate" aria-label="Colony inventory">${(['clay','brick','glazed','food','water','fuel'] as const).map(g=>`<div class="stock ${g}" title="${nameGood[g]} across the colony, excluding goods in transit">${icon(goodIcons[g])}<b id="stock-${g}">0</b><span class="stock-name">${nameGood[g]}</span></div>`).join('')}<div class="stock people" title="Settlers">${icon('people')}<b id="settler-count">6</b><span class="stock-name">Geckos</span></div></section>
-  <div class="top-tools plate" role="group" aria-label="Colony tools"><button id="audio-toggle" class="square" title="Toggle desert audio" aria-label="Toggle desert audio" aria-pressed="false">${icon('soundOn')}</button><button id="research-toggle" class="square" title="Research and technologies" aria-label="Research and technologies" aria-controls="research-panel" aria-expanded="false">${icon('research')}</button><button id="ledger-toggle" class="square" title="Colony ledger" aria-label="Colony ledger" aria-controls="ledger-panel" aria-expanded="false">${icon('ledger')}</button><button id="menu-toggle" class="square" title="Camera and controls" aria-label="Camera and controls" aria-controls="menu-panel" aria-expanded="false">${icon('menu')}</button></div>
+  <div class="top-tools plate" role="group" aria-label="Colony tools"><button id="audio-toggle" class="square" title="Toggle desert audio" aria-label="Toggle desert audio" aria-pressed="false">${icon('soundOn')}</button><button id="research-toggle" class="square research-pill" title="Research and spendable knowledge" aria-label="Research and technologies" aria-controls="research-panel" aria-expanded="false">${icon('research')}<span id="hud-knowledge" class="hud-knowledge">0</span></button><button id="ledger-toggle" class="square" title="Colony ledger" aria-label="Colony ledger" aria-controls="ledger-panel" aria-expanded="false">${icon('ledger')}</button><button id="menu-toggle" class="square" title="Camera and controls" aria-label="Camera and controls" aria-controls="menu-panel" aria-expanded="false">${icon('menu')}</button></div>
   <div id="build-alert" class="build-alert" role="status" hidden></div>
   <section id="milestone-card" class="milestone-card plate" aria-label="First settlement milestones" hidden><div class="milestone-head"><span class="kicker">FIRST SETTLEMENT</span><button id="milestone-dismiss" class="square small" type="button" title="Hide checklist" aria-label="Hide checklist">${icon('close')}</button></div><ul id="milestone-list" class="milestone-list"></ul></section>
   <section id="research-panel" class="popover plate research-panel" aria-label="Research and technologies" hidden>
@@ -140,7 +140,7 @@ const orientations:Partial<Record<Kind,Facing>>={stairs:0};
 let hover:Pos|null=null,selected:Pos|null=null,selectedAgentId:number|null=null,followAgent=false,scene:Scene|undefined,cursor:{x:number,y:number}|undefined,shownPhase=-2,shownBlocks:Block[]|null=null,lastSave=0,refreshAt=0;
 let timer:number|undefined;
 const stage=$('stage');
-let erasePath=false,pathStart:Pos|null=null,pathEnd:Pos|null=null,pathAxis:'x'|'z'|null=null,pathCells:Pos[]=[],rowStart:Pos|null=null,rowCells:Pos[]=[];
+let erasePath=false,pathStart:Pos|null=null,pathEnd:Pos|null=null,pathAxis:'x'|'z'|null=null,pathCells:Pos[]=[],rowStart:Pos|null=null,rowEnd:Pos|null=null,rowAxis:'x'|'z'|null=null,rowCells:Pos[]=[];
 const undoStack:EditRecord[]=[],redoStack:EditRecord[]=[];
 function recordEdit(rec:EditRecord){
  undoStack.push(rec);if(undoStack.length>40)undoStack.shift();
@@ -332,7 +332,12 @@ function updateHUD(){
   }),
  ].join('');
  const rList=$('role-controls');if(rList.dataset.content!==roleMarkup){rList.innerHTML=roleMarkup;rList.dataset.content=roleMarkup;}
- $('research-knowledge').textContent=`${Math.floor(world.knowledge)} knowledge`;
+ const spendableKnowledge=Math.floor(world.knowledge);
+ const canAffordTech=TECHS.some(t=>!hasTech(world,t.id)&&!canUnlockTech(world,t.id));
+ $('research-knowledge').textContent=`${spendableKnowledge} knowledge`;
+ $('hud-knowledge').textContent=String(spendableKnowledge);
+ $('research-toggle').dataset.ready=String(canAffordTech);
+ $('research-toggle').title=`Research (${spendableKnowledge} spendable knowledge${canAffordTech?' · technology ready to unlock!':''})`;
  const techMarkup=TECHS.map(tech=>{
   const owned=hasTech(world,tech.id),why=canUnlockTech(world,tech.id);
   const reqNames=tech.requires.map(id=>TECHS.find(t=>t.id===id)?.name??id);
@@ -475,9 +480,9 @@ function placement(){
  else if(tool==='inspect'&&b){const nm=b.site?`${META[b.kind].name} plan`:b.fixed&&b.kind==='depot'?'Colony Center':META[b.kind].name;$('hint').textContent=`${nm} · ${buildingStatus(world,b)}`;}
  else if(hover&&isBuild(tool)){
   const shade=solarHintFor(tool,hover);
-  const irrig=tool==='farm'||tool==='orchard'?` · ${isIrrigatedTile(world.blocks,hover,false)?'Irrigated (near cistern)':isRiverFertile(hover)&&effectiveStreamFlow(world)>0?'Naturally fertile riverbank':`Dry (place on fertile riverbank or within ${IRRIGATION_RANGE} tiles of a cistern)`}`:tool==='woodpost'?(()=>{const n=gatherPostTargets(world.blocks,hover).length;return n?` · ${n} desert scrub ${n===1?'grove':'groves'} within ${GATHER_RANGE} tiles (+50% faster brushwood)`:` · No desert scrub within ${GATHER_RANGE} tiles`;})():tool==='cistern'?` · Irrigates plots within ${IRRIGATION_RANGE} tiles`:tool==='windcatcher'?` · Passively cools homes within ${COOLING_RANGE} tiles`:tool==='room'||tool==='hall'||tool==='courtyard'?` · ${isCooledTile(world.blocks,hover)?'Passively cooled (Windcatcher)':tool==='courtyard'?'Shaded courtyard cooling':'Uncooled (pair with Windcatcher for heatwaves)'}`:'';
+  const irrig=tool==='farm'||tool==='orchard'?` · ${isIrrigatedTile(world.blocks,hover,false)?'Irrigated (near cistern or aqueduct)':isRiverFertile(hover)&&effectiveStreamFlow(world)>0?'Naturally fertile riverbank':`Dry (place on fertile riverbank, within ${IRRIGATION_RANGE} tiles of a cistern, or within ${AQUEDUCT_IRRIGATION_RANGE} tiles of an aqueduct)`}`:tool==='woodpost'?(()=>{const n=gatherPostTargets(world.blocks,hover).length;return n?` · ${n} desert scrub ${n===1?'grove':'groves'} within ${GATHER_RANGE} tiles (+50% faster brushwood)`:` · No desert scrub within ${GATHER_RANGE} tiles`;})():tool==='cistern'?` · Irrigates plots within ${IRRIGATION_RANGE} tiles · connects to aqueducts on any side`:tool==='windcatcher'?` · Passively cools homes within ${COOLING_RANGE} tiles`:tool==='room'||tool==='hall'||tool==='courtyard'?` · ${isCooledTile(world.blocks,hover)?'Passively cooled (Windcatcher)':tool==='courtyard'?'Shaded courtyard cooling':'Uncooled (pair with Windcatcher for heatwaves)'}`:'';
   const doorway=hasDirectionalEntrance(tool)?(()=>{const d=entranceTile({...hover,kind:tool,facing});return !walkable(world.blocks,d)?' · Doorway blocked':trailMap[key(d)]?' · Fast paved street':' · Dirt approach (works; pave for 1.5× speed)';})():'';
-  const spanInfo=tool==='bridge'?(()=>{const s=bridgeSpanSupport(world.blocks,hover);return s.ok?(s.span===0?' · Directly anchored':` · Cantilever span ${s.span} / ${MAX_CANTILEVER}`):' · Unsupported span';})():tool==='aqueduct'?(()=>{const flow=previewAqueductFlow(world.blocks,hover,facing);return ` · Gravity flow ${FACINGS[facing].label.toLowerCase()}${flow.length>1?` (${flow.length-1} downstream)`:''}`;})():'';
+  const spanInfo=tool==='bridge'?(()=>{const s=bridgeSpanSupport(world.blocks,hover);return s.ok?(s.span===0?' · Directly anchored':` · Cantilever span ${s.span} / ${MAX_CANTILEVER}`):' · Unsupported span';})():tool==='aqueduct'?(()=>{const flow=previewAqueductFlow(world.blocks,hover,facing);return ` · Gravity ${FACINGS[facing].label.toLowerCase()}${flow.length>1?` (${flow.length-1} downstream)`:''} · Irrigates ${AQUEDUCT_IRRIGATION_RANGE} tiles alongside/below · Drag L-bends (R flips corner)`;})():'';
   const costLabel=tool==='brush'?'Free to plant':tool==='rack'||tool==='woodpost'?'Free to set up':tool==='farm'&&hover.y===elevation(hover.x,hover.z)?'Free on soil':`${formatMaterialCost(tool)} to deliver`;
   $('hint').textContent=`${names[tool]} · ${costLabel}${shade}${irrig}${doorway}${spanInfo}${ends?` · ${ends.high?'Upper end lines up':'No upper landing yet'}`:''}`;
  }else $('hint').textContent=isBuild(tool)?`${names[tool]} · ${trayCost(tool)} · ${tip[tool]}`:tip[tool]??'';
@@ -678,17 +683,17 @@ window.addEventListener('keydown',e=>{
  const k=e.key.toUpperCase();
  if(k===' '){e.preventDefault();setSpeed(speed?0:beforePause);return;}
  if(e.repeat)return;const t=tools.find(t=>keys[t]===k);if(t){setPopup(null);choose(t);}
- if(k==='R'){if(pathStart&&pathEnd){pathAxis=pathAxis==='z'?'x':'z';pathCells=tracePathLine(pathStart,pathEnd,pathAxis);placement();}else changeFacing(e.shiftKey?-1:1);}if(k==='Q')orbit(-Math.PI/4);if(k==='E')orbit(Math.PI/4);if(k==='H')toggleSunTint();
+ if(k==='R'){if(pathStart&&pathEnd){pathAxis=pathAxis==='z'?'x':'z';pathCells=tracePathLine(pathStart,pathEnd,pathAxis);placement();}else if(rowStart&&rowEnd&&tool==='aqueduct'){rowAxis=rowAxis==='z'?'x':'z';rowCells=tracePathLine(rowStart,rowEnd,rowAxis);placement();}else changeFacing(e.shiftKey?-1:1);}if(k==='Q')orbit(-Math.PI/4);if(k==='E')orbit(Math.PI/4);if(k==='H')toggleSunTint();
  if(e.key==='['){setFloor(floor===SURFACE?MAX:Math.max(MIN,floor-1));}
  if(e.key===']'){setFloor(floor===SURFACE?SURFACE:floor>=MAX?SURFACE:floor+1);}
- if(k==='ESCAPE'){if(pathStart){clearPathDrag();placement();return;}if(popup){setPopup(null,true);return;}if(floor!==SURFACE){setFloor(SURFACE);return;}selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);choose('inspect');}});
+ if(k==='ESCAPE'){if(pathStart){clearPathDrag();placement();return;}if(rowStart){rowStart=null;rowEnd=null;rowAxis=null;rowCells=[];placement();return;}if(popup){setPopup(null,true);return;}if(floor!==SURFACE){setFloor(SURFACE);return;}selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);choose('inspect');}});
 window.addEventListener('pagehide',save);
 if(scene){
  const canvas=scene.renderer.domElement;let drag:{id:number;x:number;y:number;ox:number;oy:number;move:boolean;pan:boolean;click:boolean;paint:boolean;row:boolean;alt:boolean}|null=null;
- const sample=(x:number,y:number)=>{cursor={x,y};const next=scene!.pick(x,y,world.blocks,tool,floor);if((next?key(next):'')!==(hover?key(hover):'')){hover=next;if(hover&&isBuild(tool)&&(tool==='intake'||tool==='stairs')){facing=autoOrientTool(world.blocks,hover,tool,facing);}placement();}};
+ const sample=(x:number,y:number)=>{cursor={x,y};const next=scene!.pick(x,y,world.blocks,tool,floor);if((next?key(next):'')!==(hover?key(hover):'')){hover=next;if(hover&&isBuild(tool)&&(tool==='intake'||tool==='stairs'||tool==='aqueduct')){facing=autoOrientTool(world.blocks,hover,tool,facing);}placement();}};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.addEventListener('pointerdown',e=>{
-  if(drag){if(e.button===2&&drag.paint){clearPathDrag();drag=null;pointerHeld=false;placement();}return;}
+  if(drag){if(e.button===2&&(drag.paint||drag.row)){clearPathDrag();rowStart=null;rowEnd=null;rowAxis=null;rowCells=[];drag=null;pointerHeld=false;placement();}return;}
   if(e.button>2)return;
   sample(e.clientX,e.clientY);
   const pan=e.shiftKey||e.button===1;
@@ -697,7 +702,7 @@ if(scene){
   const row=isBuild(tool)&&DRAGGABLE_BUILD_KINDS.has(tool)&&e.button===0&&!pan&&!popup&&!e.altKey;
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:e.clientX,oy:e.clientY,move:false,pan,click:e.button===0,paint,row,alt:e.altKey};pointerHeld=true;canvas.setPointerCapture(e.pointerId);
   if(paint){clearPathDrag();if(hover){pathStart={...hover};pathEnd={...hover};pathCells=[{...hover}];placement();}}
-  if(row&&hover){rowStart={...hover};rowCells=[{...hover}];placement();}
+  if(row&&hover){rowStart={...hover};rowEnd={...hover};rowAxis=null;rowCells=[{...hover}];placement();}
  });
  canvas.addEventListener('pointermove',e=>{const x=e.clientX,y=e.clientY;if(!drag){sample(x,y);return;}if(drag.id!==e.pointerId)return;
   if(drag.paint){
@@ -707,7 +712,19 @@ if(scene){
   }
   if(drag.row&&rowStart){
    cursor={x,y};const p=scene!.pick(x,y,world.blocks,tool,floor);
-   if(p){const line=traceRow(rowStart,p);if(line.length!==rowCells.length||key(line[line.length-1])!==key(rowCells[rowCells.length-1])){rowCells=line;hover=line[line.length-1];placement();}}
+   if(p&&p.y===rowStart.y){
+    let line:Pos[];
+    if(tool==='aqueduct'){
+     const dx=p.x-rowStart.x,dz=p.z-rowStart.z;
+     if(dx===0&&dz===0)rowAxis=null;
+     else if(dx===0)rowAxis='z';
+     else if(dz===0)rowAxis='x';
+     else if(!rowAxis)rowAxis=Math.abs(dx)>=Math.abs(dz)?'x':'z';
+     rowEnd={...p};
+     line=tracePathLine(rowStart,rowEnd,rowAxis??'x');
+    }else line=traceRow(rowStart,p);
+    if(line.length!==rowCells.length||key(line[line.length-1])!==key(rowCells[rowCells.length-1])){rowCells=line;hover=line[line.length-1];placement();}
+   }
    return;
   }
   if(!drag.move&&Math.hypot(x-drag.ox,y-drag.oy)>5){drag.move=true;hover=null;placement();}
@@ -723,12 +740,13 @@ if(scene){
    if(!cancel&&tiles.length)applyPath(tiles,tool==='remove'?true:erasePath);else placement();return;
   }
   if(row){
-   const cells=[...rowCells];rowStart=null;rowCells=[];
+   const cells=[...rowCells];rowStart=null;rowEnd=null;rowAxis=null;rowCells=[];
    if(!cancel&&cells.length>1&&isBuild(tool)){
-    const res=addSiteRow(world,cells,tool,facing);
+    const facings=tool==='aqueduct'?aqueductFacingsForPath(cells,facing):undefined;
+    const res=addSiteRow(world,cells,tool,facing,facings);
     if(res.placed.length){
      audio.playPlace();
-     recordEdit({kind:'sites',tool,facing,cells:res.placed});
+     recordEdit({kind:'sites',tool,facing,cells:res.placed,facings:facings?res.facings:undefined});
      save();redraw(true);updateHUD();placement();
      flash(`Planned ${res.placed.length} ${names[tool].toLowerCase()}${res.placed.length===1?'':'s'}${res.skipped?` (${res.skipped} skipped)`:''}.`);
     }else{flash(res.firstError||'Could not place row there.',true);placement();}
