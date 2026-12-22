@@ -53,10 +53,92 @@ const oval=(g:T.Object3D,x:number,y:number,z:number,w:number,h:number,d:number,c
 const jar=(g:T.Object3D,x:number,y:number,z:number,s:number,c:Swatch=palette.adobe)=>{oval(g,x,y+s*.51,z,s*.36,s*.52,s*.36,c);part(g,cyl,x,y+s*.93,z,s*.22,s*.12,s*.22,mesquite);part(g,cyl,x,y+s*.992,z,s*.15,.012,s*.15,palette.dark);};
 let seed=190;
 function rng(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
-function plant(g:T.Object3D,x:number,y:number,z:number,s:number){
- const base=new T.Group();base.position.set(x,y,z);g.add(base);
- for(let i=0;i<6;i++){const a=i*Math.PI/3;const m=oval(base,Math.sin(a)*s*.15,s*.22,Math.cos(a)*s*.15,s*.065,s*(.28+rng()*.13),s*.048,[palette.sage,palette.leaf,palette.olive][i%3]);m.rotation.set(Math.cos(a)*.6,0,-Math.sin(a)*.6);}
+// A folded, pointed leaf with its pivot at the root. Both rosettes and dry
+// grasses use this shape, but with different widths, fans and growth angles.
+const blade=new T.OctahedronGeometry(1).translate(0,1,0);
+const twig=new T.CylinderGeometry(.63,1,1,7),upAxis=new T.Vector3(0,1,0);
+const sageBlue=0x73988b,sageShade=0x497669,straw=0xd6ae67;
+function rosette(g:T.Group,dry=false){
+ const count=dry?13:18;
+ part(g,rock,0,.041,0,.087,.083,.087,dry?palette.olive:sageShade);
+ for(let i=0;i<count;i++){
+  const ring=Math.floor(i/6),angle=i*2.4,tilt=(dry?.53:1.18)-ring*.38+.12*Math.sin(i*7);
+  const length=(dry?.21:.26)-ring*.025+.02*Math.cos(i*4);
+  const color=dry?[straw,palette.ochre,palette.olive][i%3]:[sageShade,sageBlue,0x9cb19a][ring];
+  const leaf=part(g,blade,Math.sin(angle)*.034,0,Math.cos(angle)*.034,dry?.022:.075,length,dry?.011:.036,color);
+  leaf.rotation.set(tilt,angle,0,'YXZ');
+ }
 }
+function pricklyPear(g:T.Group){
+ // Pads grow in offset fans. The new ones carry buds at their upper margins.
+ for(const [x,y,z,lean,turn,size] of [[0,.145,0,.08,.15,1],[-.115,.318,.012,.63,-.2,.84],[.105,.36,-.01,-.39,.38,.94],[.178,.535,-.027,-.23,.08,.62],[-.044,.473,.037,-.49,-.48,.58]]){
+  const fan=new T.Group();fan.position.set(x,y,z);fan.rotation.set(0,turn,lean,'YXZ');fan.scale.setScalar(size);g.add(fan);
+  oval(fan,0,0,0,.104,.166,.046,y<.3?palette.leaf:y<.4?palette.sage:palette.olive);
+  for(const side of [-1,1])for(const dx of [-1,0,1]){
+   part(fan,rock,dx*.053,dx?.045:-.051,side*(dx?.037:.043),.009,.012,.006,palette.cream);
+  }
+  if(y>.3)for(const side of [-1,1]){
+   oval(fan,side*.044,.154,0,.029,.041,.028,side===1?palette.ochre:0xc8693a).rotation.z=-side*.39;
+  }
+ }
+}
+type Point3=[number,number,number];
+function branch(g:T.Group,a:Point3,b:Point3,r:number,color:Swatch){
+ const delta=new T.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]);
+ const stem=part(g,twig,a[0]+delta.x/2,a[1]+delta.y/2,a[2]+delta.z/2,r,delta.length()+r*.45,r,color);
+ stem.quaternion.setFromUnitVectors(upAxis,delta.normalize());
+}
+function creosote(g:T.Group){
+ const crook:Point3=[-.059,.171,.008],fork:Point3=[.017,.302,-.032];
+ branch(g,[0,-.02,0],crook,.052,mesquite);branch(g,crook,fork,.039,timber);
+ // Leave open windows between the forks rather than making a solid canopy.
+ for(const [i,[x,y,z]] of [[-.255,.401,.083],[.232,.455,.096],[-.143,.52,-.177],[.112,.58,-.115],[-.037,.485,.197]].entries()){
+  const elbow:Point3=[x*.79,y-.13,z*.54],tip:Point3=[x,y,z];
+  branch(g,i===0?crook:fork,elbow,.026,mesquite);branch(g,elbow,tip,.019,timber);
+  branch(g,elbow,[x*.64,y-.04,z+.048],.013,timber);
+  for(let j=0;j<7;j++){
+   const a=j*2.4+i,offset=j===0?0:.067;
+   const leaf=part(g,rock,x+Math.sin(a)*offset,y+.025*Math.cos(j*4),z+Math.cos(a)*offset,.049,.034,.077,[palette.sage,palette.olive,palette.leaf][(i+j)%3]);
+   leaf.rotation.set(-.34,a,.16,'YXZ');
+  }
+ }
+}
+const flora=['agave','grass','pear','scrub'] as const;
+function plant(g:T.Object3D,x:number,y:number,z:number,s:number,species?:typeof flora[number]){
+ // Pots and courtyard beds need compact foliage below the walking surface.
+ const kind=species??(s<=.16?'agave':flora[Math.abs(Math.round(x*17+z*23))%flora.length]);
+ const base=new T.Group();base.position.set(x,y,z);base.scale.setScalar(s);g.add(base);
+ if(kind==='scrub')creosote(base);
+ else if(kind==='pear')pricklyPear(base);
+ else rosette(base,kind==='grass');
+ return base;
+}
+function brushGrove(g:T.Group){
+ // Low, overlapping fans of windblown sand, with a broken rim of cobbles.
+ for(const [x,z,w,d] of [[-.04,-.086,.402,.361],[.073,.115,.38,.33],[-.221,.19,.225,.226]]){
+  oval(g,x,-.029,z,w,.083,d,0xc2986c).rotation.y=x*1.7;
+ }
+ for(let i=0;i<23;i++){
+  const a=i*2.4,r=.318+.06*Math.sin(i*4),size=.027+.046*(.5+.5*Math.cos(i*3));
+  part(g,rock,r*Math.sin(a),.022,r*Math.cos(a),size,size*.59,size*.81,[palette.grout,palette.cream,0xb88b67][i%3]).rotation.y=a;
+ }
+ plant(g,-.06,.049,-.09,.99,'scrub');
+ plant(g,-.229,.047,.178,.398,'agave');
+ plant(g,.264,.04,.065,.576,'pear').rotation.y=-.34;
+ plant(g,.246,.014,-.207,.486,'grass');
+ plant(g,-.327,.014,-.146,.365,'grass');
+}
+function tiedBrushwood(){
+ const g=new T.Group();
+ for(let i=0;i<6;i++){
+  const y=i<3?0:.034,z=(i%3-1)*.034;
+  branch(g,[-.166+i*.005,y,z],[.157-i*.008,y+.006,z+.009*Math.cos(i)],.021,i%2?timber:mesquite);
+  if(i>3)branch(g,[.071,y,z],[.149,y+.043,z-.02],.011,timber);
+ }
+ for(const x of [-.068,.064])part(g,cyl,x,.018,0,.052,.02,.061,straw).rotation.z=Math.PI/2;
+ batch(g);g.position.set(.113,.078,.303);g.rotation.y=-.12;g.visible=false;return g;
+}
+const brushBundle=tiedBrushwood();
 function struts(g:T.Object3D,c:Swatch){for(const x of [-.39,.39])for(const z of [-.38,.38])slab(g,x,.43,z,.052,.86,.052,c);}
 function bricks(g:T.Group){
  for(const z of [-.392,.392])for(let j=0;j<4;j++)for(let i=0;i<4;i++){
@@ -571,12 +653,12 @@ function model(kind:ModelKind){
  }
  if(kind==='farm')return farmPlot().group;
  if(kind==='orchard')return orchardPlot().group;
- if(kind==='pit'||kind==='brush'){
-  slab(g,0,.035,0,.88,.07,.88,kind==='pit'?palette.adobe:0xac925e);
+ if(kind==='brush'){brushGrove(g);return g;}
+ if(kind==='pit'){
+  slab(g,0,.035,0,.88,.07,.88,palette.adobe);
   for(let i=0;i<6;i++){
    const x=((i*3)%7-3)*.115,z=(i-2.5)*.133;
-   if(kind==='pit'){const r=part(g,rock,x,.10,z,.115,.08,.1,i%2?0xbd765c:0xd89071);r.rotation.y=i*.7;}
-   else {const y=.16+(i%3)*.09;slab(g,x,y*.5,z,.036,y,.037,timber);oval(g,x,y+.11,z,.12,.154,.095,i%2?palette.leaf:palette.olive);}
+   part(g,rock,x,.10,z,.115,.08,.1,i%2?0xbd765c:0xd89071).rotation.y=i*.7;
   }
   return g;
  }
@@ -1021,7 +1103,7 @@ export class Scene{
    const x=-24+rng()*(W+48), z=-14+rng()*46;
    if((x> -1.22&&x<W+.22&&z> -1.22&&z<H+.2)||Math.abs(z-channel(x))<1.18)continue;
    const y=groundHeight(x,z);
-   if(i%11===0){plant(g,x,y,z,.24+rng()*.29);continue;}
+   if(i%7===0){plant(g,x,y-.014,z,.41+rng()*.47).rotation.y=x+z;continue;}
    const size=.08+rng()**2*.48;
    const m=part(g,rock,x,y+size*.04,z,size*(1+rng()*.6),size*(.46+rng()*.56),size*(.8+rng()*.48),[0xb47e55,0xc38a61,0xa66f50,0xca9b71][i%4]);
    m.rotation.set(rng()*.33,rng()*6,rng()*.25);m.castShadow=false;
@@ -1245,6 +1327,9 @@ export class Scene{
      }
     }
     const items:T.Object3D[]=[];
+    if(b.kind==='brush'){
+     const bundle=brushBundle.clone();m.add(bundle);items.push(bundle);
+    }
     if(b.kind==='charburner')items.push(...clampVents(m,true));
     if(b.kind==='rack')for(let x=0;x<3;x++)for(let z=0;z<3;z++)items.push(slab(m,(x-1)*.26,.333,(z-1)*.235,.19,.072,.15,loads.green));
     if(b.kind==='kiln'||b.kind==='glazer')for(let i=0;i<3;i++){
@@ -1293,7 +1378,10 @@ export class Scene{
     }
    }
    m.visible=isVisibleAtCutaway(b.y,floor);
-   m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));this.objects.add(m);
+   m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));
+   // A quarter turn varies adjacent groves without expanding their footprint.
+   if(b.kind==='brush'&&b.x%2)m.rotateY(-Math.PI/2);
+   this.objects.add(m);
   }
   const gridPts:number[]=[];
   for(const {x,y,z} of landCells){
@@ -1598,6 +1686,7 @@ export class Scene{
   this.stream.visible=isVisibleAtCutaway(WATER_LEVEL,this.level)&&effectiveStreamFlow(world)>0;
   if(moving)this.stream.current.value=t;
   for(const [id,work] of this.industry){const f=world.facilities[id];if(!f)continue;
+   if(work.kind==='brush'){work.items[0].visible=f.stock.fuel>0;continue;}
    if(work.plot){
     work.plot.update((f.moisture??0)>0,T.MathUtils.clamp(f.growth??0,0,1));
     continue;
