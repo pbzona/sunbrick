@@ -1,10 +1,10 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MAX_POP,AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isHousing,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
+import { MAX_POP,AQUEDUCT_CAPACITY,CISTERN_CAPACITY,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isHousing,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, pebbleMesh, sandstone, terraceMesh } from './terrain';
 import { getMapDef,inBounds,isRiverTile,isStreamBank,landCells,MAX_TERRAIN,WATER_LEVEL } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, SUN_SENSITIVE_KINDS, solarSensorFor, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 // Cover the complete building envelope from every sun direction and orbit.
 const mapRadius=Math.hypot(W,H)/2,shadowRadius=Math.ceil(Math.hypot(mapRadius,(MAX+1-MIN)/2))+2;
@@ -1126,7 +1126,16 @@ function guideLines(group:T.Group,points:number[],color:number,opacity:number){
  const line=new T.LineSegments(guideGeometry(points),new T.LineBasicMaterial({color,transparent:true,opacity,depthWrite:false,toneMapped:false}));
  line.renderOrder=3;group.add(line);
 }
-function tileOverlay(group:T.Group,tiles:Pos[],color=0x398c84,rimColor=guides.mint,opacity=.24){
+const solarTints={
+ sun:{fill:0xf7b535,rim:0xffdf86},shade:{fill:0x385674,rim:0x92bed1},
+ comfort:{fill:0x178c83,rim:0x70ffe0},caution:{fill:0xe2612e,rim:0xffad55},
+};
+function solarTint(bs:Block[],b:Block,phase:number){
+ const exposed=lit(bs,b,phase,solarSensorFor(b.kind));
+ if(b.kind==='nursery'||b.kind==='cistern')return exposed?'caution':'comfort';
+ return exposed?'sun':'shade';
+}
+function tileOverlay(group:T.Group,tiles:Pos[],color=0x398c84,rimColor=guides.mint,opacity=.24,rimOpacity=.58){
  if(!tiles.length)return;
  const faces:number[]=[],edges:number[]=[];
  for(const {x,y,z} of tiles){
@@ -1136,7 +1145,7 @@ function tileOverlay(group:T.Group,tiles:Pos[],color=0x398c84,rimColor=guides.mi
   edges.push(...a,...b,...b,...c,...c,...e,...e,...a);
  }
  const fill=new T.Mesh(guideGeometry(faces),new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,toneMapped:false}));
- fill.renderOrder=1;group.add(fill);guideLines(group,edges,rimColor,.58);
+ fill.renderOrder=1;group.add(fill);guideLines(group,edges,rimColor,rimOpacity);
 }
 // The whole rotated footprint gets one rim, not one box per occupied cell.
 function footprint(group:T.Group,block:Block,color:number,blocked=false){
@@ -1169,6 +1178,27 @@ function chevron(group:T.Group,p:Pos,facing:Facing,color:number){
   const mark=new T.Mesh(new T.ShapeGeometry(shape),new T.MeshBasicMaterial({color:outline?guides.ink:color,transparent:true,opacity:outline?.82:1,depthTest:false,depthWrite:false,toneMapped:false}));
   mark.rotation.x=-Math.PI/2;mark.rotateZ(-facing*Math.PI/2);
   mark.position.set(p.x,p.y+.04,p.z);mark.renderOrder=outline?6:7;group.add(mark);
+ }
+}
+// Local +Z points toward the sun. Start at the edge of the rotated footprint
+// so even the largest ghost leaves the incoming ray and shadow easy to see.
+function sunRay(group:T.Group,bounds:ReturnType<typeof blockBounds>,sun:NonNullable<typeof PHASES[number]['sun']>){
+ const {minX,maxX,minY,minZ,maxZ}=bounds;
+ const ray=pivot(group,(minX+maxX)/2,minY+.065,(minZ+maxZ)/2);
+ ray.rotation.y=Math.atan2(sun[0],sun[2]);
+ const edge=.5*Math.min((maxX-minX+1)/Math.abs(sun[0]),(maxZ-minZ+1)/Math.abs(sun[2]))*Math.hypot(sun[0],sun[2]);
+ const mark=(points:number[],color:number,opacity:number,order:number)=>{
+  const mesh=new T.Mesh(guideGeometry(points),new T.MeshBasicMaterial({color,transparent:true,opacity,side:T.DoubleSide,depthTest:false,depthWrite:false,toneMapped:false}));
+  mesh.renderOrder=order;ray.add(mesh);
+ };
+ const tail=-edge-.08;
+ mark([-.12,0,tail,.12,0,tail,.035,0,tail-.86,-.12,0,tail,.035,0,tail-.86,-.035,0,tail-.86],0x344e62,.86,6);
+ for(const outline of [true,false]){
+  const tip=edge+(outline?-.09:-.025),w=outline?.41:.34,t=outline?.26:.17,r=outline?.105:.065;
+  const points:number[]=[];
+  for(const x of [-w,w])points.push(0,0,tip,x,0,tip+.36,x,0,tip+.36+t,0,0,tip,x,0,tip+.36+t,0,0,tip+t);
+  points.push(-r,0,tip+t,r,0,tip+t,r,0,edge+.86,-r,0,tip+t,r,0,edge+.86,-r,0,edge+.86);
+  mark(points,outline?guides.ink:0xffc448,outline?.85:1,outline?6:7);
  }
 }
 function freeOverlay(group:T.Group){
@@ -1505,6 +1535,8 @@ export class Scene{
   const out=Math.max(0,Math.log(this.zoom)/Math.log(.46));
   const v=this.zoom<1?home*(overview/home)**out:home/this.zoom**1.35;
   this.camera.left=-v*a;this.camera.right=v*a;this.camera.top=v;this.camera.bottom=-v;
+  // Keep the target label off the grounded ray as zoom and tilt change.
+  this.host.style.setProperty('--tile-depth',`${this.viewHeight*Math.sin(this.elevation)/(2*v)}px`);
   const dx=Math.sin(this.az),dz=Math.cos(this.az),slope=Math.tan(this.elevation);
   // At shallow angles, centering a high roof by ground-plane panning can
   // put the target well off-map. Slide it along the same orthographic ray
@@ -1792,6 +1824,7 @@ export class Scene{
   }
   const geom=new T.BufferGeometry();geom.setAttribute('position',new T.Float32BufferAttribute(gridPts,3));this.grid.add(new T.LineSegments(geom,new T.LineBasicMaterial({color:0x7d5d50,transparent:true,opacity:.38,depthWrite:false})));
   if(overlay){
+   const indicators:Record<keyof typeof solarTints,Pos[]>={sun:[],shade:[],comfort:[],caution:[]};
    const colors=[0xffdb90,0x456471];const combined=[[],[]] as number[][];
    const tile=(x:number,y:number,z:number,h:number,s:number)=>{const a=combined[s],d=.444; a.push(x-d,y+h,z-d,x-d,y+h,z+d,x+d,y+h,z+d,x-d,y+h,z-d,x+d,y+h,z+d,x+d,y+h,z-d);};
    for(let z=0;z<H;z++)for(let x=0;x<W;x++){
@@ -1799,17 +1832,23 @@ export class Scene{
    }
    for(const b of bs){
     if(b.site||!isVisibleAtCutaway(b.y,floor))continue;
-    if(META[b.kind].roof){
+    // The whole building uses one sensor, including multi-cell roofs. Never
+    // move the badge onto the cut face of a partly hidden kiln.
+    if((SUN_SENSITIVE_KINDS.has(b.kind)&&b.kind!=='awning')||b.kind==='kiln'||b.kind==='glazer'){
+     const y=b.y+height(b.kind);
+     if(floor!==SURFACE&&y>floor+1)continue;
+     const tiles=indicators[solarTint(bs,b,phase)];
+     for(const {x,z} of baseCells(b))tiles.push({x,y,z});
+    }else if(META[b.kind].roof){
      for(const c of roofCells(b))if(isVisibleAtCutaway(c.y-1,floor)){
       const below={...c,y:c.y-1};
       tile(c.x,c.y,c.z,.006,lit(bs,below,phase)?0:1);
      }
-    }else if(b.kind==='cistern'||isCrop(b.kind)||b.kind==='rack'){
-     // Sample at the working surface, but draw above the whole model.
-     const sensor=b.kind==='cistern'?CISTERN_SUN_SENSOR:isCrop(b.kind)?.19:.28;
-     const shade=lit(bs,b,phase,sensor)?0:1;
-     for(const c of baseCells(b))tile(c.x,c.y,c.z,height(b.kind)+.02,shade);
     }
+   }
+   for(const [kind,tiles] of Object.entries(indicators)){
+    const {fill,rim}=solarTints[kind as keyof typeof solarTints];
+    tileOverlay(this.highlights,tiles,fill,rim,kind==='caution'?.55:.42,.96);
    }
    combined.forEach((a,i)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(a,3)); const m=new T.Mesh(g,new T.MeshBasicMaterial({color:colors[i],transparent:true,opacity:i?.31:.26,depthWrite:false,side:T.DoubleSide}));this.highlights.add(m);});
   }
@@ -2019,7 +2058,9 @@ export class Scene{
  preview(p:Pos|null,tool:Tool,valid:boolean,facing:Facing,status?:{low:boolean,high:boolean}){
   const door=p&&isBuild(tool)&&hasDirectionalEntrance(tool)?entranceTile({...p,kind:tool,facing}):null;
   const doorColor=!door||!walkable(this.blocks,door)?guides.coral:this.lastTrails?.[key(door)]?guides.mint:guides.ochre;
-  const id=p?`${key(p)}/${tool}/${valid}/${facing}/${status?.low}/${status?.high}/${doorColor}`:'';if(id===this.previewId)return;this.previewId=id;
+  const id=p?`${key(p)}/${tool}/${this.phase}/${valid}/${facing}/${status?.low}/${status?.high}/${doorColor}`:'';if(id===this.previewId)return;this.previewId=id;
+  const sun=isBuild(tool)&&SUN_SENSITIVE_KINDS.has(tool)?PHASES[this.phase].sun:null;
+  this.host.classList.toggle('sun-guide',!!sun&&!!p);
   freeOverlay(this.ghost);
   this.shell.traverse(o=>{if(o instanceof T.Mesh&&!Array.isArray(o.material))o.material.dispose();});this.shell.clear();
   if(!p||!isVisibleAtCutaway(p.y,this.level))return;
@@ -2034,6 +2075,7 @@ export class Scene{
   }
   const probe={...p,kind:tool,facing},bounds=blockBounds(probe);
   footprint(this.ghost,probe,valid?guides.stone:guides.coral,!valid);
+  if(sun)sunRay(this.ghost,bounds,sun);
   if(tool==='aqueduct')this.previewFlow(p,facing,valid);
   if(tool==='windcatcher'||tool==='cistern'){
    const cooling=tool==='windcatcher',range=cooling?COOLING_RANGE:IRRIGATION_RANGE;
@@ -2060,7 +2102,8 @@ export class Scene{
    else tileOverlay(this.ghost,reach);
   }
   // Clone materials only: the model cache owns geometry, including moving parts.
-  const wash=new T.Color(valid?0xdac6a5:0xb85443);
+  const solar=sun&&tool!=='awning';
+  const wash=new T.Color(!valid?0xb85443:solar?solarTints[solarTint(this.blocks,probe,this.phase)].fill:0xdac6a5);
   const {group:build,plot}=this.piece(probe);plot?.update(true,1);
   const section=this.level!==SURFACE&&bounds.maxY>this.level+1?[new T.Plane(new T.Vector3(0,-1,0),this.level+1)]:null;
   build.traverse(o=>{

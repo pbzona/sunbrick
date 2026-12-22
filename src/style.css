@@ -150,6 +150,11 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 .tile-legend i:nth-child(3) {border-color:#f39481}
 .viewtools {position:absolute;bottom:var(--bottom);right:var(--right);display:flex;align-items:center;gap:2px;padding:4px;z-index:6}
 .sun-toggle {color:var(--amber)}
+.sun-scrub {display:flex;gap:1px;padding:2px;border:1px solid var(--line);border-radius:5px;background:var(--well);pointer-events:auto}
+.sun-scrub button {height:26px;padding:0 6px;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--muted);font-size:11px;font-weight:650}
+.sun-scrub button:hover {background:var(--face);color:var(--ink)}
+.sun-scrub button[aria-pressed="true"] {background:#f6cd78;border-color:#bf882d;color:#563509}
+.sun-scrub button[data-phase="-1"][aria-pressed="true"] {background:var(--ink);border-color:var(--ink);color:var(--face)}
 .viewtools .sun-toggle:is([data-lit="true"],[aria-expanded="true"]) {color:var(--ink);background:#f6cd78}
 .layer {height:36px;display:flex;align-items:center;gap:5px;padding:0 4px 0 6px;border-left:1px solid var(--line);color:var(--muted);pointer-events:auto}
 .layer svg {width:16px;height:16px}
@@ -160,18 +165,22 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 #layer-wrap[data-cutaway="true"] select:focus-visible {outline-color:var(--face);outline-offset:0}
 .viewtools .cutaway-reset {margin-left:2px;min-height:34px;padding-inline:10px;color:var(--active);background:var(--well);border-color:var(--rim)}
 .viewtools .cutaway-reset:hover {background:var(--hover);border-color:var(--active)}
-@media(min-width:801px) and (max-width:960px){
- .viewtools:has(.layer[data-cutaway="true"]) {bottom:calc(var(--bottom) + 68px)}
- .viewtools:has(.layer[data-cutaway="true"]) + .sun-panel {bottom:calc(var(--bottom) + 120px);max-height:calc(100% - var(--top) - var(--bottom) - 172px)}
+@media(min-width:801px) and (max-width:1300px){
+ .viewtools {top:calc(var(--top) + 62px);bottom:auto}
+ .viewtools + .sun-panel {top:calc(var(--top) + 116px);bottom:auto;max-height:calc(100% - var(--top) - var(--bottom) - 184px)}
 }
 @media(max-width:800px){
  .viewtools .cutaway-reset {min-height:29px;font-size:11px}
+ .sun-scrub button {height:24px;padding:0 3px;font-size:10px}
 }
-@media(max-width:520px){
- .viewtools:has(.layer[data-cutaway="true"]) {display:grid;grid-template-columns:auto 1fr}
- #layer-wrap[data-cutaway="true"] {grid-area:2/1/3/-1;justify-content:center;padding-inline:3px}
+@media(max-width:640px){
+ .viewtools {display:grid;grid-template-columns:auto 1fr}
+ .sun-scrub {grid-area:2/1/3/-1}
+ .sun-scrub button {flex:1}
+ #layer-wrap[data-cutaway="true"] {grid-area:3/1/4/-1;justify-content:center;padding-inline:3px}
  #layer-wrap[data-cutaway="true"] svg {display:none}
- .viewtools:has(.layer[data-cutaway="true"]) + .sun-panel {top:calc(var(--top) + 161px);max-height:calc(100% - var(--top) - var(--bottom) - 225px)}
+ .viewtools + .sun-panel {top:calc(var(--top) + 162px);max-height:calc(100% - var(--top) - var(--bottom) - 226px)}
+ .viewtools:has(.layer[data-cutaway="true"]) + .sun-panel {top:calc(var(--top) + 193px);max-height:calc(100% - var(--top) - var(--bottom) - 257px)}
 }
 .build-wrap {position:absolute;left:50%;bottom:var(--bottom);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;z-index:5;width:max-content;max-width:calc(100% - 2 * var(--gutter))}
 .build-dock {display:flex;align-items:center;gap:3px;padding:5px;pointer-events:auto}
@@ -396,6 +405,13 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 .inspect-title h2 {font:680 18px/1.15 var(--font);letter-spacing:-.03em;margin:0}
 #inspector p {margin:7px 0;font-size:13px;line-height:1.4}
 #inspector small {display:block;margin-top:4px;color:var(--muted);font-size:12px}
+.solar-strip {margin:8px 0;padding:7px;border:1px solid var(--line);border-radius:5px;background:var(--well);box-shadow:inset 0 1px 2px #5145320d}
+.solar-pills {display:grid;grid-template-columns:1fr 1fr 1.45fr;gap:3px}
+.solar-pill {border:1px solid var(--line);border-radius:4px;text-align:center;white-space:nowrap;font-size:11px;font-weight:650;line-height:1.85}
+.solar-pill.good {background:#dceade;color:#23594f}
+.solar-pill.warn {background:#f8dfc5;color:#893d20}
+.solar-pill.focus {border-color:currentColor}
+#inspector .solar-strip small {margin-top:6px;line-height:1.4;text-wrap:pretty}
 #inspector progress {display:block;width:100%;height:5px;border:0;border-radius:1px;overflow:hidden;background:var(--line);accent-color:var(--water)}
 #inspector progress::-webkit-progress-bar {background:var(--line)}
 #inspector progress::-webkit-progress-value {background:var(--water)}
@@ -445,6 +461,7 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
 .pin.brush i,.pin.depot i {background:var(--leaf)}
 .map-pin.intake i {background:var(--water)}
 .target-pin {transform:translate(-50%,8px);padding:4px 7px;border-radius:3px;background:var(--active);color:var(--face);font:600 11px var(--mono)}
+.sun-guide .target-pin {transform:translate(-50%,calc(6px + 2.7 * var(--tile-depth)))}
 .target-pin[data-invalid="true"],.build-alert[data-bad="true"] {background:#913421}
 .build-alert {position:absolute;top:calc(var(--top) + 72px);left:50%;transform:translateX(-50%);z-index:7;width:max-content;max-width:calc(100% - 44px);border-radius:4px;background:var(--ink);color:var(--face);padding:7px 11px;font-size:12px;box-shadow:var(--lift)}
 
@@ -549,11 +566,14 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
  .tray-group[data-tray="routes"] .tool {flex-basis:calc((100% - 8px)/3)}
  .build-tray {max-height:35dvh;overflow-y:auto;touch-action:pan-y}
 }
+@media(max-width:430px){
+ .viewtools .layer svg {display:none}
+ .viewtools .layer {padding-inline:3px}
+}
 @media(max-width:370px){
  .stock {padding-inline:2px;column-gap:2px}
  .stock svg {width:13px;height:13px}
  .stock b {font-size:12px}
- .viewtools .layer svg {display:none}
  .clockline {display:grid;grid-template-columns:1fr auto}
  .speeds {grid-column:1/-1;border:0;padding:0;justify-content:space-between}
  .timeplate {width:min(170px,calc(100% - var(--left) - var(--right) - 118px))}
