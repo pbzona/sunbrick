@@ -1,5 +1,5 @@
-import { elevation, inBounds, isRiverTile, isStreamBank, landCells, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, WATER_LEVEL, W, H } from './land';
-export { elevation, isRiverTile, isStreamBank, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, WATER_LEVEL, W, H } from './land';
+import { elevation, getMapDef, getMapId, inBounds, isRiverTile, isStreamBank, landCells, MAPS, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, setActiveMap, SURFACE, WATER_LEVEL, W, H, type MapDef, type MapId } from './land';
+export { elevation, getMapDef, getMapId, isRiverTile, isStreamBank, MAPS, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, setActiveMap, SURFACE, WATER_LEVEL, W, H, type MapDef, type MapId } from './land';
 export type Kind='room'|'hall'|'courtyard'|'windcatcher'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'orchard'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';

@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,homeCoolingLevel,hubTile,isBuild,key,lookup,occupiedCells,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type MapId,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,getMapDef,homeCoolingLevel,hubTile,isBuild,key,lookup,MAPS,occupiedCells,setActiveMap,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','charcoal','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -58,7 +58,7 @@ export type LifeStage='hatchling'|'adult'|'elder';
 export const HATCHLING_MATURE_DAYS=3, ELDER_AGE_DAYS=32, MAX_LIFESPAN_DAYS=45;
 export const lifeStageForAge=(ageDays:number):LifeStage=>ageDays<HATCHLING_MATURE_DAYS?'hatchling':ageDays<ELDER_AGE_DAYS?'adult':'elder';
 export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,trailVersion?:number,homeKey?:string,ageDays:number,stage:LifeStage,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds,crisis:GeckoCrisis};
-export type World={blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,shiftHours:number,roleCaps:RoleCaps,dedicatedHaulers:number,knowledge:number,unlockedTechs:TechId[],streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
+export type World={mapId:MapId,blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,shiftHours:number,roleCaps:RoleCaps,dedicatedHaulers:number,knowledge:number,unlockedTechs:TechId[],streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
 const GECKO_NAMES=['Taro','Sora','Bram','Kipa','Nori','Pebble','Milo','Tessa','Roko','Luma','Cinder','Oren','Kestrel','Piko','Sable','Bina','Dune','Kova','Yarrow','Mica','Tala','Flint'] as const;
 export const geckoNameForId=(id:number)=>{
  const base=GECKO_NAMES[id%GECKO_NAMES.length],cycle=Math.floor(id/GECKO_NAMES.length);
@@ -71,7 +71,7 @@ const facility=(stock:Partial<Stock>={}):Facility=>({stock:{...blank(),...stock}
 const pos=(x:number,y:number,z:number):Pos=>({x,y,z});
 const createAgent=(id:number,p:Pos=camp,ageDays=4):Agent=>({id,name:geckoNameForId(id),pos:p,route:[],step:0,ageDays,stage:lifeStageForAge(ageDays),needs:defaultNeeds(),crisis:defaultCrisis()});
 export const isColonyLost=(w:World)=>w.agents.length===0;
-export const restartColony=():World=>newWorld();
+export const restartColony=(mapId?:MapId):World=>newWorld(mapId);
 export const shortageCauseLabel=(cause:ShortageCause)=>cause==='thirst'?'dehydration':cause==='hunger'?'starvation':cause==='old_age'?'old age':'exposure';
 export function geckoShortage(a:Agent):ShortageAlert|null{
  const checks:{cause:ShortageCause,need:number,crisis:number,limit:number,drain:number}[]=[
@@ -138,22 +138,27 @@ export function geckoNeedSummary(a:Agent){
  if(issues.length)return `${pct}% work · ${issues.join(', ')}`;
  return pct>100?`${pct}% work · Thriving`:`${pct}% work · Steady`;
 }
-export function newWorld():World{
+export function newWorld(mapId:MapId='canyon-terraces'):World{
+ const def=setActiveMap(mapId);
+ const hy=elevation(def.hub.x,def.hub.z);
+ const hubBlock:Block={x:def.hub.x,y:hy,z:def.hub.z,kind:'depot',facing:def.hub.facing,fixed:true};
  // Clean blank-canvas start: only the Colony Center hub, natural clay/desert-plant nodes, and 6 starting geckos.
  const blocks:Block[]=[
-  {...pos(6,0,7),kind:'depot',facing:2,fixed:true},
-  {...pos(2,0,5),kind:'pit',fixed:true},{...pos(1,0,6),kind:'pit',fixed:true},
-  {...pos(9,0,4),kind:'brush',fixed:true},{...pos(10,0,5),kind:'brush',fixed:true},
+  hubBlock,
+  ...def.pits.map(([x,z]):Block=>({x,y:elevation(x,z),z,kind:'pit',fixed:true})),
+  ...def.brushes.map(([x,z]):Block=>({x,y:elevation(x,z),z,kind:'brush',fixed:true})),
  ];
- const hubDoor=pos(6,0,8);
- const starterPos=[[6,8],[5,8],[7,8],[5,7],[7,7],[6,6]];
- const w:World={blocks,trails:{[key(hubDoor)]:hubDoor},trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z),4+i)),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'Colony Center established on open canyon stone. Lay paths from the entrance, reach the river, and build your settlement.',produced:0,delivered:0};
+ const hubDoor=entranceTile(hubBlock);
+ const candidates:Pos[]=[hubDoor,...sides(hubDoor),...sides(hubBlock)].filter(p=>walkable(blocks,p));
+ const starterSpawns=Array.from({length:6},(_,i)=>candidates[i%candidates.length]??hubDoor);
+ const w:World={mapId:def.id,blocks,trails:{[key(hubDoor)]:hubDoor},trailVersion:0,facilities:{},sites:{},agents:starterSpawns.map((p,i)=>createAgent(i,p,4+i)),nextAgentId:starterSpawns.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:`${def.name}: Colony Center established on open canyon stone. Lay paths from the entrance, reach the river, and build your settlement.`,produced:0,delivered:0};
  for(const b of blocks)w.facilities[key(b)]=facility(b.kind==='depot'?{food:28,water:18,brick:18,green:8}:{});
  assignHomes(w);
  return w;
 }
 /** Established starter town fixture used by focused unit tests for individual mechanics. */
 export function newEstablishedWorld():World{
+ setActiveMap('canyon-terraces');
  const blocks:Block[]=[
   {...pos(5,0,5),kind:'room',facing:2}, {...pos(6,0,7),kind:'depot',facing:2,fixed:true},
   {...pos(7,0,7),kind:'cistern',facing:2},
@@ -177,7 +182,7 @@ export function newEstablishedWorld():World{
   pos(1,-1,11),pos(3,-2,11),
  ];
  const starterPos=[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]];
- const w:World={blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z),4+i)),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
+ const w:World={mapId:'canyon-terraces',blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z),4+i)),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
  for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
  assignHomes(w);
  return w;
@@ -188,6 +193,10 @@ export function deserializeWorld(raw:string|null):World|null{
  try{
   const saved=JSON.parse(raw) as World|null;
   if(!saved||!Array.isArray(saved.blocks)||!Array.isArray(saved.agents)||!Array.isArray(saved.deaths)||!Array.isArray(saved.unlockedTechs)||!saved.facilities||!saved.sites||!saved.roleCaps)return null;
+  const mapIds=new Set<string>(MAPS.map(m=>m.id));
+  const mapId:MapId=typeof saved.mapId==='string'&&mapIds.has(saved.mapId)?saved.mapId as MapId:'canyon-terraces';
+  saved.mapId=mapId;
+  setActiveMap(mapId);
   for(const role of ROLES)if(!Number.isFinite(saved.roleCaps[role]))return null;
   const validTechIds=new Set<string>(TECHS.map(t=>t.id));
   if(saved.unlockedTechs.some(t=>!validTechIds.has(t)))return null;

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { H, W } from '../src/sim';
 import { canyonStream, channel, groundHeight, terraceMesh } from '../src/terrain';
 
-import { isRiverTile, isStreamBank, landCells, START_H, START_W, WATER_LEVEL } from '../src/land';
-import { addSite, newEstablishedWorld as newWorld, paintTrail, reach, tick, trailsOf } from '../src/economy';
+import { isRiverTile, isStreamBank, landCells, MAPS, setActiveMap, START_H, START_W, WATER_LEVEL } from '../src/land';
+import { addSite, deserializeWorld, newEstablishedWorld as newWorld, newWorld as newBlankWorld, paintTrail, reach, serializeWorld, tick, trailsOf } from '../src/economy';
 import { MAX, MAX_TERRAIN, MIN, SURFACE, elevation, ground, key, lit, maxBuildLevel, paths, validation, isVisibleAtCutaway, visibleBlocksAtCutaway, cutawayPickable, type Block } from '../src/sim';
 import { trailCheck } from '../src/trails';
 
@@ -131,4 +131,23 @@ test('expanded canyon deepens to -3, rises to +3, replaces fixed +4 ceiling with
  const reached=paths(cleanRoute);
  assert.ok(reached.has(key({x:6,y:-2,z:12})),'continuous stair route reaches lower -2 riverbank');
  assert.ok(reached.has(key({x:18,y:3,z:4})),'continuous stair route reaches tallest +3 eastern cliff');
+});
+
+test('all starting maps have valid terrain, riverbanks, reachable Colony Centers, and persist mapId across reload',()=>{
+ assert.ok(MAPS.length>=4,'at least 4 starting desert maps are available');
+ for(const m of MAPS){
+  const w=newBlankWorld(m.id);
+  assert.equal(w.mapId,m.id);
+  const hub=w.blocks.find(b=>b.fixed&&b.kind==='depot')!;
+  assert.ok(hub,`${m.id} has a fixed Colony Center`);
+  assert.equal(reach(w,hub),true,`${m.id} Colony Center is reachable at start`);
+  assert.ok(w.blocks.filter(b=>b.kind==='pit').length>=2,`${m.id} provides natural clay banks`);
+  assert.ok(w.blocks.filter(b=>b.kind==='brush').length>=2,`${m.id} provides natural desert plants`);
+  const banks=landCells.filter(c=>isStreamBank(c.x,c.y,c.z));
+  assert.ok(banks.length>=8,`${m.id} has buildable riverbanks bordering live water`);
+  const reloaded=deserializeWorld(serializeWorld(w));
+  assert.ok(reloaded);
+  assert.equal(reloaded.mapId,m.id,`${m.id} persists mapId across save/reload`);
+ }
+ setActiveMap('canyon-terraces');
 });

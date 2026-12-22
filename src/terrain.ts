@@ -148,15 +148,32 @@ export function canyonStream(){
  const p:number[]=[], rgb:number[]=[], uv:number[]=[], indices:number[]=[];
  const deep=new T.Color(0x3a7981), shallow=new T.Color(0x82b2a1), c=new T.Color();
  const rows=228, across=6;
+ // Keep one continuous flow coordinate across the southern ribbon and any
+ // adjoining spring cells. Only exposed banks receive a pale shallow edge.
+ const vertex=(x:number,z:number,f:number,shore:number)=>{
+  uv.push(x,f);p.push(x,WATER_LEVEL,z);
+  c.copy(deep).lerp(shallow,shore**2*.82+.04*(1+Math.sin(x*4.3+f))).toArray(rgb,rgb.length);
+ };
+ const quad=(a:number,stride:number)=>indices.push(a,a+1,a+stride,a+1,a+stride+1,a+stride);
  for(let i=0;i<=rows;i++){
   const x=(MAP_W-1)/2-57+i*114/rows;
   const middle=channel(x);
+  const inlet=isRiverTile(Math.floor(x+.5),riverZ-1)&&isRiverTile(Math.ceil(x-.5),riverZ-1);
   for(let j=0;j<=across;j++){
    const f=2*j/across-1;
-   uv.push(x,f);
-   p.push(x,WATER_LEVEL,middle+f*.5);
-   c.copy(deep).lerp(shallow,Math.abs(f)**2*.82+.08*(1+Math.sin(x*4.3+f))*0.5).toArray(rgb,rgb.length);
-   if(i<rows&&j<across){const a=i*(across+1)+j;indices.push(a,a+1,a+across+1,a+1,a+across+2,a+across+1);}
+   vertex(x,middle+f*.5,f,inlet?Math.max(0,f):Math.abs(f));
+   if(i<rows&&j<across)quad(i*(across+1)+j,across+1);
+  }
+ }
+ for(const {x,z} of landCells){
+  if(z===riverZ||!isRiverTile(x,z))continue;
+  // Half-tile subdivisions meet the ribbon exactly, with no overlapping faces.
+  const start=p.length/3;
+  for(let i=0;i<=2;i++)for(let j=0;j<=2;j++){
+   const px=x+(i-1)*.5,pz=z+(j-1)*.5;
+   const bank=!isRiverTile(x+i-1,z)||!isRiverTile(x,z+j-1)||!isRiverTile(x+i-1,z+j-1);
+   vertex(px,pz,2*(pz-riverZ),bank?1:0);
+   if(i<2&&j<2)quad(start+i*3+j,3);
   }
  }
  const geo=new T.BufferGeometry();

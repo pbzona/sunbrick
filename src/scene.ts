@@ -1062,7 +1062,7 @@ function poseGecko(a:Gecko,worker:Agent,time:number,dt:number){
  }
 }
 export class Scene{
- stream=canyonStream();
+ stream!:ReturnType<typeof canyonStream>;
  routeOverlay=new T.Group();
  private surfaceCache?:{blocks:Block[];tops:number[];spans:Map<number,Pos>};
  private machines=new Map<string,{kind:Block['kind'];rotors:T.Object3D[]}>();
@@ -1071,7 +1071,7 @@ export class Scene{
  private walkFraction=0;
  private drawGeckos?:ReturnType<typeof geckoBatches>;
  private routeSignature='';
- private terrace=terraceMesh();
+ private terrace!:ReturnType<typeof terraceMesh>;
  private cutHeight=new T.Uniform(Infinity);
  private canopy=new T.MeshStandardMaterial({color:0x96d2bf,transparent:true,opacity:.14,depthWrite:false});
  selectedAgentId:number|null=null;
@@ -1093,6 +1093,25 @@ export class Scene{
   Object.assign(this.sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.1,far:48});
   this.sun.shadow.camera.updateProjectionMatrix();
   this.sun.shadow.radius=1.65;this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
+  this.rebuildTerrain();
+  this.population(6);
+  new ResizeObserver(()=>this.resize()).observe(host);this.resize();
+ }
+ rebuildTerrain(){
+  // All batched scenery owns its geometry and cloned materials. Never dispose
+  // the shared primitives and palette used to create the next map.
+  freeOverlay(this.terr);
+  const previous=this.stream;
+  if(previous){
+   this.scene.remove(previous);previous.geometry.dispose();previous.material.dispose();
+  }
+  this.stream=canyonStream();
+  this.stream.current.value=previous?.current.value??0;
+  this.stream.visible=previous?.visible??true;
+  this.terrace=terraceMesh();
+  this.surfaceCache=undefined;this.previewId=undefined;this.zoneId='';this.trailId='';
+  this.firstView=true;this.weatherDay=0;
+  seed=190;
   this.land();batch(this.terr);
   // Scenery shares the building palette until batched. Isolate its materials
   // before applying local clipping; keep the terrain's sediment shaders intact.
@@ -1114,8 +1133,7 @@ export class Scene{
    };
    this.terr.add(surface);
   }
-  this.population(6);
-  this.setPhase(2);new ResizeObserver(()=>this.resize()).observe(host);this.resize();
+  this.clipTerrain(this.level);this.setPhase(this.phase);
  }
  land(){
   const g=this.terr;
@@ -1320,22 +1338,23 @@ export class Scene{
   }
   return groundTile;
  }
+ private clipTerrain(floor:number){
+  this.cutHeight.value=floor===SURFACE?Infinity:floor;
+  // Shadow depth doesn't run the rock-flattening shader. Clip hidden cliff
+  // faces at street level, while scenery on this floor keeps its full height.
+  const clip=(y:number)=>floor===SURFACE?[]:[new T.Plane(new T.Vector3(0,-1,0),y)];
+  const rock=clip(floor),scenery=clip(floor+.99);
+  for(const mesh of this.terr.children)if(mesh instanceof T.Mesh){
+   mesh.material.clippingPlanes=mesh===this.terrace?rock:scenery;mesh.material.clipShadows=true;
+  }
+ }
  rebuild(bs:Block[],phase:number,overlay:boolean,floor:number){
   if(this.blocks!==bs||this.level!==floor){
    this.previewId=undefined;
    // A stair can change the walking positions even if the tile keys stay the same.
    this.renderSupplyRoutes([],floor);
   }
-  if(this.level!==floor){
-   this.cutHeight.value=floor===SURFACE?Infinity:floor;
-   // Shadow depth doesn't run the rock-flattening shader. Clip hidden cliff
-   // faces at street level, while scenery on this floor keeps its full height.
-   const clip=(y:number)=>floor===SURFACE?[]:[new T.Plane(new T.Vector3(0,-1,0),y)];
-   const rock=clip(floor),scenery=clip(floor+.99);
-   for(const mesh of this.terr.children)if(mesh instanceof T.Mesh){
-    mesh.material.clippingPlanes=mesh===this.terrace?rock:scenery;mesh.material.clipShadows=true;
-   }
-  }
+  if(this.level!==floor)this.clipTerrain(floor);
   const previous=this.machines;this.machines=new Map();
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   if(this.firstView){this.firstView=false;this.home();}
