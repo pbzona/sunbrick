@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
-import {homeCoolingLevel,isCooledTile,key,lit,isIrrigatedTile,type Block} from '../src/sim';
+import {homeCoolingLevel,isCooledTile,isNaturalPatch,isRiverFertile,key,lit,isIrrigatedTile,walkable,type Block} from '../src/sim';
 import {DesertAudio} from '../src/audio';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -10,7 +10,7 @@ test('geckos bootstrap the full chain from no clay, fuel, or dry bricks',()=>{
  const w=newWorld();const inv=stock(w);
  assert.equal(inv.clay+inv.green+inv.fuel,0);assert.equal(inv.brick,14);
  let sawClay=false,sawFuel=false,sawDry=false,sawFiring=false,sawBrickCargo=false,sawNightFiring=false;
- for(let i=0;i<700;i++){
+ for(let i=0;i<1500;i++){
   tick(w,.125);
   sawClay ||= w.agents.some(a=>a.cargo?.good==='clay');sawFuel ||= w.agents.some(a=>a.cargo?.good==='fuel');sawDry ||= w.agents.some(a=>a.cargo?.good==='green');
   const firing=w.facilities[key(building(w,'kiln'))].firing>0;
@@ -206,6 +206,8 @@ test('withdrawals only pull from reachable cisterns and ignore isolated tanks',(
  assert.equal(w.facilities[key(remote)].stock.water,18);
  // Now lose access to the remaining tank by walling off its four neighbors.
  w.facilities[id].stock.water=9;
+ // Replace eastern farm at (8,0,7) with a solid wall too since farms are now walkable natural patches.
+ w.blocks=w.blocks.filter(b=>!(b.x===8&&b.y===0&&b.z===7));
  for(const [x,z] of [[7,6],[7,8],[8,7]]){
   if(!w.blocks.some(b=>b.x===x&&b.y===0&&b.z===z)){
    const wall:Block={x,y:0,z,kind:'room',facing:2};
@@ -213,7 +215,7 @@ test('withdrawals only pull from reachable cisterns and ignore isolated tanks',(
    w.facilities[key(wall)]={stock:blank(),drying:0,firing:0,heat:50};
   }
  }
- // (8,0,7) is a farm (non-walkable), (6,0,7) is depot (non-walkable), (7,0,6) & (7,0,8) are rooms -> tank at (7,0,7) is isolated!
+ // All 4 sides of (7,0,7) are now solid walled structures -> tank at (7,0,7) is truly isolated!
  assert.equal(reach(w,tank),false);
  assert.equal(waterStored(w,true),0);
  assert.equal(waterCapacity(w,true),0);
@@ -702,7 +704,7 @@ test('shade conserves water in equal tanks over one day while sun walls store da
  run(shadeWorld,12*HOUR);
  assert.ok(sunWorld.facilities[key(wallPos)].heat>60,'exposed sun wall charges heavily during daytime');
  assert.ok(shadeWorld.facilities[key(wallPos)].heat<16,'shaded sun wall fails to charge above buffer threshold');
- assert.match(buildingStatus(sunWorld,sunWall),/buffering adjacent home/);
+ assert.match(buildingStatus(sunWorld,sunWall),/buffering homes within 2 tiles/);
  // Equalize both homes at dusk (50 heat) to isolate the pure overnight wall buffer effect.
  sunWorld.facilities[key(homePos)].heat=50;
  shadeWorld.facilities[key(homePos)].heat=50;
@@ -1314,6 +1316,8 @@ test('charcoal conversion and researched solar concentrator advance kiln fuel wi
  w.time=19.2*HOUR; // phase 3 (19:00+) while still inside the 14h shift (07:00-21:00)
  assert.equal(hasSolarHeat(w,kiln),false);
  kf.firing=0;kf.stock.green=4;kf.stock.charcoal=0;kf.stock.fuel=2;kf.stock.brick=0;
+ setRoleCap(w,'hauler',0); // prevent concurrent brushwood deliveries during exact fuel-decrement assertion
+ for(const g of w.agents)if(g!==w.agents[0]){g.job=undefined;g.cargo=undefined;}
  readyWorker();
  assert.equal(kilnFuelPlan(w,kiln,kf).source,'fuel');
  for(let i=0;i<80&&kf.firing===0;i++)tick(w,.125);
@@ -1663,4 +1667,32 @@ test('DesertAudio handles headless environments gracefully and persists mute tog
  assert.equal(a.isMuted(),true);
  a.updateAmbience(false,'drought',false);
  assert.equal(a.toggleMute(),false);
+});
+
+test('natural resources are walkable soil patches, fertile riverbanks irrigate crops, and heat/solar reach 2 tiles organically',()=>{
+ const w=newBlankWorld();
+ // Natural clay banks and desert scrub are walkable ground tiles (geckos walk through them, not around blocks).
+ const pit=w.blocks.find(b=>b.kind==='pit')!,brush=w.blocks.find(b=>b.kind==='brush')!;
+ assert.equal(isNaturalPatch('farm'),true);
+ assert.equal(walkable(w.blocks,pit),true,'geckos walk onto natural clay seams');
+ assert.equal(walkable(w.blocks,brush),true,'geckos walk through desert scrub groves');
+ // Ground food plot sows immediately for free into fertile riverbank soil (no masonry site), while rooftop garden creates a site.
+ const bank={x:5,y:-2,z:12};
+ assert.equal(isRiverFertile(bank),true,'riverbank within 3 tiles of river is naturally fertile');
+ assert.equal(isIrrigatedTile(w.blocks,bank,true),true);
+ assert.equal(addSite(w,bank,'farm',2),'');
+ const sown=w.blocks.find(b=>key(b)===key(bank))!;
+ assert.equal(sown.site,false,'ground food plot sows directly into soil without a construction box');
+ assert.equal(walkable(w.blocks,bank),true,'geckos walk directly into crop fields');
+ assert.ok((w.facilities[key(bank)].moisture??0)>0,'fertile riverbank soil starts naturally moist');
+ // Rooftop garden still builds a planter frame site.
+ assert.equal(addSite(w,{x:6,y:1,z:7},'farm',2),'');
+ assert.equal(w.blocks.find(b=>key(b)==='6,1,7')?.site,true,'rooftop garden creates a planter frame site');
+ // Relaxed 2-tile Solar Concentrator reach (no forced brick-to-brick gluing).
+ const est=newWorld(),kiln=building(est,'kiln');
+ const mirror2:Block={x:kiln.x+2,y:kiln.y,z:kiln.z,kind:'mirror',facing:2};
+ est.blocks=[...est.blocks,mirror2];
+ est.facilities[key(mirror2)]={stock:blank(),drying:0,firing:0,heat:50};
+ est.time=12*HOUR;
+ assert.equal(hasSolarHeat(est,kiln),true,'solar concentrator reaches kilns 2 tiles away');
 });

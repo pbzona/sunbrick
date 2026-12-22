@@ -103,9 +103,19 @@ export const cutawayPickable=(p:Pos,level:number)=>level===SURFACE?inBounds(p.x,
 export const camp={x:5,y:0,z:8};
 export const hubTile=(bs:Block[]):Pos=>{const hub=bs.find(b=>b.fixed&&b.kind==='depot');return hub?entranceTile(hub):camp;};
 export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:5,y:0,z:3,kind:'kiln',fixed:true}];
-export const IRRIGATION_RANGE=3;
+export const IRRIGATION_RANGE=3, RIVER_FERTILE_RANGE=3;
+export const isNaturalPatch=(kind?:Kind)=>kind==='farm'||kind==='orchard'||kind==='brush'||kind==='pit';
+export function isRiverFertile(p:Pos){
+ if(!inBounds(p.x,p.z)||isRiverTile(p.x,p.z))return false;
+ if(p.y!==elevation(p.x,p.z)||p.y>-1)return false;
+ for(let dx=-RIVER_FERTILE_RANGE;dx<=RIVER_FERTILE_RANGE;dx++){
+  const rem=RIVER_FERTILE_RANGE-Math.abs(dx);
+  for(let dz=-rem;dz<=rem;dz++)if(isRiverTile(p.x+dx,p.z+dz))return true;
+ }
+ return false;
+}
 export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&Math.abs(b.y-p.y)<=1&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=IRRIGATION_RANGE);
-export const isIrrigatedTile=(bs:Block[],p:Pos)=>irrigationSources(bs,p).length>0;
+export const isIrrigatedTile=(bs:Block[],p:Pos,riverFlowing=true)=>(riverFlowing&&isRiverFertile(p))||irrigationSources(bs,p).length>0;
 export const COOLING_RANGE=3;
 export const coolingSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='windcatcher'&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=COOLING_RANGE&&Math.abs(b.y-p.y)<=2);
 export const isCooledTile=(bs:Block[],p:Pos)=>coolingSources(bs,p).length>0;
@@ -299,7 +309,7 @@ export function walkable(bs:Block[],p:Pos){
  if(isRiverTile(p.x,p.z)&&p.y===elevation(p.x,p.z))return false;
  const block=lookup(bs,p),kind=block?.kind;
  if(block?.site)return ground(bs,p);
- return (!kind||kind==='stairs'||kind==='awning'||kind==='deck'||kind==='bridge')&&(ground(bs,p)||stairPort(bs,p)?.top===true);
+ return (!kind||isNaturalPatch(kind)||kind==='stairs'||kind==='awning'||kind==='deck'||kind==='bridge')&&(ground(bs,p)||stairPort(bs,p)?.top===true);
 }
 function faces(bs:Block[],from:Pos,to:Pos){
  const port=stairPort(bs,from);if(!port)return true;

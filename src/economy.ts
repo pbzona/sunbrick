@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type MapId,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,getMapDef,homeCoolingLevel,hubTile,isBuild,isRiverTile,key,lookup,MAPS,occupiedCells,setActiveMap,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type MapId,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,getMapDef,homeCoolingLevel,hubTile,isBuild,isNaturalPatch,isRiverFertile,isRiverTile,key,lookup,MAPS,occupiedCells,setActiveMap,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','charcoal','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -45,7 +45,7 @@ export const TECHS:readonly TechDef[]=[
  {id:'mechanics',name:'Wind Mechanics',cost:20,requires:['masonry','hydrology'],summary:'Unlocks Windmills, Drive shafts, Brick presses, and powered Water pumps (+12% walking speed).',unlocks:['windmill','shaft','mill','pump']},
 ] as const;
 export const STUDY_KNOWLEDGE=5;
-export const OFF_PATH_GATHER_RANGE=2, OFF_PATH_CONSTRUCTION_RANGE=4;
+export const OFF_PATH_GATHER_RANGE=3, OFF_PATH_CONSTRUCTION_RANGE=4;
 export type Job={type:'haul',from:string,to:string,good:Good,amount:number,picked:boolean}|{type:'work',at:string,left:number}|{type:'drink',at:string}|{type:'eat',at:string}|{type:'socialize',at:string,left:number}|{type:'sleep',at:string};
 export type RoutinePhase='work'|'evening'|'sleep';
 export type GeckoNeeds={hunger:number,thirst:number,rest:number,warmth:number,happiness:number};
@@ -393,6 +393,15 @@ export function addSite(w:World,p:Pos,tool:Block['kind'],facing:Facing){
   w.notice='Desert scrub planted; grows faster near water.';
   return '';
  }
+ if(tool==='farm'&&p.y===elevation(p.x,p.z)){
+  // Ground food plots sow directly into natural soil (free, no masonry box); rooftop gardens still build a planter frame.
+  const moist=isRiverFertile(p)&&effectiveStreamFlow(w)>0?1:0;
+  w.blocks=[...w.blocks,{...p,kind:'farm',facing,site:false}];
+  w.facilities[key(p)]={...facility(),growth:.05,moisture:moist};
+  pruneTrails(w);
+  w.notice=moist?'Crops sown in moist riverbank soil.':'Crops sown; keep moist with a nearby cistern, aqueduct, or riverbank.';
+  return '';
+ }
  w.blocks=[...w.blocks,{...p,kind:tool,facing,site:true}];w.sites[key(p)]={delivered:0,deliveredByGood:{},progress:0,priority:false};return '';
 }
 export function siteMaterialsReady(kind:Kind,site:Site){
@@ -476,7 +485,7 @@ export const reach=(w:World,b:Block)=>{
  const n=nav(w),doors=n.door.get(key(b))??[];
  if(!doors.length)return false;
  if(b.site)return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_CONSTRUCTION_RANGE);
- if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_GATHER_RANGE);
+ if(isNaturalPatch(b.kind)||b.kind==='intake'||b.kind==='rack'||b.kind==='cistern')return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_GATHER_RANGE);
  if(b.kind==='stairs'||b.kind==='deck'||b.kind==='pillar'||b.kind==='bridge'||b.kind==='aqueduct'||b.kind==='windmill'||b.kind==='shaft'||b.kind==='pump'||b.kind==='windcatcher'||b.kind==='awning'||b.kind==='heat')return true;
  return doors.some(p=>n.paved.has(key(p)));
 };
@@ -625,10 +634,7 @@ export function hasSolarHeat(w:World,b:Block){
  const p=phase(w);
  if(p===3)return false;
  const bs=complete(w);
- return sides(b).some(s=>{
-  const m=lookup(bs,s);
-  return !!m&&!m.site&&m.kind==='mirror'&&m.y===b.y&&lit(bs,m,p,.6);
- });
+ return bs.some(m=>!m.site&&m.kind==='mirror'&&Math.abs(m.y-b.y)<=1&&Math.abs(m.x-b.x)+Math.abs(m.z-b.z)<=2&&lit(bs,m,p,.6));
 }
 export function kilnFuelPlan(w:World,b:Block,f:Facility):{source:'solar'|'charcoal'|'fuel'|'none',burnTime:number,label:string}{
  if(hasSolarHeat(w,b))return {source:'solar',burnTime:b.kind==='glazer'?5.5:5,label:'Solar heat (0 fuel · 5.0s)'};
@@ -1325,13 +1331,14 @@ export function tick(w:World,dt:number){
    f.growth=Math.min(1,(f.growth??1)+dt*(nearWater?1.6:1)/18);
   }
   if(isCrop(b.kind)){
+   if(isRiverFertile(b)&&effectiveStreamFlow(w)>0)f.moisture=Math.max(f.moisture??0,.85);
    if((f.growth??0)<1&&(f.moisture??0)<=0)irrigatePlot(w,b);
    if(sun&&(f.moisture??0)>0){
     const direct=lit(bs,b,p,.19);
     if((f.growth??0)<1){
      const baseDays=b.kind==='orchard'?20:11;
      f.growth=Math.min(1,(f.growth??0)+dt*(direct?1:.55)*cropScale/baseDays);
-     f.moisture=Math.max(0,(f.moisture??0)-dt*(direct?1:.6)*FARM_DRY_RATE);
+     if(!(isRiverFertile(b)&&effectiveStreamFlow(w)>0))f.moisture=Math.max(0,(f.moisture??0)-dt*(direct?1:.6)*FARM_DRY_RATE);
     }
    }
   }
@@ -1350,8 +1357,8 @@ export function tick(w:World,dt:number){
   }
   if(isHousing(b.kind)||b.kind==='heat'){
    const charged=sun&&lit(bs,b,p);
-   const peri=isHousing(b.kind)?new Set(adjacentPerimeter(b).map(key)):null;
-   const adjacent=peri?bs.filter(n=>n.kind==='heat'&&peri.has(key(n))):[];
+   const cells=isHousing(b.kind)?baseCells(b):[];
+   const adjacent=isHousing(b.kind)?bs.filter(n=>n.kind==='heat'&&cells.some(c=>Math.abs(n.x-c.x)+Math.abs(n.z-c.z)<=2&&Math.abs(n.y-c.y)<=1)):[];
    const buffer=adjacent.some(n=>w.facilities[key(n)].heat>=16);
    const change=(charged?(b.kind==='heat'?4.3:2.2)*chargeScale:0)-(b.kind==='heat'?.58:!sun&&buffer?.33:!sun?nightLoss:.46);
    f.heat=Math.max(0,Math.min(b.kind==='heat'?130:75,f.heat+change*dt));
@@ -1484,9 +1491,9 @@ export const buildingStatus=(w:World,b:Block)=>{
   return pDesc+pri;
  }
  if(b.kind==='mirror'){
-  const p=phase(w),sunlit=p!==3&&lit(complete(w),b,p,.6);
-  const nearKiln=sides(b).some(s=>{const n=lookup(complete(w),s);return !!n&&(n.kind==='kiln'||n.kind==='glazer');});
-  return sunlit?(nearKiln?'Focusing direct sunlight · zero-fuel kiln heat active':'In sun · place beside a kiln to supply solar heat'):p===3?'Night · kiln falls back to charcoal or brushwood':'Shaded · kiln falls back to charcoal or brushwood';
+  const p=phase(w),bs=complete(w),sunlit=p!==3&&lit(bs,b,p,.6);
+  const nearKiln=bs.some(n=>(n.kind==='kiln'||n.kind==='glazer')&&Math.abs(n.y-b.y)<=1&&Math.abs(n.x-b.x)+Math.abs(n.z-b.z)<=2);
+  return sunlit?(nearKiln?'Focusing direct sunlight · zero-fuel kiln heat active (2-tile reach)':'In sun · place within 2 tiles of a kiln to supply solar heat'):p===3?'Night · kiln falls back to charcoal or brushwood':'Shaded · kiln falls back to charcoal or brushwood';
  }
  if(b.kind==='depot')return `${depotUsed(f)} / ${depotCapacity(f)} capacity · ${f.stock.brick} bricks · ${f.stock.food} food in store`;
  if(b.kind==='cistern'){
@@ -1503,9 +1510,9 @@ export const buildingStatus=(w:World,b:Block)=>{
  if(b.kind==='intake')return `${intakeSummary(w,f)}${f.stock.water>0?` · ${f.stock.water} ready to haul`:''}${pri}`;
  if(b.kind==='heat'){
   const bs=complete(w),p=phase(w),charging=p!==3&&lit(bs,b,p);
-  const homeNearby=bs.some(n=>isHousing(n.kind)&&adjacentPerimeter(n).some(c=>key(c)===id));
+  const homeNearby=bs.some(n=>isHousing(n.kind)&&baseCells(n).some(c=>Math.abs(b.x-c.x)+Math.abs(b.z-c.z)<=2&&Math.abs(b.y-c.y)<=1));
   const state=charging?'Charging in sun':p===3?(f.heat>=16?'Radiating stored heat':'Cool'):'Shaded (not charging)';
-  const buf=homeNearby?(f.heat>=16?'buffering adjacent home':'too cool to buffer home'):'place beside a room to buffer nights';
+  const buf=homeNearby?(f.heat>=16?'buffering homes within 2 tiles':'too cool to buffer home'):'place within 2 tiles of homes to buffer nights';
   return `${Math.round(f.heat)} / 130 warmth · ${state} · ${buf}`;
  }
  if(b.kind==='windcatcher'){
@@ -1531,6 +1538,7 @@ export const buildingStatus=(w:World,b:Block)=>{
    if(waterStored(w,true)>0&&waterStored(w,true)<=w.waterReserve)return `${tag}Dry soil · drinking water reserve active${pri}`;
    return `${tag}Dry soil · waiting for water in nearby cistern${pri}`;
   }
+  if(isRiverFertile(b)&&effectiveStreamFlow(w)>0)return `${tag}Naturally fertile riverbank · Crop growth ${Math.round((f.growth??0)*100)}%${pri}`;
   return `${tag}Irrigated (${Math.round((f.moisture??0)*100)}% soil) · Crop growth ${Math.round((f.growth??0)*100)}%${pri}`;
  }
  if(b.kind==='brush'){
