@@ -80,8 +80,8 @@ test('unlimited materials allow both ground rooms and a high stack without a bud
 });
 test('free build can remove or add all production buildings without breaking the forecast',()=>{
  assert.deepEqual(report([]),{kiln:[false,false,false,false],cool:false,upper:false,pass:false,active:[0,0,0,0],shaded:0});
- const b:Block={x:0,y:0,z:0,kind:'kiln'};assert.equal(validation([],b,'kiln',Infinity,1),'');
- assert.equal(report([b,{...b,z:2}]).active[2],2);
+ const b:Block={x:2,y:0,z:1,kind:'kiln'};assert.equal(validation([],b,'kiln',Infinity,1),'');
+ assert.equal(report([b,{...b,z:5}]).active[2],2);
 });
 test('rotation applies to all constructible types and legacy models keep their original facing',()=>{
  for(const kind of ['room','awning','nursery','kiln','stairs'] as const){
@@ -99,7 +99,7 @@ test('colony growth needs both reachable housing and afternoon shade',()=>{
  assert.equal(colony([...initial,west,stairs],11).arrivals,1);
 });
 test('firing scales with sunlight and available kiln staff',()=>{
- const bs:Block[]=[{x:0,y:0,z:0,kind:'kiln'},{x:0,y:0,z:2,kind:'kiln'}];
+ const bs:Block[]=[{x:2,y:0,z:1,kind:'kiln'},{x:2,y:0,z:5,kind:'kiln'}];
  assert.equal(colony(bs,1).working[1],0);
  assert.equal(colony(bs,2).working[1],1);
  assert.equal(colony(bs,4).working[1],2);
@@ -128,8 +128,8 @@ test('rotated multi-tile and multi-height buildings share occupied cells, roof h
    assert.equal(ground([hall],{x:r.x,y:1,z:r.z}),false);
   }
  }
- // Uneven ground rejection: at (20, 0, 5) facing 2, second tile is (21, 0, 5) whose elevation is 1 (cliff)!
- assert.match(validation([],{x:20,y:0,z:5},'hall',20,2),/Solid terrain/);
+ // Uneven ground rejection: at (40, 0, 5) facing 2, second tile is (41, 0, 5) whose elevation is 1 (cliff)!
+ assert.match(validation([],{x:40,y:0,z:5},'hall',20,2),/Solid terrain/);
  // Adjacent structure collision: a room at (7, 0, 5) collides with hall at (6, 0, 5) facing 2, but NOT facing 0 (extends west to (5,0,5)).
  const neighbor:Block={x:7,y:0,z:5,kind:'room',facing:2};
  assert.match(validation([neighbor],{x:6,y:0,z:5},'hall',20,2),/already occupies/);
@@ -194,8 +194,8 @@ test('pillars, cantilever bridge spans, ledge crossing, access beneath, and load
 test('aqueducts require support, reject uphill flow, and preview gravity flow paths',()=>{
  // Unsupported floating aqueduct rejected.
  assert.match(validation([],{x:5,y:1,z:5},'aqueduct',10,1),/solid ground|flat roof/);
- // Uphill into higher eastern cliff at (21, 1, 5) from (20, 0, 5) facing East (1) rejected!
- assert.match(validation([],{x:20,y:0,z:5},'aqueduct',10,1),/uphill/);
+ // Uphill into higher eastern cliff at (41, 1, 5) from (40, 0, 5) facing East (1) rejected!
+ assert.match(validation([],{x:40,y:0,z:5},'aqueduct',10,1),/uphill/);
  // Downhill/level channel from pillar at (5,0,5) -> (6,0,5) -> lower bench (6,-1,9) works and previews downstream flow!
  const p1:Block={x:5,y:0,z:5,kind:'pillar'},p2:Block={x:6,y:0,z:5,kind:'pillar'};
  const aq1:Block={x:5,y:1,z:5,kind:'aqueduct',facing:1},aq2:Block={x:6,y:1,z:5,kind:'aqueduct',facing:1};

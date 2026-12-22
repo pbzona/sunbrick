@@ -35,17 +35,19 @@ test('paths and foundations follow the land, not the old plane',()=>{
   assert.notEqual(validation([],{x,y:y-1,z},'room',9),'');
  }
  assert.equal(elevation(5,9),-1);
- assert.equal(elevation(27,5),2);
+ assert.equal(elevation(49,5),2);
 });
 
 test('a sandstone face blocks low sun on the bench below',()=>{
  assert.equal(lit([],{x:5,y:-1,z:9},2,.28),true);
- assert.equal(lit([],{x:20,y:0,z:5},0,.07),false);
- assert.equal(lit([],{x:21,y:1,z:5},2,.28),true);
+ assert.equal(lit([],{x:40,y:0,z:5},0,.07),false);
+ assert.equal(lit([],{x:41,y:1,z:5},2,.28),true);
 });
 
-test('a stair can be built from above, then bricks can reach a building below',()=>{
+test('a stair can be built from above, then mudbricks can reach a building below',()=>{
  const w=newWorld(),stair={x:5,y:-1,z:9},room={x:4,y:-1,z:9};
+ const depot=w.blocks.find(b=>b.kind==='depot')!;
+ w.facilities[key(depot)].stock.green=24;
  assert.ok(!paths(w.blocks).has(key(stair)));
  assert.equal(addSite(w,stair,'stairs',0),'');
  assert.equal(addSite(w,room,'room',2),'');
@@ -57,11 +59,11 @@ test('a stair can be built from above, then bricks can reach a building below',(
 });
 
 test('one flight connects neighbors a level above without allowing a gecko through the next cliff',()=>{
- const flight:Block={x:20,y:0,z:5,kind:'stairs',facing:1};
- assert.ok(!paths([]).has('21,1,5'));
- assert.ok(paths([flight]).has('21,1,5'));
- assert.ok(!paths([flight]).has('26,2,5'));
- assert.ok(paths([flight,{x:25,y:1,z:5,kind:'stairs',facing:1}]).has('26,2,5'));
+ const flight:Block={x:40,y:0,z:5,kind:'stairs',facing:1};
+ assert.ok(!paths([]).has('41,1,5'));
+ assert.ok(paths([flight]).has('41,1,5'));
+ assert.ok(!paths([flight]).has('48,2,5'));
+ assert.ok(paths([flight,{x:47,y:1,z:5,kind:'stairs',facing:1}]).has('48,2,5'));
 });
 
 test('the stream lies above its bed and below both banks',()=>{
@@ -99,8 +101,8 @@ test('cutaway filters higher floors and negative levels without changing simulat
 });
 
 test('expanded canyon deepens to -3, rises to +3, replaces fixed +4 ceiling with map-aware bounds, and connects extremes by continuous stairs',()=>{
- assert.equal(W,34,'large playable canyon width');
- assert.equal(H,24,'large playable canyon depth');
+ assert.equal(W,64,'large Timberborn-scale playable canyon width');
+ assert.equal(H,64,'large Timberborn-scale playable canyon depth');
  assert.equal(MIN,-3,'playable canyon riverbed reaches -3');
  assert.equal(MAX_TERRAIN,3,'taller eastern cliff reaches +3');
  assert.ok(MAX>4,'map-aware ceiling exceeds old fixed +4 cap');
@@ -108,31 +110,31 @@ test('expanded canyon deepens to -3, rises to +3, replaces fixed +4 ceiling with
  assert.equal(isRiverTile(10,13),true);
  assert.equal(isStreamBank(3,-2,12),true,'starter intake bank directly borders playable river tile (3,13)');
  assert.ok(WATER_LEVEL>-3&&WATER_LEVEL<-2,'water surface fills the -3 channel right below the -2 riverbank');
- assert.equal(elevation(31,2),3);
- // Taller +3 cliff allows stacking above old +4 limit up to map-aware maxBuildLevel(31,2)=8.
+ assert.equal(elevation(55,5),3);
+ // Taller +3 cliff allows stacking above old +4 limit up to map-aware maxBuildLevel(55,5)=8.
  const tower:Block[]=[];
- for(let y=3;y<=7;y++)tower.push({x:31,y,z:2,kind:'room'});
- assert.equal(validation(tower,{x:31,y:8,z:2},'room',10),'','can build up to map-aware ceiling level 8 on +3 cliff');
- tower.push({x:31,y:8,z:2,kind:'room'});
- assert.match(validation(tower,{x:31,y:9,z:2},'room',10),/build limit/);
+ for(let y=3;y<=7;y++)tower.push({x:55,y,z:5,kind:'room'});
+ assert.equal(validation(tower,{x:55,y:8,z:5},'room',10),'','can build up to map-aware ceiling level 8 on +3 cliff');
+ tower.push({x:55,y:8,z:5,kind:'room'});
+ assert.match(validation(tower,{x:55,y:9,z:5},'room',10),/build limit/);
  // Lower -3 riverbed enforces its own local map-aware ceiling (maxBuildLevel(10,13)=2).
  assert.equal(maxBuildLevel(10,13),2);
- // Taller +3 cliff casts morning shadow onto lower +2 terrace at (29, 2, 2).
- assert.equal(lit([],{x:29,y:2,z:2},0,.25),false,'+3 eastern cliff casts morning shadow onto +2 ledge');
+ // Taller +3 cliff casts morning shadow onto lower +2 terrace at (53, 2, 5).
+ assert.equal(lit([],{x:53,y:2,z:5},0,.25),false,'+3 eastern cliff casts morning shadow onto +2 ledge');
  // Cutaway works across both extreme levels (-3 and +8).
  assert.equal(cutawayPickable({x:10,y:-3,z:13},-3),true,'deepest -3 riverbed is pickable in cutaway');
- assert.equal(cutawayPickable({x:31,y:8,z:2},8),true,'highest +8 build layer is pickable in cutaway');
- // Continuous stair route from riverbank (6,-2,12) through -1 -> 0 -> +1 -> +2 -> tallest +3 cliff (31,3,4)!
+ assert.equal(cutawayPickable({x:55,y:8,z:5},8),true,'highest +8 build layer is pickable in cutaway');
+ // Continuous stair route from riverbank (6,-2,12) through -1 -> 0 -> +1 -> +2 -> tallest +3 cliff (54,3,5)!
  const cleanRoute:Block[]=[
   {x:6,y:-1,z:9,kind:'stairs',facing:0},   // 0 -> -1: (6,0,8) <-> (6,-1,10)
   {x:6,y:-2,z:11,kind:'stairs',facing:0},  // -1 -> -2: (6,-1,10) <-> (6,-2,12)
-  {x:20,y:0,z:4,kind:'stairs',facing:1},   // 0 -> +1: (19,0,4) <-> (21,1,4)
-  {x:25,y:1,z:4,kind:'stairs',facing:1},   // +1 -> +2: (24,1,4) <-> (26,2,4)
-  {x:29,y:2,z:4,kind:'stairs',facing:1},   // +2 -> +3: (28,2,4) <-> (30,3,4)
+  {x:40,y:0,z:5,kind:'stairs',facing:1},   // 0 -> +1: (39,0,5) <-> (41,1,5)
+  {x:47,y:1,z:5,kind:'stairs',facing:1},   // +1 -> +2: (46,1,5) <-> (48,2,5)
+  {x:53,y:2,z:5,kind:'stairs',facing:1},   // +2 -> +3: (52,2,5) <-> (54,3,5)
  ];
  const reached=paths(cleanRoute);
  assert.ok(reached.has(key({x:6,y:-2,z:12})),'continuous stair route reaches lower -2 riverbank');
- assert.ok(reached.has(key({x:30,y:3,z:4})),'continuous stair route reaches tallest +3 eastern cliff');
+ assert.ok(reached.has(key({x:54,y:3,z:5})),'continuous stair route reaches tallest +3 eastern cliff');
 });
 
 test('all starting maps have valid terrain, riverbanks, reachable Colony Centers, and persist mapId across reload',()=>{

@@ -12,7 +12,7 @@ export const simRateForSpeed=(speed:number)=>SPEED_RATES[speed]??Math.max(0,spee
 export const realSecondsPerDay=(speed:number)=>{const r=simRateForSpeed(speed);return r>0?DAY_SECONDS/r:Infinity;};
 export const BATCH=4, MAX_POP=18;
 export const INTAKE_CAPACITY=16, INTAKE_START_SUPPLY=12, INTAKE_DRAW=4, INTAKE_REFILL_RATE=.5;
-export const CISTERN_CAPACITY=24, WATER_PER_GECKO_DAY=1;
+export const CISTERN_CAPACITY=48, WATER_PER_GECKO_DAY=1;
 export const AQUEDUCT_CAPACITY=4, AQUEDUCT_FLOW_RATE=1.2;
 export const CISTERN_SUN_SENSOR=.28, CISTERN_EVAP_SUN=.04, CISTERN_EVAP_SHADE=.01;
 export const DRINK_RATION=1, DRINK_RESTORE=52, THIRST_SEEK_THRESHOLD=48;
@@ -21,11 +21,11 @@ export const IRRIGATION_COST=1, FARM_DRY_RATE=1/18;
 const BINS=32;
 export const DEPOT_GOODS=['brick','glazed','food','clay','fuel','charcoal','green'] as const;
 export type DepotGood=typeof DEPOT_GOODS[number];
-export const DEPOT_CAPACITY=80;
+export const DEPOT_CAPACITY=160;
 export const DEFAULT_DEPOT_TARGETS:Record<DepotGood,number>={brick:32,glazed:12,food:28,clay:8,fuel:6,charcoal:8,green:8};
 export type Facility={stock:Stock,drying:number, firing:number, heat:number, growth?:number, moisture?:number, supply?:number, paused?:boolean, priority?:boolean, staffCap?:number, accepts?:Partial<Record<DepotGood,boolean>>, targets?:Partial<Record<DepotGood,number>>, capacity?:number};
 export type Site={delivered:number,deliveredByGood:Partial<Record<BuildMaterial,number>>,progress:number,priority:boolean};
-export const ROOM_BEDS=6, COURTYARD_BEDS=10, HALL_BEDS=14, DEFAULT_SHIFT_HOURS=14;
+export const ROOM_BEDS=6, COURTYARD_BEDS=18, HALL_BEDS=14, DEFAULT_SHIFT_HOURS=14;
 export const isHousing=(kind:Kind)=>kind==='room'||kind==='hall'||kind==='courtyard';
 export const bedsForBlock=(b:Pick<Block,'kind'>)=>b.kind==='hall'?HALL_BEDS:b.kind==='courtyard'?COURTYARD_BEDS:b.kind==='room'?ROOM_BEDS:0;
 export const ROLES=['farmer','gatherer','kiln','builder','hauler'] as const;
@@ -152,7 +152,7 @@ export function newWorld(mapId:MapId='canyon-terraces'):World{
  const candidates:Pos[]=[hubDoor,...sides(hubDoor),...sides(hubBlock)].filter(p=>walkable(blocks,p));
  const starterSpawns=Array.from({length:6},(_,i)=>candidates[i%candidates.length]??hubDoor);
  const w:World={mapId:def.id,blocks,trails:{[key(hubDoor)]:hubDoor},trailVersion:0,facilities:{},sites:{},agents:starterSpawns.map((p,i)=>createAgent(i,p,4+i)),nextAgentId:starterSpawns.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:`${def.name}: Colony Center established on open canyon stone. Lay paths from the entrance, reach the river, and build your settlement.`,produced:0,delivered:0};
- for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:28,water:18,brick:18,green:8}:{}),growth:b.kind==='brush'?1:undefined};
+ for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:28,water:18,green:14,brick:12}:{}),growth:b.kind==='brush'?1:undefined};
  assignHomes(w);
  return w;
 }
@@ -160,28 +160,31 @@ export function newWorld(mapId:MapId='canyon-terraces'):World{
 export function newEstablishedWorld():World{
  setActiveMap('canyon-terraces');
  const blocks:Block[]=[
-  {...pos(5,0,5),kind:'room',facing:2}, {...pos(6,0,7),kind:'depot',facing:2,fixed:true},
-  {...pos(7,0,7),kind:'cistern',facing:2},
-  {...pos(2,0,5),kind:'pit',fixed:true}, {...pos(9,0,5),kind:'brush',fixed:true},
-  {...pos(3,0,4),kind:'rack'}, {...pos(6,0,4),kind:'kiln',facing:2},
-  {...pos(8,0,7),kind:'farm'},{...pos(9,0,7),kind:'farm'},
+  {...pos(5,0,5),kind:'room',facing:2},
+  {...pos(6,0,6),kind:'depot',facing:2,fixed:true},     // 2×2: (6..7, 0, 6..7), doorway (6,0,8)
+  {...pos(9,0,6),kind:'cistern',facing:2},              // 2×2: (9..10, 0, 6..7)
+  {...pos(2,0,5),kind:'pit',fixed:true},
+  {...pos(10,0,3),kind:'brush',fixed:true},
+  {...pos(2,0,4),kind:'rack',facing:2},                 // 2×1: (2..3, 0, 4)
+  {...pos(6,0,3),kind:'kiln',facing:2},                 // 2×2×2: (6..7, 0..1, 3..4), doorway (6,0,5)
+  {...pos(11,0,6),kind:'farm'},{...pos(11,0,7),kind:'farm'},
   {...pos(3,0,2),kind:'deck'},{...pos(2,0,3),kind:'deck'},{...pos(3,0,3),kind:'deck'},
   {...pos(3,0,1),kind:'stairs',facing:2},
   {...pos(1,-1,10),kind:'stairs',facing:0},{...pos(1,-2,11),kind:'deck'},{...pos(2,-2,11),kind:'stairs',facing:3},
-  {...pos(3,-2,12),kind:'intake',facing:2,fixed:true},
+  {...pos(3,-2,12),kind:'intake',facing:2,fixed:true},  // 2×1: (3..4, -2, 12) facing S into river z=13
  ];
  const starterTrail=[
-  // Colony Center & eastern supply street (depot doorway, cistern, starting farms)
-  pos(5,0,8),pos(6,0,8),pos(7,0,8),pos(8,0,8),pos(9,0,8),
-  // Central avenue (starting room doorway, kiln doorway, brushwood spur)
-  pos(5,0,7),pos(5,0,6),pos(4,0,6),pos(6,0,6),pos(6,0,5),pos(7,0,5),pos(8,0,5),
+  // Colony Center & eastern supply street (depot doorway (6,0,8), cistern (9..10,6..7), starting farms (11,6..7))
+  pos(5,0,8),pos(6,0,8),pos(7,0,8),pos(8,0,8),pos(9,0,8),pos(10,0,8),pos(11,0,8),pos(12,0,8),pos(12,0,7),pos(12,0,6),
+  // Central avenue (starting room doorway (5,0,6), kiln doorway (6,0,5), eastern lane & brushwood spur)
+  pos(5,0,7),pos(5,0,6),pos(4,0,6),pos(4,0,5),pos(6,0,5),pos(7,0,5),pos(8,0,5),pos(8,0,6),pos(8,0,7),pos(8,0,4),pos(9,0,4),pos(9,0,3),
   // Western workshop spur (rack & clay bank)
-  pos(3,0,6),pos(3,0,5),
+  pos(3,0,6),pos(3,0,5),pos(2,0,5),
   // South-west stair switchback to the canyon stream intake
   pos(4,0,8),pos(3,0,8),pos(2,0,8),pos(1,0,8),pos(1,0,9),
   pos(1,-1,11),pos(3,-2,11),
  ];
- const starterPos=[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]];
+ const starterPos=[[5,8],[4,8],[6,8],[7,8],[5,7],[4,6]];
  const w:World={mapId:'canyon-terraces',blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z),4+i)),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
  for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'||b.kind==='brush'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
  assignHomes(w);
@@ -411,7 +414,8 @@ export function siteMaterialsReady(kind:Kind,site:Site){
 }
 export function formatMaterialCost(kind:Kind){
  const labels:Record<BuildMaterial,string>={green:'mudbrick',brick:'brick',glazed:'glazed'};
- return buildMaterials(kind).map(([g,n])=>`${n} ${labels[g]}`).join(' + ');
+ const parts=buildMaterials(kind).map(([g,n])=>`${n} ${labels[g]}`);
+ return parts.length?parts.join(' + '):'Free';
 }
 const mapCache=new WeakMap<Block[],Nav>();
 type Nav={trailVersion:number,reachable:Map<string,Pos>,edges:Map<string,Pos[]>,door:Map<string,Pos[]>,paved:Set<string>,pavedDist:Map<string,number>,byKey:Map<string,Block>};
@@ -634,8 +638,8 @@ function reserves(w:World){const from:Record<string,number>={},to:Record<string,
 export function hasSolarHeat(w:World,b:Block){
  const p=phase(w);
  if(p===3)return false;
- const bs=complete(w);
- return bs.some(m=>!m.site&&m.kind==='mirror'&&Math.abs(m.y-b.y)<=1&&Math.abs(m.x-b.x)+Math.abs(m.z-b.z)<=2&&lit(bs,m,p,.6));
+ const bs=complete(w),cells=baseCells(b);
+ return bs.some(m=>!m.site&&m.kind==='mirror'&&cells.some(c=>Math.abs(m.y-c.y)<=1&&Math.abs(m.x-c.x)+Math.abs(m.z-c.z)<=2)&&lit(bs,m,p,.6));
 }
 export function kilnFuelPlan(w:World,b:Block,f:Facility):{source:'solar'|'charcoal'|'fuel'|'none',burnTime:number,label:string}{
  if(hasSolarHeat(w,b))return {source:'solar',burnTime:b.kind==='glazer'?5.5:5,label:'Solar heat (0 fuel · 5.0s)'};
@@ -659,11 +663,14 @@ export const powerDemand=(b:Block,f?:Facility)=>{
 export type PowerNetwork={id:number,nodes:Block[],keys:Set<string>,supply:number,demand:number,available:number,shortfall:number,ok:boolean};
 export function powerNetworks(w:World):PowerNetwork[]{
  const nodes=complete(w).filter(b=>isPowerNode(b.kind));
- const byKey=new Map(nodes.map(b=>[key(b),b]));
+ const byCell=new Map<string,Block>();
+ for(const b of nodes)for(const c of occupiedCells(b))byCell.set(key(c),b);
  const visited=new Set<string>(),nets:PowerNetwork[]=[];
  const neighbors=(b:Block)=>{
-  const out:Block[]=[];
-  for(const s of [...sides(b),up(b,1),up(b,-1)]){const n=byKey.get(key(s));if(n)out.push(n);}
+  const out:Block[]=[],seen=new Set<string>([key(b)]);
+  const add=(p:Pos)=>{const n=byCell.get(key(p));if(n&&!seen.has(key(n))){seen.add(key(n));out.push(n);}};
+  for(const p of adjacentPerimeter(b))add(p);
+  for(const c of occupiedCells(b)){add(up(c,1));add(up(c,-1));}
   return out;
  };
  for(const start of nodes){
@@ -865,7 +872,7 @@ function finishWork(w:World,id:string){
   if(drawn>0){f.supply=Math.max(0,(f.supply??0)-drawn);f.stock.water+=drawn;}
  }
  if(b.kind==='farm'){f.stock.food+=4;f.growth=0;}
- if(b.kind==='orchard'){f.stock.food+=8;f.growth=0;}
+ if(b.kind==='orchard'){f.stock.food+=12;f.growth=0;}
  if(b.kind==='rack'&&canWork(w,b,f)){f.stock.clay-=BATCH;f.drying=.001;}
  if(b.kind==='mill'&&canWork(w,b,f)){f.stock.clay-=BATCH;f.firing=3;}
  if(b.kind==='charburner'&&canWork(w,b,f)){f.stock.fuel-=2;f.firing=5;}
@@ -1199,7 +1206,8 @@ export function irrigatePlot(w:World,plot:Block){
  const f=w.facilities[key(plot)];if(!f||(f.moisture??0)>0)return false;
  const surplus=waterStored(w,true)-Math.max(0,w.waterReserve);
  if(surplus<IRRIGATION_COST)return false;
- const candidates=irrigationSources(complete(w),plot).filter(c=>reach(w,c)&&(w.facilities[key(c)]?.stock.water??0)>=IRRIGATION_COST);
+ const bs=complete(w),cells=baseCells(plot);
+ const candidates=bs.filter(c=>!c.site&&c.kind==='cistern'&&reach(w,c)&&(w.facilities[key(c)]?.stock.water??0)>=IRRIGATION_COST&&cells.some(pc=>baseCells(c).some(tc=>Math.abs(tc.y-pc.y)<=1&&Math.abs(tc.x-pc.x)+Math.abs(tc.z-pc.z)<=IRRIGATION_RANGE)));
  candidates.sort((a,b)=>(Math.abs(a.x-plot.x)+Math.abs(a.z-plot.z))-(Math.abs(b.x-plot.x)+Math.abs(b.z-plot.z)));
  const source=candidates[0];if(!source)return false;
  w.facilities[key(source)].stock.water-=IRRIGATION_COST;
@@ -1220,18 +1228,18 @@ export function cisternDailyEvap(w:World,b:Block){
  return hours.reduce((sum,h,i)=>sum+cisternEvapRate(w,b,i)*h*HOUR,0);
 }
 export function pumpLinks(w:World,b:Block){
- const bs=complete(w),byKey=new Map(bs.map(x=>[key(x),x]));
+ const bs=complete(w);
  let source:Block|null=null;
  for(const s of sides(b)){
-  const cand=byKey.get(key(s))??byKey.get(key(up(s,-1)));
+  const cand=lookup(bs,s)??lookup(bs,up(s,-1));
   if(cand&&(cand.kind==='intake'||cand.kind==='cistern'||cand.kind==='aqueduct')){source=cand;break;}
  }
  const dir=FACINGS[orientation(b)];
  let outlet:Block|null=null,lift=0;
  for(let dy=1;dy<=PUMP_MAX_LIFT;dy++){
-  const ahead=byKey.get(key({x:b.x+dir.dx,y:b.y+dy,z:b.z+dir.dz}));
+  const ahead=lookup(bs,{x:b.x+dir.dx,y:b.y+dy,z:b.z+dir.dz});
   if(ahead&&(ahead.kind==='aqueduct'||ahead.kind==='cistern')){outlet=ahead;lift=dy;break;}
-  const above=byKey.get(key(up(b,dy)));
+  const above=lookup(bs,up(b,dy));
   if(above&&(above.kind==='aqueduct'||above.kind==='cistern')){outlet=above;lift=dy;break;}
  }
  return {source,outlet,lift};
@@ -1332,7 +1340,7 @@ export function tick(w:World,dt:number){
    f.growth=Math.min(1,(f.growth??1)+dt*(nearWater?1.6:1)/18);
   }
   if(isCrop(b.kind)){
-   if(isRiverFertile(b)&&effectiveStreamFlow(w)>0)f.moisture=Math.max(f.moisture??0,.85);
+   if(baseCells(b).some(c=>isRiverFertile(c))&&effectiveStreamFlow(w)>0)f.moisture=Math.max(f.moisture??0,.85);
    if((f.growth??0)<1&&(f.moisture??0)<=0)irrigatePlot(w,b);
    if(sun&&(f.moisture??0)>0){
     const direct=lit(bs,b,p,.19);

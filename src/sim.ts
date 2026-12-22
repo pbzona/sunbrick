@@ -14,9 +14,9 @@ export function rotateOffset(lx:number,lz:number,facing:Facing):[number,number]{
  return facing===2?[lx,lz]:facing===1?[lz,-lx]:facing===0?[-lx,-lz]:[-lz,lx];
 }
 export function entranceTile(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos{
- const {dx,dz}=FACINGS[orientation(b)];
- const depth=META[b.kind]?.size?.[1]??1;
- return {x:b.x+dx*depth,y:b.y,z:b.z+dz*depth};
+ const [w,,d]=blockSize(b.kind);
+ const [dx,dz]=rotateOffset(Math.floor((w-1)/2),d,orientation(b));
+ return {x:b.x+dx,y:b.y,z:b.z+dz};
 }
 export const turn=(f:Facing,delta=1)=>((f+delta+4)%4) as Facing;
 const colLabel=(x:number)=>x<26?String.fromCharCode(65+x):String.fromCharCode(65+Math.floor(x/26)-1)+String.fromCharCode(65+(x%26));
@@ -28,35 +28,35 @@ export function landings(p:Pos,facing:Facing=0){
 }
 type MetaEntry={name:string,cost:number,roof:boolean,size?:readonly [number,number],levels?:number,materials:Partial<Record<BuildMaterial,number>>};
 export const META:Record<Kind,MetaEntry>={
- room:{name:'Terrace room',cost:4,roof:true,materials:{brick:4}},
+ room:{name:'Terrace room',cost:4,roof:true,materials:{green:4}},
  hall:{name:'Terrace hall',cost:10,roof:true,size:[2,1],levels:2,materials:{brick:8,green:2}},
- courtyard:{name:'Courtyard home',cost:10,roof:true,size:[2,2],levels:1,materials:{brick:8,glazed:2}},
- windcatcher:{name:'Windcatcher',cost:5,roof:false,levels:2,materials:{brick:3,glazed:2}},
- stairs:{name:'Stairs',cost:2,roof:false,materials:{brick:2}},
+ courtyard:{name:'Courtyard villa',cost:12,roof:true,size:[3,3],levels:1,materials:{brick:8,glazed:4}},
+ windcatcher:{name:'Windcatcher',cost:5,roof:false,levels:3,materials:{brick:3,glazed:2}},
+ stairs:{name:'Stairs',cost:2,roof:false,materials:{green:2}},
  awning:{name:'Shade sail',cost:2,roof:false,materials:{green:2}},
- kiln:{name:'Sun kiln',cost:6,roof:true,materials:{green:6}},
- glazer:{name:'Glaze kiln',cost:6,roof:true,materials:{green:2,brick:4}},
- charburner:{name:'Charcoal clamp',cost:4,roof:false,materials:{green:2,brick:2}},
+ kiln:{name:'Sun kiln',cost:4,roof:true,size:[2,2],levels:2,materials:{green:4}},
+ glazer:{name:'Glaze kiln',cost:6,roof:true,size:[2,2],levels:2,materials:{green:2,brick:4}},
+ charburner:{name:'Charcoal clamp',cost:3,roof:false,size:[2,1],materials:{green:3}},
  mirror:{name:'Solar concentrator',cost:6,roof:false,materials:{brick:4,glazed:2}},
- windmill:{name:'Windmill',cost:6,roof:false,levels:2,materials:{brick:4,glazed:2}},
+ windmill:{name:'Windmill',cost:8,roof:false,size:[2,2],levels:3,materials:{brick:6,glazed:2}},
  shaft:{name:'Drive shaft',cost:1,roof:false,materials:{brick:1}},
- mill:{name:'Brick press',cost:5,roof:false,materials:{brick:4,glazed:1}},
- pump:{name:'Water pump',cost:6,roof:false,materials:{brick:4,glazed:2}},
- nursery:{name:'Nursery',cost:6,roof:true,materials:{brick:4,glazed:2}},
- rack:{name:'Drying rack',cost:3,roof:false,materials:{green:3}},
- depot:{name:'Storehouse',cost:5,roof:true,materials:{brick:5}},
+ mill:{name:'Brick press',cost:5,roof:false,size:[2,1],materials:{brick:4,glazed:1}},
+ pump:{name:'Water pump',cost:6,roof:false,levels:2,materials:{brick:4,glazed:2}},
+ nursery:{name:'Nursery',cost:6,roof:true,size:[2,1],materials:{brick:4,glazed:2}},
+ rack:{name:'Drying yard',cost:0,roof:false,size:[2,1],materials:{}},
+ depot:{name:'Storehouse',cost:4,roof:true,size:[2,2],materials:{green:4}},
  farm:{name:'Food plot',cost:2,roof:false,materials:{green:2}},
- orchard:{name:'Terraced orchard',cost:4,roof:false,materials:{green:2,brick:2}},
+ orchard:{name:'Terraced orchard',cost:4,roof:false,size:[2,2],materials:{green:2,brick:2}},
  pit:{name:'Clay bank',cost:0,roof:false,materials:{}},
  brush:{name:'Desert scrub',cost:0,roof:false,materials:{}},
  heat:{name:'Sun wall',cost:3,roof:true,materials:{brick:3}},
- deck:{name:'Terrace deck',cost:2,roof:true,materials:{brick:2}},
+ deck:{name:'Terrace deck',cost:2,roof:true,materials:{green:2}},
  pillar:{name:'Stone pillar',cost:2,roof:true,materials:{brick:2}},
  bridge:{name:'Bridge deck',cost:2,roof:true,materials:{brick:2}},
- intake:{name:'Stream intake',cost:3,roof:false,materials:{brick:3}},
- cistern:{name:'Cistern',cost:4,roof:false,materials:{brick:4}},
+ intake:{name:'Stream intake',cost:3,roof:false,size:[2,1],materials:{green:3}},
+ cistern:{name:'Cistern',cost:4,roof:false,size:[2,2],materials:{green:4}},
  aqueduct:{name:'Aqueduct',cost:2,roof:false,materials:{brick:2}},
- study:{name:'Survey study',cost:5,roof:true,materials:{green:2,brick:3}},
+ study:{name:'Survey study',cost:4,roof:true,size:[2,2],levels:2,materials:{green:4}},
 };
 export const buildMaterials=(kind:Kind)=>(Object.entries(META[kind].materials) as [BuildMaterial,number][]).filter(([,n])=>n>0);
 export const blockSize=(kind:Kind):[number,number,number]=>{const [w,d]=META[kind].size??[1,1];return [w,META[kind].levels??1,d];};
@@ -103,7 +103,7 @@ export const visibleBlocksAtCutaway=(bs:Block[],level:number)=>level===SURFACE?b
 export const cutawayPickable=(p:Pos,level:number)=>level===SURFACE?inBounds(p.x,p.z):inBounds(p.x,p.z)&&p.y===level&&p.y>=elevation(p.x,p.z);
 export const camp={x:5,y:0,z:8};
 export const hubTile=(bs:Block[]):Pos=>{const hub=bs.find(b=>b.fixed&&b.kind==='depot');return hub?entranceTile(hub):camp;};
-export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:5,y:0,z:3,kind:'kiln',fixed:true}];
+export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:6,y:0,z:3,kind:'kiln',fixed:true}];
 export const IRRIGATION_RANGE=3, RIVER_FERTILE_RANGE=3;
 export const isNaturalPatch=(kind?:Kind)=>kind==='farm'||kind==='orchard'||kind==='brush'||kind==='pit';
 export function isRiverFertile(p:Pos){
@@ -115,9 +115,9 @@ export function isRiverFertile(p:Pos){
  }
  return false;
 }
-export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&Math.abs(b.y-p.y)<=1&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=IRRIGATION_RANGE);
+export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&baseCells(b).some(c=>Math.abs(c.y-p.y)<=1&&Math.abs(c.x-p.x)+Math.abs(c.z-p.z)<=IRRIGATION_RANGE));
 export const isIrrigatedTile=(bs:Block[],p:Pos,riverFlowing=true)=>(riverFlowing&&isRiverFertile(p))||irrigationSources(bs,p).length>0;
-export const COOLING_RANGE=3;
+export const COOLING_RANGE=4;
 export const coolingSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='windcatcher'&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=COOLING_RANGE&&Math.abs(b.y-p.y)<=2);
 export const isCooledTile=(bs:Block[],p:Pos)=>coolingSources(bs,p).length>0;
 export function homeCoolingLevel(bs:Block[],home:Block):number{
@@ -128,12 +128,20 @@ export function homeCoolingLevel(bs:Block[],home:Block):number{
  const shadedCourt=isCourt&&cells.some(c=>!lit(bs,c,2,.6));
  return (isCourt?1:0)+(hasTower?1:0)+(shadedCourt?1:0);
 }
-export const lookup=(bs:Block[],p:Pos)=>bs.find(b=>{
- if(b.x===p.x&&b.y===p.y&&b.z===p.z)return true;
- const [w,h,d]=blockSize(b.kind);
- if(w===1&&h===1&&d===1)return false;
- return occupiedCells(b).some(c=>c.x===p.x&&c.y===p.y&&c.z===p.z);
-});
+const cellIndexCache=new WeakMap<Block[],{len:number,first:Block|undefined,last:Block|undefined,map:Map<string,Block>}>();
+function cellIndex(bs:Block[]){
+ const hit=cellIndexCache.get(bs);
+ if(hit&&hit.len===bs.length&&hit.first===bs[0]&&hit.last===bs[bs.length-1])return hit.map;
+ const map=new Map<string,Block>();
+ for(const b of bs){
+  const [w,h,d]=blockSize(b.kind);
+  if(w===1&&h===1&&d===1){map.set(key(b),b);continue;}
+  for(const c of occupiedCells(b))map.set(key(c),b);
+ }
+ cellIndexCache.set(bs,{len:bs.length,first:bs[0],last:bs[bs.length-1],map});
+ return map;
+}
+export const lookup=(bs:Block[],p:Pos)=>cellIndex(bs).get(key(p));
 export const ground=(bs:Block[],p:Pos)=>{
  if(!inBounds(p.x,p.z))return false;
  const e=elevation(p.x,p.z);
@@ -287,12 +295,12 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
   const aqErr=aqueductCheck(bs,p,facing);
   if(aqErr)return aqErr;
  }
- if(t==='orchard'&&p.y!==elevation(p.x,p.z))return 'Terraced orchards need deep terrace soil, not a rooftop.';
+ if(t==='orchard'&&base.some(c=>c.y!==elevation(c.x,c.z)))return 'Terraced orchards need level natural terrace soil, not a rooftop.';
  if(t==='brush'&&p.y!==elevation(p.x,p.z))return 'Plant desert scrub on natural canyon ground, not a rooftop.';
  if(t==='intake'){
-  if(!isStreamBank(p.x,p.y,p.z))return 'Place a stream intake on a riverbank tile directly beside the river.';
   const {dx,dz}=FACINGS[facing];
-  if(!isRiverTile(p.x+dx,p.z+dz))return 'Rotate the stream intake so its suction lift faces the river.';
+  if(base.some(c=>!isStreamBank(c.x,c.y,c.z)))return 'Place the 2-tile stream intake along a level riverbank directly beside the river.';
+  if(base.some(c=>!isRiverTile(c.x+dx,c.z+dz)))return 'Rotate the stream intake so both suction lifts face the river.';
  }
  if(t==='stairs'&&Object.values(landings(p,facing)).some(n=>n.x<0||n.x>=W||n.z<0||n.z>=H))return 'Turn the stairs: a landing would be off the grid.';
  if(bricks<META[t].cost)return `Not enough bricks: ${bricks} available, ${META[t].cost} needed. Reclaim or run the day.`;

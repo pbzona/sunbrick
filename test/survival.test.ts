@@ -113,8 +113,8 @@ test('preparation matters across five weather cycles: unattended loses populatio
  const unattended = simulateFiveCycles([], 0);
  const prepared = simulateFiveCycles([
   { atDay: 1, kind: 'heat', pos: { x: 4, y: 0, z: 5 }, facing: 2, note: 'buffer starting home overnight heat' },
-  { atDay: 2, kind: 'cistern', pos: { x: 7, y: 0, z: 6 }, facing: 2, note: 'double drinking & irrigation storage' },
-  { atDay: 3, kind: 'farm', pos: { x: 8, y: 0, z: 6 }, facing: 2, note: 'expand irrigated food production' },
+  { atDay: 1, kind: 'cistern', pos: { x: 12, y: 0, z: 6 }, facing: 2, note: 'double drinking & irrigation storage' },
+  { atDay: 5, kind: 'farm', pos: { x: 11, y: 0, z: 5 }, facing: 2, note: 'expand irrigated food production' },
  ], 12);
 
  // Both survive the opening grace period (through Cycle 1 mild cold snap).

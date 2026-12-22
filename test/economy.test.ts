@@ -36,7 +36,7 @@ test('queuing does not spend stock, and a new room needs delivered bricks and co
 test('with an empty store and no kiln, time cannot mint bricks',()=>{
  const w=newWorld(),depot=w.facilities[key(building(w,'depot'))];depot.stock.brick=0;
  assert.equal(remove(w,building(w,'kiln')),'');depot.stock.brick=0;
- const p={x:5,y:0,z:6};addSite(w,p,'room',2);run(w,210);
+ const p={x:5,y:0,z:6};addSite(w,p,'heat',2);run(w,210);
  assert.equal(w.produced,0);assert.equal(stock(w).brick,0);assert.equal(w.sites[key(p)].delivered,0);
 });
 
@@ -63,12 +63,12 @@ test('forecast and cold spell follow the colony clock; a warm wall buffers a hom
 });
 
 test('a pitched roof level plan without stairs is reported as unreachable',()=>{
- const w=newWorld(),home=building(w,'room'),p={...home,y:1};assert.equal(addSite(w,p,'rack',2),'');
+ const w=newWorld(),home=building(w,'room'),p={...home,y:1};assert.equal(addSite(w,p,'farm',2),'');
  const site=w.blocks.find(b=>key(b)===key(p))!;assert.equal(reach(w,site),false);assert.match(buildingStatus(w,site),/No walking route/);
 });
 
 test('cancelling a supplied plan returns its bricks without increasing lifetime production',()=>{
- const w=newWorld(),p={x:5,y:0,z:6};addSite(w,p,'room',2);
+ const w=newWorld(),p={x:5,y:0,z:6};addSite(w,p,'heat',2);
  for(let i=0;i<240&&!w.sites[key(p)].delivered;i++)tick(w,.125);
  const fed=w.sites[key(p)].delivered;assert.ok(fed>0);
  const before=stock(w).brick,produced=w.produced;assert.equal(remove(w,p),'');assert.equal(stock(w).brick,before+fed);assert.equal(w.produced,produced);
@@ -152,9 +152,9 @@ test('save and reload mid-haul preserves water stock, cargo, and basin supply wi
 
 test('stream intakes can only be placed on a riverbank facing the river',()=>{
  const w=newWorld();
- assert.match(addSite(w,{x:5,y:0,z:6},'intake',2),/riverbank/);
+ assert.match(addSite(w,{x:1,y:0,z:6},'intake',2),/riverbank/);
  assert.match(addSite(w,{x:5,y:-1,z:9},'intake',2),/riverbank/);
- assert.match(addSite(w,{x:6,y:-2,z:12},'intake',0),/faces the river/);
+ assert.match(addSite(w,{x:6,y:-2,z:12},'intake',0),/face the river/);
  assert.equal(addSite(w,{x:6,y:-2,z:12},'intake',2),'');
 });
 
@@ -178,7 +178,7 @@ test('cisterns accept deliveries up to capacity and never overflow when full',()
  assert.equal(waterStored(w),CISTERN_CAPACITY);
  assert.equal(waterCapacity(w),CISTERN_CAPACITY);
  assert.equal(waterDays(w),CISTERN_CAPACITY/w.agents.length);
- assert.match(buildingStatus(w,tank),/24 \/ 24 water · 4\.0 days at current demand/);
+ assert.match(buildingStatus(w,tank),/48 \/ 48 water · 8\.0 days at current demand/);
  // Extra time with flowing stream cannot push a full tank past capacity.
  for(let i=0;i<480;i++){
   tick(w,.125);
@@ -204,18 +204,18 @@ test('withdrawals only pull from reachable cisterns and ignore isolated tanks',(
  assert.equal(withdrawWater(w,20),7);
  assert.equal(w.facilities[id].stock.water,0);
  assert.equal(w.facilities[key(remote)].stock.water,18);
- // Now lose access to the remaining tank by walling off its four neighbors.
+ // Now lose access to the remaining 2×2 tank at (9..10,0,6..7) by walling off its entire perimeter.
  w.facilities[id].stock.water=9;
- // Replace eastern farm at (8,0,7) with a solid wall too since farms are now walkable natural patches.
- w.blocks=w.blocks.filter(b=>!(b.x===8&&b.y===0&&b.z===7));
- for(const [x,z] of [[7,6],[7,8],[8,7]]){
+ const perimeter=[[9,5],[10,5],[8,6],[8,7],[11,6],[11,7],[9,8],[10,8]];
+ w.blocks=w.blocks.filter(b=>!perimeter.some(([x,z])=>b.x===x&&b.y===0&&b.z===z));
+ for(const [x,z] of perimeter){
   if(!w.blocks.some(b=>b.x===x&&b.y===0&&b.z===z)){
    const wall:Block={x,y:0,z,kind:'room',facing:2};
    w.blocks=[...w.blocks,wall];
    w.facilities[key(wall)]={stock:blank(),drying:0,firing:0,heat:50};
   }
  }
- // All 4 sides of (7,0,7) are now solid walled structures -> tank at (7,0,7) is truly isolated!
+ // All perimeter sides of (9..10,0,6..7) are now solid walled structures -> tank is truly isolated!
  assert.equal(reach(w,tank),false);
  assert.equal(waterStored(w,true),0);
  assert.equal(waterCapacity(w,true),0);
@@ -223,15 +223,15 @@ test('withdrawals only pull from reachable cisterns and ignore isolated tanks',(
  assert.equal(withdrawWater(w,4),0);
  assert.equal(w.facilities[id].stock.water,9);
  assert.match(buildingStatus(w,tank),/No walking route/);
- assert.match(cisternSummary(w,w.facilities[id]),/9 \/ 24 water/);
+ assert.match(cisternSummary(w,w.facilities[id]),/9 \/ 48 water/);
 });
 
-test('reclaiming a cistern with water inside salvages half its bricks and drains the water cleanly',()=>{
+test('reclaiming a cistern with water inside salvages half its mudbricks and drains the water cleanly',()=>{
  const w=newWorld(),tank=building(w,'cistern'),id=key(tank),depot=building(w,'depot');
  w.facilities[id].stock.water=15;
- const bricksBefore=w.facilities[key(depot)].stock.brick;
+ const greenBefore=w.facilities[key(depot)].stock.green;
  assert.equal(remove(w,tank),'');
- assert.equal(w.facilities[key(depot)].stock.brick,bricksBefore+2);
+ assert.equal(w.facilities[key(depot)].stock.green,greenBefore+2);
  assert.equal(w.facilities[key(depot)].stock.water,0);
  assert.equal(waterStored(w),0);
  assert.equal(waterCapacity(w),0);
@@ -434,9 +434,9 @@ test('geckos have stable IDs, names, individual needs diverging by food and warm
  const names=new Set(w.agents.map(a=>a.name));
  assert.equal(ids.size,w.agents.length,'every gecko has a unique stable ID');
  assert.equal(names.size,w.agents.length,'every starting gecko has a distinct name');
- // Isolate gecko #1 on the unreachable eastern terrace (23, 1, 5) while gecko #0 stays near food and warm room on y=0.
+ // Isolate gecko #1 on the unreachable eastern terrace (43, 1, 5) while gecko #0 stays near food and warm room on y=0.
  const connected=w.agents[0],isolated=w.agents[1];
- isolated.pos={x:23,y:1,z:5};isolated.job=undefined;isolated.route=[];
+ isolated.pos={x:43,y:1,z:5};isolated.job=undefined;isolated.route=[];
  connected.needs={hunger:50,thirst:85,rest:85,warmth:80,happiness:80};
  isolated.needs={hunger:50,thirst:85,rest:85,warmth:80,happiness:80};
  // Run overnight (dusk) so hunger drops and warmth requires a reachable warm room.
@@ -481,11 +481,11 @@ test('thirsty gecko interrupts work to drink, deducts exact ration, and resumes 
  w.facilities[tankId].stock.water=4;
  // Give gecko 0 an active picked-up brick haul to the construction site, and gecko 1 an active work job at the clay pit.
  const hauler=w.agents[0],worker=w.agents[1],pitId=key(building(w,'pit'));
- hauler.pos={x:4,y:0,z:7};
- hauler.cargo={good:'brick',amount:4};
- hauler.job={type:'haul',from:key(building(w,'depot')),to:key(sitePos),good:'brick',amount:4,picked:true};
+ hauler.pos={x:7,y:0,z:8};
+ hauler.cargo={good:'green',amount:4};
+ hauler.job={type:'haul',from:key(building(w,'depot')),to:key(sitePos),good:'green',amount:4,picked:true};
  hauler.needs.thirst=40;
- worker.pos={x:2,y:0,z:6};
+ worker.pos={x:8,y:0,z:8};
  worker.job={type:'work',at:pitId,left:3};
  worker.needs.thirst=40;
  for(let i=2;i<w.agents.length;i++)w.agents[i].needs.thirst=95;
@@ -493,7 +493,7 @@ test('thirsty gecko interrupts work to drink, deducts exact ration, and resumes 
  assert.equal(hauler.job?.type,'drink','thirsty hauler interrupts haul to seek water');
  assert.equal(hauler.resumeJob?.type,'haul','picked-up haul is preserved to resume after drinking');
  assert.equal(worker.job?.type,'drink','thirsty worker interrupts work to seek water');
- // Run until both reach the cistern, drink, and hauler resumes delivering bricks.
+ // Run until both reach the cistern, drink, and hauler resumes delivering mudbricks.
  run(w,30);
  assert.equal(w.facilities[tankId].stock.water,4-2*DRINK_RATION,'exact 2 rations deducted');
  assert.equal(w.waterDrunk,2*DRINK_RATION);
@@ -545,7 +545,7 @@ test('shortages stage from warning to impaired to critical with time to interven
  assert.match(colonyShortageWarning(w),/dying of dehydration.*h to intervene/);
  // Rescue: supply water to cistern before fatal threshold; gecko drinks and recovers cleanly!
  w.facilities[tankId].stock.water=4;
- run(w,25);
+ run(w,40);
  assert.equal(w.agents.some(a=>a.id===g.id),true,'rescued gecko survives');
  assert.ok(g.needs.thirst>30);
  assert.equal(g.crisis.thirst,0,'crisis counter clears after rescue');
@@ -586,7 +586,7 @@ test('final population loss freezes the fallen colony until deliberate restart',
  // Keep only the last gecko alive and push it over exposure fatal threshold.
  w.agents=[w.agents[0]];
  const last=w.agents[0];
- last.pos={x:23,y:1,z:5}; // isolated from warm rooms
+ last.pos={x:43,y:1,z:5}; // isolated from warm rooms
  last.needs.warmth=0;
  last.crisis.warmth=FATAL_EXPOSURE_SECONDS-.5;
  w.time=21*HOUR;
@@ -855,7 +855,8 @@ test('pausing a kiln frees labor for cistern construction without losing reserve
  const w=newWorld(),kiln=building(w,'kiln'),kilnId=key(kiln),depotId=key(building(w,'depot'));
  // Limit to 2 workers so labor is genuinely scarce between kiln work and building a new cistern.
  w.agents=w.agents.slice(0,2);
- const cisPos={x:7,y:0,z:6};
+ w.facilities[depotId].stock.green=8;
+ const cisPos={x:12,y:0,z:6};
  assert.equal(addSite(w,cisPos,'cistern',2),'');
  // Give kiln ready materials, assign worker 0 to kiln work and worker 1 carrying 2 brushwood to kiln.
  w.facilities[kilnId].stock.green=4;w.facilities[kilnId].stock.fuel=2;
@@ -880,7 +881,7 @@ test('pausing a kiln frees labor for cistern construction without losing reserve
  assert.equal(addSite(w,sitePos,'room',2),'');
  setRoleCap(w,'builder',0);
  w.sites[key(sitePos)].delivered=4;
- w.sites[key(sitePos)].deliveredByGood={brick:4};
+ w.sites[key(sitePos)].deliveredByGood={green:4};
  assert.match(buildingStatus(w,w.blocks.find(b=>key(b)===key(sitePos))!),/idle: builders capped at 0/);
  // Staff cap 0 also explains idle site; operating priority draws scarce labor first.
  const pit=building(w,'pit'),brush=building(w,'brush');
@@ -954,7 +955,7 @@ test('staffed survey study earns knowledge, enforces costs/prerequisites/one-tim
  assert.equal(unlockTech(w,'nursery_craft'),'');
  assert.equal(w.knowledge,5);
  assert.equal(isToolUnlocked(w,'nursery'),true);
- assert.equal(addSite(w,{x:5,y:0,z:6},'nursery',2),'');
+ assert.equal(addSite(w,{x:12,y:0,z:4},'nursery',2),'');
  // Save and reload preserves knowledge and unlocked technologies cleanly.
  const reloaded=deserializeWorld(serializeWorld(w));
  assert.ok(reloaded);
@@ -1060,15 +1061,15 @@ test('diagnoseWorkplace highlights gate/supply/delivery routes, distinguishes al
  // On slow, erase the paved shortcut (4,0,6)-(5,0,6)-(6,0,6) and pave a longer southern detour via (3,0,7)-(3,0,8)-(4,0,8)-(5,0,8)-(5,0,7)-(6,0,6)-(6,0,5);
  // also add a room at (4,0,5) on slow so the southern paved detour is taken instead of cutting through (4,0,5).
  // On fast, keep the shorter paved center route (3,0,5)->(3,0,6)->(4,0,6)->(5,0,6)->(6,0,6)->(6,0,5)!
- paintTrail(slow,[{x:4,y:0,z:6},{x:5,y:0,z:6}],true);
- const blocker:Block={x:4,y:0,z:6,kind:'room',facing:2};
- slow.blocks=[...slow.blocks,blocker];
- slow.facilities[key(blocker)]={stock:blank(),drying:0,firing:0,heat:50};
- paintTrail(slow,[{x:3,y:0,z:7},{x:4,y:0,z:7},{x:5,y:0,z:6}]);
+ // On slow, erase the paved streets and block the central column so haulers take a longer dirt detour around the west side.
+ slow.trails={};slow.trailVersion=(slow.trailVersion??0)+1;
+ const blockers:Block[]=[{x:3,y:0,z:6,kind:'room',facing:2},{x:4,y:0,z:6,kind:'room',facing:2},{x:4,y:0,z:5,kind:'room',facing:2},{x:5,y:0,z:6,kind:'room',facing:2},{x:3,y:0,z:7,kind:'room',facing:2},{x:4,y:0,z:7,kind:'room',facing:2}];
+ slow.blocks=[...slow.blocks,...blockers];
+ for(const bl of blockers)slow.facilities[key(bl)]={stock:blank(),drying:0,firing:0,heat:50};
  const slowRoute=diagnoseWorkplace(slow,building(slow,'kiln')).routes.find(r=>r.kind==='input'&&r.good==='green')!;
  const fastRoute=diagnoseWorkplace(fast,building(fast,'kiln')).routes.find(r=>r.kind==='input'&&r.good==='green')!;
  assert.ok(slowRoute&&fastRoute);
- assert.match(fastRoute.label,/Drying rack/);
+ assert.match(fastRoute.label,/Drying yard/);
  assert.ok(fastRoute.cost<slowRoute.cost,'shorter paved route lowers diagnosed supply route cost');
  assert.notDeepEqual(fastRoute.points,slowRoute.points,'shorter paved route changes highlighted overlay path');
  // Measure exact delivery ticks on both worlds.
@@ -1088,44 +1089,41 @@ test('staged construction: fresh settlement reaches first kiln with mudbricks, m
  assert.equal(remove(fresh,startKiln),'');
  fresh.facilities[depotId].stock.brick=0;
  fresh.facilities[depotId].stock.green=0;
- const kilnPos={x:6,y:0,z:4};
+ const kilnPos={x:6,y:0,z:3};
  assert.equal(addSite(fresh,kilnPos,'kiln',2),'');
- assert.match(buildingStatus(fresh,fresh.blocks.find(b=>key(b)===key(kilnPos))!),/0\/6 mudbrick/);
+ assert.match(buildingStatus(fresh,fresh.blocks.find(b=>key(b)===key(kilnPos))!),/0\/4 mudbrick/);
  run(fresh,180);
  const builtKiln=fresh.blocks.find(b=>key(b)===key(kilnPos));
  assert.ok(builtKiln&&!builtKiln.site,'fresh settlement built its first kiln from sun-dried mudbricks with zero starting bricks');
 
  // 2) Multi-good partial delivery, cancellation returning exact per-good stock, and reclaim salvaging half of each material!
  const w=newWorld();
- const studyPos={x:4,y:0,z:5}; // Survey study requires 2 green + 3 brick
+ w.knowledge=40;assert.equal(unlockTech(w,'masonry'),'');assert.equal(unlockTech(w,'ceramics'),'');
+ const glzPos={x:12,y:0,z:4}; // Glaze kiln (2×2×2) requires 2 green + 4 brick
  const dId=key(building(w,'depot'));
  w.facilities[dId].stock.green=2;
  w.facilities[dId].stock.brick=10;
- assert.equal(addSite(w,studyPos,'study',2),'');
- const site=w.sites[key(studyPos)];
+ assert.equal(addSite(w,glzPos,'glazer',2),'');
+ const site=w.sites[key(glzPos)];
  // Simulate partial delivery of 1 green + 2 brick, then cancel plan!
  w.facilities[dId].stock.green-=1;w.facilities[dId].stock.brick-=2;
  site.deliveredByGood={green:1,brick:2};site.delivered=3;
- assert.match(buildingStatus(w,w.blocks.find(b=>key(b)===key(studyPos))!),/1\/2 mudbrick · 2\/3 brick/);
+ assert.match(buildingStatus(w,w.blocks.find(b=>key(b)===key(glzPos))!),/1\/2 mudbrick · 2\/4 brick/);
  const greenBeforeCancel=stock(w).green,brickBeforeCancel=stock(w).brick;
- assert.equal(remove(w,studyPos),'');
+ assert.equal(remove(w,glzPos),'');
  assert.equal(stock(w).green,greenBeforeCancel+1,'cancelling multi-good plan returns exact mudbricks');
  assert.equal(stock(w).brick,brickBeforeCancel+2,'cancelling multi-good plan returns exact fired bricks');
 
  // 3) Researched Glaze kiln fires glazed ceramics, Nursery uses brick + glazed, and reclaim salvages half of each material!
- w.knowledge=40;
- assert.equal(isToolUnlocked(w,'glazer'),false);
- assert.equal(unlockTech(w,'masonry'),'');
- assert.equal(unlockTech(w,'ceramics'),'');
  assert.equal(unlockTech(w,'nursery_craft'),'');
  assert.equal(isToolUnlocked(w,'glazer'),true);
- const glazer:Block={x:4,y:0,z:5,kind:'glazer',facing:2};
+ const glazer:Block={x:12,y:0,z:4,kind:'glazer',facing:2};
  w.blocks=[...w.blocks,glazer];
  w.facilities[key(glazer)]={stock:{...blank(),brick:4,clay:2,fuel:2},drying:0,firing:0,heat:50,priority:true};
  run(w,25);
  assert.ok(stock(w).glazed>=2,'researched glaze kiln fires glazed ceramics');
- // Complete a Nursery (4 brick + 2 glazed) and reclaim it -> salvages 2 brick + 1 glazed!
- const nurPos={x:5,y:0,z:6};
+ // Complete a Nursery (2×1, 4 brick + 2 glazed) and reclaim it -> salvages 2 brick + 1 glazed!
+ const nurPos={x:3,y:0,z:6};
  const nur:Block={...nurPos,kind:'nursery',facing:2};
  w.blocks=[...w.blocks,nur];
  w.facilities[key(nur)]={stock:blank(),drying:0,firing:0,heat:50};
@@ -1140,14 +1138,14 @@ test('multi-tile hall can be constructed, provides 14 beds, and removes cleanly 
  const depotId=key(building(w,'depot'));
  w.facilities[depotId].stock.brick=12;
  w.facilities[depotId].stock.green=4;
- // Place a 2x1x2 Terrace hall at (7, 0, 4) facing South (occupies (7,0,4), (8,0,4), (7,1,4), (8,1,4); doorway on paved (7,0,5)!).
- assert.equal(addSite(w,{x:7,y:0,z:4},'hall',2),'');
+ // Place a 2x1x2 Terrace hall at (8, 0, 4) facing South (occupies (8,0,4), (9,0,4), (8,1,4), (9,1,4); doorway on paved (8,0,5)!).
+ assert.equal(addSite(w,{x:8,y:0,z:4},'hall',2),'');
  run(w,90);
  const hall=w.blocks.find(b=>b.kind==='hall');
  assert.ok(hall&&!hall.site,'2x1x2 Terrace hall constructed cleanly');
- // Removing from its second upper cell (8, 1, 4) removes the entire owner and salvages half of each material (4 brick + 1 green)!
+ // Removing from its second upper cell (9, 1, 4) removes the entire owner and salvages half of each material (4 brick + 1 green)!
  const brBefore=stock(w).brick,grBefore=stock(w).green;
- assert.equal(remove(w,{x:8,y:1,z:4}),'');
+ assert.equal(remove(w,{x:9,y:1,z:4}),'');
  assert.equal(w.blocks.some(b=>b.kind==='hall'),false);
  assert.equal(stock(w).brick,brBefore+4);
  assert.equal(stock(w).green,grBefore+1);
@@ -1279,18 +1277,19 @@ test('charcoal conversion and researched solar concentrator advance kiln fuel wi
  assert.equal(isToolUnlocked(w,'mirror'),true);
  // 1) Charcoal clamp converts 2 brushwood -> 2 charcoal.
  const kiln=building(w,'kiln');
- const clamp:Block={x:8,y:0,z:5,kind:'charburner',facing:2};
+ const clamp:Block={x:8,y:0,z:2,kind:'charburner',facing:2};
  w.blocks=[...w.blocks,clamp];
  w.facilities[key(clamp)]={stock:{...blank(),fuel:2},drying:0,firing:0,heat:50};
  assert.equal(reach(w,clamp),true);
  run(w,20);
  assert.ok(stock(w).charcoal>=2,'charcoal clamp converts 2 brushwood into 2 charcoal');
  // 2) Compare sunny solar firing (0 fuel!) vs shaded/nighttime fallback to charcoal (1 charcoal, 0 brushwood) vs brushwood (1 fuel).
- const mirror:Block={x:7,y:0,z:4,kind:'mirror',facing:2};
+ const mirror:Block={x:5,y:0,z:3,kind:'mirror',facing:2};
  w.blocks=[...w.blocks,mirror];
  w.facilities[key(mirror)]={stock:blank(),drying:0,firing:0,heat:50};
  const kf=w.facilities[key(kiln)];
- const readyWorker=()=>{const a=w.agents[0];a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:6,y:0,z:5};};
+ setFacilityPriority(w,key(kiln),true);
+ const readyWorker=()=>{const a=w.agents[0];a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:6,y:0,z:5};a.needs={hunger:90,thirst:90,rest:90,warmth:90,happiness:90};};
  // Sunny noon: solar concentrator is lit -> kiln uses SOLAR (consumes 0 charcoal and 0 brushwood!).
  w.time=12*HOUR;
  kf.firing=0;kf.stock.green=4;kf.stock.charcoal=2;kf.stock.fuel=2;kf.stock.brick=0;
@@ -1301,10 +1300,12 @@ test('charcoal conversion and researched solar concentrator advance kiln fuel wi
  assert.ok(kf.firing>0,'kiln started firing under solar concentrator');
  assert.equal(kf.stock.charcoal,2,'solar firing consumes 0 charcoal (no double consumption)');
  assert.equal(kf.stock.fuel,2,'solar firing consumes 0 brushwood (no double consumption)');
- // Shaded afternoon (place upper shade block west of mirror at (6,1,4)): mirror is shaded -> falls back to CHARCOAL ONLY!
- const blocker:Block={x:6,y:1,z:4,kind:'room',facing:2};
- w.blocks=[...w.blocks,blocker];
+ // Shaded afternoon (place tall shade block west of mirror at (4,0,3) & (4,1,3)): mirror is shaded -> falls back to CHARCOAL ONLY!
+ const blocker:Block={x:4,y:0,z:3,kind:'room',facing:2};
+ const blocker2:Block={x:4,y:1,z:3,kind:'room',facing:2};
+ w.blocks=[...w.blocks,blocker,blocker2];
  w.facilities[key(blocker)]={stock:blank(),drying:0,firing:0,heat:50};
+ w.facilities[key(blocker2)]={stock:blank(),drying:0,firing:0,heat:50};
  w.time=16*HOUR;
  assert.equal(hasSolarHeat(w,kiln),false,'shaded solar concentrator yields to fallback fuel');
  kf.firing=0;kf.stock.green=4;kf.stock.charcoal=1;kf.stock.fuel=2;kf.stock.brick=0;
@@ -1338,10 +1339,10 @@ test('windmills and connected drive shafts power machinery, detect disconnected 
  assert.equal(unlockTech(w,'hydrology'),'');
  assert.equal(unlockTech(w,'mechanics'),'');
  assert.equal(isToolUnlocked(w,'windmill'),true);
- // Place Windmill (6 torque at y=0) at (7,0,2), Drive shaft at (7,0,3), and Brick press (4 torque demand) at (7,0,4) right beside paved (7,0,5)!
- const wm:Block={x:7,y:0,z:2,kind:'windmill',facing:2};
- const sh:Block={x:7,y:0,z:3,kind:'shaft',facing:2};
- const mill1:Block={x:7,y:0,z:4,kind:'mill',facing:2};
+ // Place 2×2×3 Windmill at (12,0,2), Drive shaft at (12,0,4), and 2×1 Brick press at (12,0,5)!
+ const wm:Block={x:12,y:0,z:2,kind:'windmill',facing:2};
+ const sh:Block={x:12,y:0,z:4,kind:'shaft',facing:2};
+ const mill1:Block={x:12,y:0,z:5,kind:'mill',facing:2};
  // 1) Disconnected mill without drive shaft cannot operate.
  w.blocks=[...w.blocks,wm,mill1];
  w.facilities[key(wm)]={stock:blank(),drying:0,firing:0,heat:50};
@@ -1360,8 +1361,8 @@ test('windmills and connected drive shafts power machinery, detect disconnected 
  const a=w.agents[0];a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:7,y:0,z:5};
  run(w,15);
  assert.ok(w.facilities[key(mill1)].stock.green>=4||stock(w).green>=4,'connected powered mill presses mudbricks');
- // 3) Shared demand shortfall: add a second Brick press at (8,0,3) (total demand 8 > supply 6 -> shortfall 2!).
- const mill2:Block={x:8,y:0,z:3,kind:'mill',facing:2};
+ // 3) Shared demand shortfall: add a second Brick press at (14,0,5) chained off mill1 (not touching wm), so removing sh cuts both!
+ const mill2:Block={x:14,y:0,z:5,kind:'mill',facing:2};
  w.blocks=[...w.blocks,mill2];
  w.facilities[key(mill2)]={stock:{...blank(),clay:4},drying:0,firing:0,heat:50};
  const pShort=blockPowerInfo(w,mill1);
@@ -1393,13 +1394,13 @@ test('powered pump lifts finite water into a higher aqueduct, stops on dry intak
  assert.equal(isToolUnlocked(w,'pump'),true);
  // Lower cistern at (4,0,2) with 6 water, Pump at (5,0,2) facing East (1), powered by Windmill at (5,0,1),
  // lifting +2 levels to elevated Aqueduct at (6,2,2) on two stacked pillars -> dropping into higher Cistern at (7,1,2)!
- const lowTank:Block={x:4,y:0,z:2,kind:'cistern',facing:2};
- const pump:Block={x:5,y:0,z:2,kind:'pump',facing:1};
- const wm:Block={x:5,y:0,z:1,kind:'windmill',facing:2};
- const p1:Block={x:6,y:0,z:2,kind:'pillar'},p2:Block={x:6,y:1,z:2,kind:'pillar'};
- const highAq:Block={x:6,y:2,z:2,kind:'aqueduct',facing:1};
- const p3:Block={x:7,y:0,z:2,kind:'pillar'};
- const highTank:Block={x:7,y:1,z:2,kind:'cistern',facing:2};
+ const lowTank:Block={x:12,y:0,z:2,kind:'cistern',facing:2};
+ const pump:Block={x:14,y:0,z:2,kind:'pump',facing:1};
+ const wm:Block={x:14,y:0,z:3,kind:'windmill',facing:2};
+ const p1:Block={x:15,y:0,z:2,kind:'pillar'},p2:Block={x:15,y:1,z:2,kind:'pillar'};
+ const highAq:Block={x:15,y:2,z:2,kind:'aqueduct',facing:1};
+ const p3:Block={x:16,y:0,z:2,kind:'pillar'};
+ const highTank:Block={x:16,y:1,z:2,kind:'cistern',facing:2};
  const rig=[lowTank,pump,wm,p1,p2,highAq,p3,highTank];
  w.blocks=[...w.blocks.filter(b=>b.kind!=='cistern'&&b.kind!=='intake'),...rig];
  for(const b of rig)w.facilities[key(b)]={stock:{...blank(),water:b===lowTank?6:0},drying:0,firing:0,heat:50};
@@ -1476,26 +1477,26 @@ test('rooftop gardens harvest with stair access, fail when roof access is blocke
  assert.equal(unlockTech(w,'hydrology'),'');
  assert.equal(unlockTech(w,'orchards'),'');
  assert.equal(isToolUnlocked(w,'orchard'),true);
- assert.match(addSite(w,{x:4,y:1,z:5},'orchard',2),/terrace soil, not a rooftop/i);
- const orch:Block={x:7,y:0,z:6,kind:'orchard'};
+ assert.match(addSite(w,{x:6,y:1,z:6},'orchard',2),/terrace soil, not a rooftop/i);
+ const orch:Block={x:12,y:0,z:6,kind:'orchard'};
  w.blocks=[...w.blocks,orch];
  w.facilities[key(orch)]={stock:blank(),drying:0,firing:0,heat:50,growth:0,moisture:1};
  w.facilities[key(building(w,'cistern'))].stock.water=20;
  // Compare growth rate over 4s: orchard grows slower than food plot.
- const gPlot:Block={x:8,y:0,z:6,kind:'farm'};
+ const gPlot:Block={x:11,y:0,z:5,kind:'farm'};
  w.blocks=[...w.blocks,gPlot];
  w.facilities[key(gPlot)]={stock:blank(),drying:0,firing:0,heat:50,growth:0,moisture:1};
  w.time=12*HOUR;
  run(w,4);
  assert.ok((w.facilities[key(orch)].growth??0)<(w.facilities[key(gPlot)].growth??0),'orchard grows slower than food plot');
- // Harvest ready orchard yields 8 food (double garden yield of 4)!
+ // Harvest ready 2×2 orchard yields 12 food (triple garden yield of 4)!
  w.facilities[key(orch)].growth=1;
  w.facilities[key(orch)].stock.food=0;
  const beforeOrchFood=w.facilities[key(orch)].stock.food;
- a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:7,y:0,z:5};
+ a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:11,y:0,z:6};
  setFacilityPriority(w,key(orch),true);
  for(let i=0;i<160&&w.facilities[key(orch)].growth!>=1;i++)tick(w,.125);
- assert.ok(w.facilities[key(orch)].stock.food>=8||stock(w).food>=beforeOrchFood+8,'orchard yields 8 food per harvest');
+ assert.ok(w.facilities[key(orch)].stock.food>=12||stock(w).food>=beforeOrchFood+12,'2×2 orchard yields 12 food per harvest');
 });
 
 test('courtyard homes and windcatchers unlock passive cooling, improve heatwave resident comfort, support stacked access, and respond to cooling removal',()=>{
@@ -1509,16 +1510,16 @@ test('courtyard homes and windcatchers unlock passive cooling, improve heatwave 
  assert.equal(unlockTech(w,'passive_cooling'),'');
  assert.equal(isToolUnlocked(w,'courtyard'),true);
  assert.equal(isToolUnlocked(w,'windcatcher'),true);
- // Place 2×2 Courtyard home (10 beds, stackable flat roof) at (6,0,1 facing S(2): base cells (6,0,1),(7,0,1),(6,0,2),(7,0,2), doorway at (6,0,3))!
- assert.equal(paintTrail(w,[{x:7,y:0,z:4},{x:7,y:0,z:3},{x:6,y:0,z:3}]).count,3);
- const court:Block={x:6,y:0,z:1,kind:'courtyard',facing:2};
- const wc:Block={x:8,y:0,z:1,kind:'windcatcher',facing:2};
- const stackedRoom:Block={x:6,y:1,z:1,kind:'room',facing:2};
+ // Place 3×3 Courtyard villa (18 beds, stackable flat roof) at (12,0,1 facing S(2): base cells (12..14,0,1..3), centered doorway at (13,0,4))!
+ assert.equal(paintTrail(w,[{x:13,y:0,z:4},{x:12,y:0,z:4},{x:11,y:0,z:4}]).count,3);
+ const court:Block={x:12,y:0,z:1,kind:'courtyard',facing:2};
+ const wc:Block={x:15,y:0,z:1,kind:'windcatcher',facing:2};
+ const stackedRoom:Block={x:12,y:1,z:1,kind:'room',facing:2};
  w.blocks=[...w.blocks,court,wc];
  w.facilities[key(court)]={stock:blank(),drying:0,firing:0,heat:50};
  w.facilities[key(wc)]={stock:blank(),drying:0,firing:0,heat:50};
- assert.equal(reach(w,court),true,'courtyard home is reachable via its rotated doorway');
- assert.equal(isCooledTile(w.blocks,{x:6,y:0,z:1}),true,'windcatcher covers courtyard home');
+ assert.equal(reach(w,court),true,'courtyard villa is reachable via its centered doorway');
+ assert.equal(isCooledTile(w.blocks,{x:12,y:0,z:1}),true,'windcatcher covers courtyard villa');
  assert.ok(homeCoolingLevel(w.blocks,court)>=2,'courtyard + windcatcher achieves strong passive cooling');
  assert.match(buildingStatus(w,wc),/1 home cooled|homes cooled/);
  // Stacked access: room stacked on top of 2×2 courtyard flat roof at (6,1,1) is valid and accessible via stairs!
@@ -1535,8 +1536,8 @@ test('courtyard homes and windcatchers unlock passive cooling, improve heatwave 
   g.pos={x:5,y:0,z:6};
   g.job={type:'work',at:key(building(t,'kiln')),left:99};
   if(useCooling){
-   const c:Block={x:10,y:0,z:6,kind:'courtyard',facing:2};
-   const tower:Block={x:11,y:0,z:6,kind:'windcatcher',facing:2};
+   const c:Block={x:13,y:0,z:5,kind:'courtyard',facing:2};
+   const tower:Block={x:16,y:0,z:5,kind:'windcatcher',facing:2};
    t.blocks=[...t.blocks,c,tower];
    t.facilities[key(c)]={stock:blank(),drying:0,firing:0,heat:50};
    t.facilities[key(tower)]={stock:blank(),drying:0,firing:0,heat:50};
@@ -1582,14 +1583,14 @@ test('newWorld starts as a clean blank canvas rooted at the Colony Center and bo
  // Starter water casks inside the Colony Center keep geckos hydrated while the player plans their first river intake & cistern.
  assert.ok(waterStored(w,true)>=12,'Colony Center provides starter drinking water casks');
  assert.equal(canAnyGeckoDrink(w),true);
- // Blocking the Colony Center entrance is rejected cleanly, while the legacy camp tile (5,0,8) is now freely buildable!
- const hubDoor={x:hub.x,y:hub.y,z:hub.z+1};
+ // Blocking the Colony Center entrance is rejected cleanly, while adjacent open tiles are freely buildable!
+ const hubDoor={x:hub.x,y:hub.y,z:hub.z+2};
  assert.match(addSite(w,hubDoor,'room',2),/Colony Center entrance/);
  assert.equal(addSite(w,{x:hub.x-1,y:hub.y,z:hub.z+1},'room',2),'','adjacent open tile is freely buildable');
- // Bootstrap a room, cistern, and food plot directly from the blank canvas!
- assert.equal(paintTrail(w,[{x:hub.x+1,y:hub.y,z:hub.z+1},{x:hub.x+2,y:hub.y,z:hub.z+1}]).count,2);
- assert.equal(addSite(w,{x:hub.x+1,y:hub.y,z:hub.z},'cistern',2),'');
- assert.equal(addSite(w,{x:hub.x+2,y:hub.y,z:hub.z},'farm',2),'');
+ // Bootstrap a room, 2×2 cistern, and food plot directly from the blank canvas!
+ assert.equal(paintTrail(w,[{x:hub.x+1,y:hub.y,z:hub.z+2},{x:hub.x+2,y:hub.y,z:hub.z+2}]).count,2);
+ assert.equal(addSite(w,{x:hub.x+2,y:hub.y,z:hub.z},'cistern',2),'');
+ assert.equal(addSite(w,{x:hub.x+4,y:hub.y,z:hub.z},'farm',2),'');
  run(w,90);
  assert.ok(w.blocks.some(b=>b.kind==='room'&&!b.site),'geckos build first shelter from blank canvas');
  assert.ok(w.blocks.some(b=>b.kind==='cistern'&&!b.site),'geckos build first cistern from blank canvas');
@@ -1620,24 +1621,24 @@ test('desert scrub groves can be cleared for construction, regrow faster near wa
 test('builder QoL: drag-row skips invalid tiles cleanly and undo/redo conserves materials',()=>{
  const w=newBlankWorld();
  const hub=w.blocks.find(b=>b.fixed&&b.kind==='depot')!;
- // Drag a 4-tile row across the Colony Center — occupied Colony Center tile is skipped cleanly!
+ // Drag a 4-tile row across the 2×2 Colony Center — both occupied Colony Center tiles are skipped cleanly!
  const cells=traceRow({x:hub.x-2,y:hub.y,z:hub.z},{x:hub.x+1,y:hub.y,z:hub.z});
  assert.equal(cells.length,4);
  const res=addSiteRow(w,cells,'deck',2);
- assert.equal(res.placed.length,3,'places valid cells and skips occupied Colony Center');
- assert.equal(res.skipped,1);
- // Simulate partial brick delivery into one planned site, then undo: all bricks conserved!
+ assert.equal(res.placed.length,2,'places valid cells and skips occupied 2×2 Colony Center');
+ assert.equal(res.skipped,2);
+ // Simulate partial mudbrick delivery into one planned site, then undo: all materials conserved!
  const siteKey=key(res.placed[0]);
- const bricksBefore=stock(w).brick;
- w.facilities[key(hub)].stock.brick-=1;
+ const greenBefore=stock(w).green;
+ w.facilities[key(hub)].stock.green-=1;
  w.sites[siteKey].delivered=1;
- w.sites[siteKey].deliveredByGood={brick:1};
+ w.sites[siteKey].deliveredByGood={green:1};
  const rec={kind:'sites' as const,tool:'deck' as const,facing:2 as const,cells:res.placed};
- assert.equal(applyUndo(w,rec),3,'undo cancels all 3 planned sites');
- assert.equal(stock(w).brick,bricksBefore,'undo refunds delivered bricks with zero loss or duplication');
- assert.equal(applyRedo(w,rec),3,'redo cleanly restores the row');
+ assert.equal(applyUndo(w,rec),2,'undo cancels both planned sites');
+ assert.equal(stock(w).green,greenBefore,'undo refunds delivered mudbricks with zero loss or duplication');
+ assert.equal(applyRedo(w,rec),2,'redo cleanly restores the row');
  // Path undo/redo round-trip.
- const pathRec={kind:'paths' as const,cells:[{x:hub.x+1,y:hub.y,z:hub.z+1},{x:hub.x+2,y:hub.y,z:hub.z+1}],erase:false};
+ const pathRec={kind:'paths' as const,cells:[{x:hub.x+2,y:hub.y,z:hub.z+1},{x:hub.x+3,y:hub.y,z:hub.z+1}],erase:false};
  assert.equal(applyRedo(w,pathRec),2);
  assert.equal(applyUndo(w,pathRec),2);
 });
@@ -1719,4 +1720,23 @@ test('blank-canvas settlers drink starter water casks from the Colony Center wit
  assert.ok(w.waterDrunk>0,'settlers drink directly from Colony Center starter water casks');
  assert.ok(waterStored(w,true)<startWater,'starter water volume decreases as geckos drink');
  assert.equal(w.deaths.length,0,'no dehydration deaths while Colony Center has starter water');
+});
+
+test('economy cannot soft-lock: even at zero clay/mudbrick/brick stock, free drying rack bootstraps mudbricks, kiln, and fired bricks',()=>{
+ const w=newBlankWorld('canyon-terraces');
+ const hub=w.blocks.find(b=>b.fixed&&b.kind==='depot')!;
+ const hs=w.facilities[key(hub)].stock;
+ hs.clay=0;hs.fuel=0;hs.green=0;hs.brick=0;hs.glazed=0;
+ const rackPos={x:hub.x-3,y:0,z:hub.z};
+ assert.equal(addSite(w,rackPos,'rack',2),'');
+ for(let i=0;i<1400;i++)tick(w,.125);
+ const rack=w.blocks.find(b=>b.kind==='rack');
+ assert.ok(rack&&!rack.site,'free drying rack builds with zero material stock');
+ assert.ok(stock(w).green>=4,'drying rack produces mudbricks from natural clay bank');
+ const kilnPos={x:hub.x+3,y:0,z:hub.z};
+ assert.equal(addSite(w,kilnPos,'kiln',2),'');
+ for(let i=0;i<2400;i++)tick(w,.125);
+ const kiln=w.blocks.find(b=>b.kind==='kiln');
+ assert.ok(kiln&&!kiln.site,'sun kiln builds from sun-dried mudbricks alone');
+ assert.ok(stock(w).brick>=1,'kiln fires sunbricks from mudbricks and desert scrub with zero starting materials');
 });
