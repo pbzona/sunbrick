@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,visibleTools,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,aqueductFacingsForPath,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,visibleTools,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {homeCoolingLevel,isCooledTile,isNaturalPatch,isRiverFertile,key,lit,isIrrigatedTile,walkable,type Block} from '../src/sim';
 import {DesertAudio} from '../src/audio';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
@@ -1464,7 +1464,8 @@ test('rooftop gardens harvest with stair access, fail when roof access is blocke
  const a=w.agents[0];a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.pos={x:4,y:1,z:5};
  run(w,15);
  assert.ok(stock(w).food>foodBefore,'reachable rooftop garden harvests food');
- // Water cutoff: empty cistern -> dry rooftop garden pauses growth!
+ // Water cutoff: empty cistern & dry intake -> dry rooftop garden pauses growth!
+ w.streamFlow=0;w.facilities[key(building(w,'intake'))].supply=0;
  w.facilities[key(building(w,'cistern'))].stock.water=0;
  w.facilities[key(roofPlot)].growth=.1;
  w.facilities[key(roofPlot)].moisture=0;
@@ -1764,4 +1765,38 @@ test('Brushwood post is free to build, harvests scrub within 7 tiles, and Drying
  assert.ok(outRoute&&outRoute.points.length>1);
  // Output route leaves from the paved South edge (z=5) rather than cutting out of the unpaved West edge (x=1, z=4)!
  assert.equal(outRoute.points[0].z,5,'Drying yard output route exits via the paved south street instead of an arbitrary side');
+});
+
+test('aqueducts turn 90-degree bends around corners, draw from any side of a 2x2 cistern, and auto-orient dragged L-bends',()=>{
+ const w=newBlankWorld('canyon-terraces');
+ w.unlockedTechs=['hydrology'];
+ // Place a 2×2 cistern at (14,0,10) -> occupies (14..15, 0, 10..11). Attach aqueduct to its EASTERN non-anchor cell (16,0,11)!
+ const cis:Block={x:14,y:0,z:10,kind:'cistern',facing:2};
+ w.blocks=[...w.blocks,cis];
+ w.facilities[key(cis)]={stock:{...blank(),water:20},drying:0,firing:0,heat:50};
+ // Drag a 90° L-bend aqueduct: East (16,0,11)->(18,0,11), then bend South (18,0,11)->(18,0,13) feeding a food plot at (18,0,14)!
+ const cells=[{x:16,y:0,z:11},{x:17,y:0,z:11},{x:18,y:0,z:11},{x:18,y:0,z:12},{x:18,y:0,z:13}];
+ const facings=aqueductFacingsForPath(cells,1);
+ assert.deepEqual(facings,[1,1,2,2,2],'corner tile automatically turns South (2) along the second leg');
+ const res=addSiteRow(w,cells,'aqueduct',1,facings);
+ assert.equal(res.placed.length,5,'all 5 L-bend aqueduct tiles planned cleanly');
+ // Complete the 5 channels and add a dry food plot at the South outlet (18,0,14).
+ for(const c of cells){
+  w.blocks=w.blocks.map(b=>key(b)===key(c)?{...b,site:false}:b);
+  delete w.sites[key(c)];
+  w.facilities[key(c)]={stock:blank(),drying:0,firing:0,heat:50};
+ }
+ const plot:Block={x:18,y:0,z:14,kind:'farm'};
+ w.blocks=[...w.blocks,plot];
+ w.facilities[key(plot)]={stock:blank(),drying:0,firing:0,heat:50,growth:0,moisture:0};
+ for(let i=0;i<120;i++)stepAqueducts(w,.125);
+ assert.ok((w.facilities[key(plot)].moisture??0)>.8,'water flows from non-anchor side of 2×2 cistern around 90° aqueduct bend to irrigate plot');
+ // Also verify lateral canal irrigation: a dry food plot 2 tiles beside the flowing aqueduct at (20,0,12) gets irrigated directly from the aqueduct!
+ const sidePlot:Block={x:20,y:0,z:12,kind:'farm'};
+ w.blocks=[...w.blocks,sidePlot];
+ w.facilities[key(sidePlot)]={stock:blank(),drying:0,firing:0,heat:50,growth:0,moisture:0};
+ assert.equal(isIrrigatedTile(w.blocks,sidePlot,false),true,'tile within 3 tiles of an aqueduct counts as irrigated');
+ assert.equal(irrigatePlot(w,sidePlot),true,'flowing aqueduct irrigates lateral desert plots cleanly');
+ assert.equal(w.facilities[key(sidePlot)].moisture,1);
+ assert.match(buildingStatus(w,w.blocks.find(b=>b.x===16&&b.z===11)!),/Connected to Cistern/);
 });

@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type MapId,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,GATHER_RANGE,gatherPostTargets,getMapDef,homeCoolingLevel,hubTile,isBuild,isNaturalPatch,isRiverFertile,isRiverTile,key,lookup,MAPS,occupiedCells,setActiveMap,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type MapId,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductConnections,aqueductDownstream,AQUEDUCT_IRRIGATION_RANGE,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,GATHER_RANGE,gatherPostTargets,getMapDef,homeCoolingLevel,hubTile,isBuild,isNaturalPatch,isRiverFertile,isRiverTile,key,lookup,MAPS,occupiedCells,setActiveMap,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','charcoal','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -57,7 +57,7 @@ export type DeathRecord={id:number,name:string,cause:ShortageCause,day:number};
 export type LifeStage='hatchling'|'adult'|'elder';
 export const HATCHLING_MATURE_DAYS=3, ELDER_AGE_DAYS=32, MAX_LIFESPAN_DAYS=45;
 export const lifeStageForAge=(ageDays:number):LifeStage=>ageDays<HATCHLING_MATURE_DAYS?'hatchling':ageDays<ELDER_AGE_DAYS?'adult':'elder';
-export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,trailVersion?:number,homeKey?:string,ageDays:number,stage:LifeStage,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds,crisis:GeckoCrisis};
+export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,stepRate?:number,trailVersion?:number,homeKey?:string,ageDays:number,stage:LifeStage,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds,crisis:GeckoCrisis};
 export type World={mapId:MapId,blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,shiftHours:number,roleCaps:RoleCaps,dedicatedHaulers:number,knowledge:number,unlockedTechs:TechId[],streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
 const GECKO_NAMES=['Taro','Sora','Bram','Kipa','Nori','Pebble','Milo','Tessa','Roko','Luma','Cinder','Oren','Kestrel','Piko','Sable','Bina','Dune','Kova','Yarrow','Mica','Tala','Flint'] as const;
 export const geckoNameForId=(id:number)=>{
@@ -574,16 +574,22 @@ export function traceRow(from:Pos,to:Pos):Pos[]{
  for(let i=0;i<=steps;i++)out.push({x:from.x+(useX?i*dir:0),y:from.y,z:from.z+(useX?0:i*dir)});
  return out;
 }
-export function addSiteRow(w:World,cells:Pos[],tool:Kind,facing:Facing){
- const placed:Pos[]=[];let skipped=0,firstError='';
- for(const p of cells){
-  const err=addSite(w,p,tool,facing);
-  if(!err)placed.push({...p});
+export function aqueductFacingsForPath(cells:Pos[],fallback:Facing):Facing[]{
+ const dirBetween=(a:Pos,b:Pos):Facing=>b.x>a.x?1:b.x<a.x?3:b.z>a.z?2:0;
+ if(cells.length<=1)return cells.map(()=>fallback);
+ return cells.map((c,i)=>i<cells.length-1?dirBetween(c,cells[i+1]):dirBetween(cells[i-1],c));
+}
+export function addSiteRow(w:World,cells:Pos[],tool:Kind,facing:Facing,facings?:Facing[]){
+ const placed:Pos[]=[],placedFacings:Facing[]=[];let skipped=0,firstError='';
+ for(let i=0;i<cells.length;i++){
+  const p=cells[i],f=facings?.[i]??facing;
+  const err=addSite(w,p,tool,f);
+  if(!err){placed.push({...p});placedFacings.push(f);}
   else{skipped++;if(!firstError)firstError=err;}
  }
- return {placed,skipped,firstError};
+ return {placed,facings:placedFacings,skipped,firstError};
 }
-export type EditRecord={kind:'sites',tool:Kind,facing:Facing,cells:Pos[]}|{kind:'paths',cells:Pos[],erase:boolean};
+export type EditRecord={kind:'sites',tool:Kind,facing:Facing,cells:Pos[],facings?:Facing[]}|{kind:'paths',cells:Pos[],erase:boolean};
 export function applyUndo(w:World,rec:EditRecord){
  if(rec.kind==='paths')return paintTrail(w,rec.cells,!rec.erase).count;
  let undone=0;
@@ -592,7 +598,7 @@ export function applyUndo(w:World,rec:EditRecord){
 }
 export function applyRedo(w:World,rec:EditRecord){
  if(rec.kind==='paths')return paintTrail(w,rec.cells,rec.erase).count;
- return addSiteRow(w,rec.cells,rec.tool,rec.facing).placed.length;
+ return addSiteRow(w,rec.cells,rec.tool,rec.facing,rec.facings).placed.length;
 }
 export function remove(w:World,p:Pos){
  if(!lookup(w.blocks,p)&&w.trails?.[key(p)]){
@@ -942,8 +948,14 @@ function advance(w:World,a:Agent,dt:number,n:Nav){
   const storm=activeWeather(w);
   const stormTravel=storm?.kind==='sandstorm'?1-.15*storm.severity:1;
   const techTravel=hasTech(w,'mechanics')?1.12:1;
-  a.step+=dt*2.45*factor*stormTravel*techTravel*(phase(w)===3?.88:1)/travelCost(trailsOf(w),a.pos,next);
-  if(a.step>=1){a.step=0;a.pos=a.route.shift()!;}return;
+  const rate=2.45*factor*stormTravel*techTravel*(phase(w)===3?.88:1)/travelCost(trailsOf(w),a.pos,next);
+  a.stepRate=rate;
+  a.step+=dt*rate;
+  if(a.step>=1){
+   a.pos=a.route.shift()!;
+   a.step=a.route.length?Math.min(.99,a.step-1):0;
+  }
+  return;
  }
  const at=j.type==='haul'?(j.picked?j.to:j.from):j.at;
  if(!(n.door.get(at)??[]).some(p=>key(p)===key(a.pos))){if(!assignPath(w,a,n,at))a.job=undefined;return;}
@@ -1217,9 +1229,18 @@ function dawn(w:World){
 export function irrigatePlot(w:World,plot:Block){
  if(!isCrop(plot.kind)||plot.site||!reach(w,plot))return false;
  const f=w.facilities[key(plot)];if(!f||(f.moisture??0)>0)return false;
+ const bs=complete(w),cells=baseCells(plot);
+ // 1) Prefer flowing aqueducts within AQUEDUCT_IRRIGATION_RANGE (same level or up to 2 levels above) — desert acequia canal irrigation!
+ const aqCandidates=bs.filter(a=>!a.site&&a.kind==='aqueduct'&&(w.facilities[key(a)]?.stock.water??0)>=IRRIGATION_COST&&cells.some(pc=>pc.y<=a.y&&a.y-pc.y<=2&&Math.abs(a.x-pc.x)+Math.abs(a.z-pc.z)<=AQUEDUCT_IRRIGATION_RANGE));
+ if(aqCandidates.length){
+  aqCandidates.sort((a,b)=>(Math.abs(a.x-plot.x)+Math.abs(a.z-plot.z))-(Math.abs(b.x-plot.x)+Math.abs(b.z-plot.z)));
+  w.facilities[key(aqCandidates[0])].stock.water-=IRRIGATION_COST;
+  f.moisture=1;
+  return true;
+ }
+ // 2) Otherwise draw surplus drinking-safe water from a reachable cistern within IRRIGATION_RANGE (5 tiles).
  const surplus=waterStored(w,true)-Math.max(0,w.waterReserve);
  if(surplus<IRRIGATION_COST)return false;
- const bs=complete(w),cells=baseCells(plot);
  const candidates=bs.filter(c=>!c.site&&c.kind==='cistern'&&reach(w,c)&&(w.facilities[key(c)]?.stock.water??0)>=IRRIGATION_COST&&cells.some(pc=>baseCells(c).some(tc=>Math.abs(tc.y-pc.y)<=1&&Math.abs(tc.x-pc.x)+Math.abs(tc.z-pc.z)<=IRRIGATION_RANGE)));
  candidates.sort((a,b)=>(Math.abs(a.x-plot.x)+Math.abs(a.z-plot.z))-(Math.abs(b.x-plot.x)+Math.abs(b.z-plot.z)));
  const source=candidates[0];if(!source)return false;
@@ -1281,7 +1302,6 @@ export function stepAqueducts(w:World,dt:number){
  const bs=complete(w),channels=bs.filter(b=>b.kind==='aqueduct');
  if(!channels.length)return;
  // 1) Supply intake: elevated or level cisterns (above reserve) and intakes feed adjacent channels pointing away.
- const byKey=new Map(bs.map(b=>[key(b),b]));
  for(const a of channels){
   const af=w.facilities[key(a)];if(!af)continue;
   const free=Math.max(0,AQUEDUCT_CAPACITY-af.stock.water);
@@ -1290,7 +1310,7 @@ export function stepAqueducts(w:World,dt:number){
   const aheadX=a.x+dir.dx,aheadZ=a.z+dir.dz;
   for(const s of sides(a)){
    if(s.x===aheadX&&s.z===aheadZ)continue; // downstream side is an outlet, not an intake
-   const src=byKey.get(key(s))??byKey.get(key(up(s,1)));
+   const src=lookup(bs,s)??lookup(bs,up(s,1));
    if(!src)continue;
    const sf=w.facilities[key(src)];if(!sf)continue;
    if(src.kind==='cistern'&&src.y>=a.y){
@@ -1525,9 +1545,13 @@ export const buildingStatus=(w:World,b:Block)=>{
   return tanks.length>1?`${base} (colony: ${fmtQty(waterStored(w,true))} / ${waterCapacity(w,true)} · ${waterDays(w).toFixed(1)}d)`:base;
  }
  if(b.kind==='aqueduct'){
-  const targets=aqueductDownstream(complete(w),b),dir=FACINGS[orientation(b)].label.toLowerCase();
+  const bs=complete(w),targets=aqueductDownstream(bs,b),dir=FACINGS[orientation(b)].label.toLowerCase();
+  const conn=aqueductConnections(bs,b);
+  const watered=bs.filter(p=>isCrop(p.kind)&&baseCells(p).some(c=>c.y<=b.y&&b.y-c.y<=2&&Math.abs(b.x-c.x)+Math.abs(b.z-c.z)<=AQUEDUCT_IRRIGATION_RANGE)).length;
+  const linkNote=conn.hasCistern?'Connected to Cistern · ':'';
   const outDesc=targets.length?`flowing ${dir} to ${targets.map(t=>META[t.kind].name).join(' & ')}`:'outlet blocked (no downstream target)';
-  return `${fmtQty(f.stock.water)} / ${AQUEDUCT_CAPACITY} water · ${outDesc}`;
+  const irrigNote=watered?` · Irrigating ${watered} ${watered===1?'plot':'plots'} within ${AQUEDUCT_IRRIGATION_RANGE} tiles`:` · Irrigates crops within ${AQUEDUCT_IRRIGATION_RANGE} tiles`;
+  return `${linkNote}${fmtQty(f.stock.water)} / ${AQUEDUCT_CAPACITY} water · ${outDesc}${irrigNote}`;
  }
  if(b.kind==='intake')return `${intakeSummary(w,f)}${f.stock.water>0?` · ${f.stock.water} ready to haul`:''}${pri}`;
  if(b.kind==='heat'){

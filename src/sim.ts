@@ -105,7 +105,7 @@ export const cutawayPickable=(p:Pos,level:number)=>level===SURFACE?inBounds(p.x,
 export const camp={x:5,y:0,z:8};
 export const hubTile=(bs:Block[]):Pos=>{const hub=bs.find(b=>b.fixed&&b.kind==='depot');return hub?entranceTile(hub):camp;};
 export const start=():Block[]=>[{x:2,y:0,z:3,kind:'room',fixed:true},{x:3,y:0,z:3,kind:'nursery',fixed:true},{x:6,y:0,z:3,kind:'kiln',fixed:true}];
-export const IRRIGATION_RANGE=3, RIVER_FERTILE_RANGE=3;
+export const IRRIGATION_RANGE=5, AQUEDUCT_IRRIGATION_RANGE=3, RIVER_FERTILE_RANGE=3;
 export const isNaturalPatch=(kind?:Kind)=>kind==='farm'||kind==='orchard'||kind==='brush'||kind==='pit';
 export function isRiverFertile(p:Pos){
  if(!inBounds(p.x,p.z)||isRiverTile(p.x,p.z))return false;
@@ -116,7 +116,10 @@ export function isRiverFertile(p:Pos){
  }
  return false;
 }
-export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&baseCells(b).some(c=>Math.abs(c.y-p.y)<=1&&Math.abs(c.x-p.x)+Math.abs(c.z-p.z)<=IRRIGATION_RANGE));
+export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&(
+ (b.kind==='cistern'&&baseCells(b).some(c=>Math.abs(c.y-p.y)<=1&&Math.abs(c.x-p.x)+Math.abs(c.z-p.z)<=IRRIGATION_RANGE))||
+ (b.kind==='aqueduct'&&p.y<=b.y&&b.y-p.y<=2&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=AQUEDUCT_IRRIGATION_RANGE)
+));
 export const isIrrigatedTile=(bs:Block[],p:Pos,riverFlowing=true)=>(riverFlowing&&isRiverFertile(p))||irrigationSources(bs,p).length>0;
 export const COOLING_RANGE=4, GATHER_RANGE=7;
 export const gatherPostTargets=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='brush'&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=GATHER_RANGE&&Math.abs(b.y-p.y)<=2);
@@ -242,6 +245,33 @@ export function aqueductDownstream(bs:Block[],b:Pick<Block,'x'|'y'|'z'|'kind'|'f
   }
  }
  return targets;
+}
+export function aqueductConnections(bs:Block[],b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>){
+ const outFace=orientation(b);
+ const open:[boolean,boolean,boolean,boolean]=[false,false,false,false]; // N(0), E(1), S(2), W(3)
+ const cisternSides:[boolean,boolean,boolean,boolean]=[false,false,false,false];
+ open[outFace]=true;
+ for(let f=0;f<4;f++){
+  const {dx,dz}=FACINGS[f];
+  const nx=b.x+dx,nz=b.z+dz;
+  const same=lookup(bs,{x:nx,y:b.y,z:nz});
+  const above=lookup(bs,{x:nx,y:b.y+1,z:nz});
+  const below=lookup(bs,{x:nx,y:b.y-1,z:nz});
+  const tank=(same&&!same.site&&(same.kind==='cistern'||same.kind==='intake'||same.kind==='pump'))?same:(above&&!above.site&&(above.kind==='cistern'||above.kind==='intake'))?above:null;
+  if(tank){open[f]=true;if(tank.kind==='cistern')cisternSides[f]=true;continue;}
+  if(same&&!same.site&&same.kind==='aqueduct'){
+   const sf=orientation(same);
+   const sd=FACINGS[sf];
+   // Connect if same flows into b, or if b flows into same, or if same is a side-branch flowing away from b.
+   if((same.x+sd.dx===b.x&&same.z+sd.dz===b.z)||f===outFace||!(same.x+sd.dx===b.x&&same.z+sd.dz===b.z))open[f]=true;
+  }
+  if(above&&!above.site&&above.kind==='aqueduct'){
+   const ad=FACINGS[orientation(above)];
+   if(above.x+ad.dx===b.x&&above.z+ad.dz===b.z)open[f]=true;
+  }
+  if(f===outFace&&below&&!below.site&&(below.kind==='aqueduct'||below.kind==='cistern'))open[f]=true;
+ }
+ return {open,cisternSides,hasCistern:cisternSides.some(Boolean)};
 }
 export function previewAqueductFlow(bs:Block[],p:Pos,facing:Facing):Pos[]{
  const probe:Block={...p,kind:'aqueduct',facing};
@@ -407,6 +437,18 @@ export function autoOrientTool(bs:Block[],p:Pos,tool:Kind,current:Facing):Facing
   if(connects(current))return current;
   const good=([0,1,2,3] as Facing[]).filter(connects);
   if(good.length)return good[0];
+ }
+ if(tool==='aqueduct'){
+  const upstream=sides(p).find(s=>{
+   const b=lookup(bs,s);if(!b||b.kind!=='aqueduct')return false;
+   const d=FACINGS[orientation(b)];return b.x+d.dx===p.x&&b.z+d.dz===p.z;
+  });
+  if(upstream){
+   const uFace=orientation(lookup(bs,upstream)!);
+   if(!validation(bs,p,'aqueduct',Infinity,uFace))return uFace;
+  }
+  if(!validation(bs,p,'aqueduct',Infinity,current))return current;
+  for(const f of [0,1,2,3] as Facing[])if(!validation(bs,p,'aqueduct',Infinity,f))return f;
  }
  return current;
 }
