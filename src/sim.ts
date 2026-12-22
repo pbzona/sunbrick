@@ -382,6 +382,32 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
   return hit(o,d,[minX-side,low,minZ-side],[maxX+side,high,maxZ+side]);
  });
 }
+export const SUN_SENSITIVE_KINDS=new Set<Kind>(['rack','farm','orchard','cistern','nursery','heat','mirror','awning']);
+export function solarSensorFor(kind:Kind){
+ return kind==='rack'||kind==='cistern'?.28:kind==='farm'||kind==='orchard'?.19:kind==='mirror'?.6:.82;
+}
+export function solarProfile(bs:Block[],p:Pos,sensor=.82){
+ const dawn=lit(bs,p,0,sensor),noon=lit(bs,p,1,sensor),afternoon=lit(bs,p,2,sensor);
+ return {dawn,noon,afternoon,sunlitPhases:Number(dawn)+Number(noon)+Number(afternoon)};
+}
+export function autoOrientTool(bs:Block[],p:Pos,tool:Kind,current:Facing):Facing{
+ if(tool==='intake'){
+  if(!validation(bs,p,'intake',Infinity,current))return current;
+  for(const f of [0,1,2,3] as Facing[])if(!validation(bs,p,'intake',Infinity,f))return f;
+  return current;
+ }
+ if(tool==='stairs'){
+  const connects=(f:Facing)=>{
+   if(validation(bs,p,'stairs',Infinity,f))return false;
+   const {low,high}=landings(p,f);
+   return walkable(bs,low)&&(walkable(bs,high)||!!lookup(bs,high));
+  };
+  if(connects(current))return current;
+  const good=([0,1,2,3] as Facing[]).filter(connects);
+  if(good.length)return good[0];
+ }
+ return current;
+}
 export function report(bs:Block[]){
  const route=paths(bs), nurseries=bs.filter(b=>b.kind==='nursery'),kilns=bs.filter(b=>b.kind==='kiln');
  const active=PHASES.map((_,i)=>i===1||i===2?kilns.filter(k=>accessible(k,route,bs)&&lit(bs,k,i)).length:0);

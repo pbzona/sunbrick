@@ -1308,6 +1308,8 @@ test('charcoal conversion and researched solar concentrator advance kiln fuel wi
  w.facilities[key(blocker2)]={stock:blank(),drying:0,firing:0,heat:50};
  w.time=16*HOUR;
  assert.equal(hasSolarHeat(w,kiln),false,'shaded solar concentrator yields to fallback fuel');
+ setRoleCap(w,'hauler',0); // prevent concurrent brushwood deliveries during exact fuel-decrement assertions
+ for(const g of w.agents)if(g!==w.agents[0]){g.job=undefined;g.cargo=undefined;}
  kf.firing=0;kf.stock.green=4;kf.stock.charcoal=1;kf.stock.fuel=2;kf.stock.brick=0;
  readyWorker();
  assert.equal(kilnFuelPlan(w,kiln,kf).source,'charcoal');

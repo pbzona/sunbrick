@@ -3,7 +3,7 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { DesertAudio } from './audio';
 import { tracePathLine,trailCheck } from './trails';
-import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,blockSize,elevation,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,isRiverFertile,COOLING_RANGE,isCooledTile, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
+import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,blockSize,elevation,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,isRiverFertile,COOLING_RANGE,isCooledTile,SUN_SENSITIVE_KINDS,solarSensorFor,solarProfile,autoOrientTool, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
 import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,effectiveStreamFlow,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,pathConnected,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
@@ -105,7 +105,7 @@ $('app').innerHTML=`
    <nav class="build-dock plate" aria-label="Build categories">${categories.map(c=>`<button class="dock-tab" data-category="${c.id}" type="button" aria-controls="build-tray" aria-expanded="false">${icon(c.icon)}<span>${c.name}</span></button>`).join('')}<span class="dock-rule"></span><button class="dock-tab utility" data-tool="inspect" type="button" title="Inspect (V)">${icon('inspect')}<span>Inspect</span></button><button class="dock-tab utility" data-tool="remove" type="button" title="Reclaim (X)">${icon('remove')}<span>Reclaim</span></button></nav>
   </div>
   <div class="site-label"><strong>Sunbrick</strong><span id="map-name" class="map-name"></span><div id="tile-legend" class="tile-legend" hidden><i></i> Terrain <i></i> Roof <i></i> Blocked</div></div>
-  <div class="viewtools plate" role="group" aria-label="Map and build levels"><button id="overlay" class="square sun-toggle" title="Sun map and forecast (H toggles overlay)" aria-label="Sun map and forecast" aria-controls="sun-panel" aria-expanded="false">${icon('sun')}</button><label class="layer" id="layer-wrap">${icon('layers')}<select id="floor" aria-label="Elevation cutaway"><option value="${SURFACE}">Full view</option>${Array.from({length:MAX-MIN+1},(_,i)=>{const lv=MAX-i;return `<option value="${lv}">Cutaway ≤ L${lv}</option>`;}).join('')}</select></label><button id="cutaway-reset" class="soft-button cutaway-reset" type="button" title="Restore full view" hidden>Full</button></div>
+  <div class="viewtools plate" role="group" aria-label="Map and build levels"><button id="overlay" class="square sun-toggle" title="Sun map and forecast (H toggles overlay)" aria-label="Sun map and forecast" aria-controls="sun-panel" aria-expanded="false">${icon('sun')}</button><div class="sun-scrub" role="group" aria-label="Preview sun shadows"><button type="button" data-phase="-1" title="Follow live colony sun">Live</button><button type="button" data-phase="0" title="Preview Dawn shadows (East sun)">AM</button><button type="button" data-phase="1" title="Preview Noon shadows (South sun)">Noon</button><button type="button" data-phase="2" title="Preview Afternoon shadows (West sun)">PM</button></div><label class="layer" id="layer-wrap">${icon('layers')}<select id="floor" aria-label="Elevation cutaway"><option value="${SURFACE}">Full view</option>${Array.from({length:MAX-MIN+1},(_,i)=>{const lv=MAX-i;return `<option value="${lv}">Cutaway ≤ L${lv}</option>`;}).join('')}</select></label><button id="cutaway-reset" class="soft-button cutaway-reset" type="button" title="Restore full view" hidden>Full</button></div>
   <section id="sun-panel" class="popover plate sun-panel" aria-label="Sun map and forecast" hidden><div class="popover-head"><div><span id="forecast-mode" class="kicker"></span><h2>Sun map &amp; forecast</h2></div><button class="square small" data-close="sun" aria-label="Close sun map">${icon('close')}</button></div><div id="phases" class="phases"><button data-phase="-1">Live</button>${PHASES.map((p,i)=>`<button data-phase="${i}">${p.label}</button>`).join('')}</div><div class="sun-foot"><button id="sun-tint" class="soft-button" aria-pressed="false">Show sun overlay</button><span>Preview doesn’t change time.</span></div><div class="ledger-label">Active conditions <span id="active-weather-name"></span></div><ul id="weather-effects" class="weather-effects"></ul><div class="ledger-label">Sun vs. shade <span>Daytime rates</span></div><dl class="metrics sun-effects"><div><dt>Cistern evaporation</dt><dd>1.9/d sun · 0.5/d shade</dd></div><div><dt>Food plot growth</dt><dd>100% sun · 55% shade</dd></div><div><dt>Drying rack speed</dt><dd>100% sun · 34% shade</dd></div><div><dt>Sun wall storage</dt><dd>Charges sun · cools shade</dd></div></dl><div class="ledger-label">Seasonal forecast <span id="forecast-status"></span></div><ul id="forecast-list" class="forecast-list"></ul></section>
   <section id="colony-lost" class="colony-lost plate" role="alertdialog" aria-labelledby="colony-lost-title" hidden><span class="kicker">SETTLEMENT FALLEN</span><h2 id="colony-lost-title">No settlers remain</h2><p id="colony-lost-detail"></p><button id="restart-colony" class="soft-button" type="button">${icon('reset')} Choose a map &amp; restart</button></section>
   <section id="map-picker" class="map-picker plate" role="dialog" aria-modal="true" aria-labelledby="map-picker-title" hidden>
@@ -246,9 +246,10 @@ function labels(){if(!scene)return;
  positionInspector();
 }
 try{scene=new Scene(stage,labels);}catch(e){console.error(e);$('webgl-error').hidden=false;}
+const effectiveSunOverlay=()=>overlay||previewPhase>=0||(isBuild(tool)&&SUN_SENSITIVE_KINDS.has(tool));
 function redraw(force=false){
  const p=visualPhase(),changed=shownBlocks!==world.blocks;
- if(force||changed||p!==shownPhase){shownPhase=p;shownBlocks=world.blocks;stage.dataset.phase=String(p);scene?.rebuild(world.blocks,p,overlay||previewPhase>=0,floor);if(changed||force)rebuildPins();}
+ if(force||changed||p!==shownPhase){shownPhase=p;shownBlocks=world.blocks;stage.dataset.phase=String(p);scene?.rebuild(world.blocks,p,effectiveSunOverlay(),floor);if(changed||force)rebuildPins();}
  scene?.population(world.agents.length);scene?.renderTrails(trailsOf(world),floor);
 }
 const chainKinds=['pit','rack','kiln','depot'] as const;
@@ -391,7 +392,7 @@ function updateHUD(){
     const routeHtml=diag.routes.length?`<div class="route-summary">${diag.routes.map(r=>`<span class="route-chip ${r.kind}">${r.kind==='gate'?'Hub':r.kind==='input'?'In':'Out'}: ${r.label} (${r.cost.toFixed(1)})</span>`).join('')}</div>`:'';
     const depotFilter=chosen.kind==='depot'&&!chosen.site&&f?`<div class="depot-filters">${DEPOT_GOODS.map(g=>{const on=depotAccepts(f,g),tgt=depotTarget(f,g);return `<div class="filter-row"><label><input type="checkbox" data-depot-filter="${g}" ${on?'checked':''}/> ${nameGood[g]}</label><div class="filter-stepper"><button type="button" class="square small" data-depot-target="${g}" data-delta="-4" aria-label="Decrease ${nameGood[g]} target">−</button><b>${tgt}</b><button type="button" class="square small" data-depot-target="${g}" data-delta="4" aria-label="Increase ${nameGood[g]} target">+</button></div></div>`;}).join('')}</div>`:'';
     const titleName=chosen.kind==='depot'&&chosen.fixed?'Colony Center':META[chosen.kind].name;
-    content=`<div class="inspect-title">${icon(titleIcon)}<h2>${titleName}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${stallHtml}${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${routeHtml}${depotFilter}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
+    content=`<div class="inspect-title">${icon(titleIcon)}<h2>${titleName}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${solarStripHtml(chosen)}${stallHtml}${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${routeHtml}${depotFilter}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
    }else if(trail){scene?.renderSupplyRoutes([],floor);content=`<div class="inspect-title">${icon('path')}<h2>Settlement path</h2></div><p>Geckos travel faster along connected path tiles.</p>`;}
   }
   const inspector=$('inspector');if(inspector.dataset.content!==content){inspector.innerHTML=content;inspector.dataset.content=content;}
@@ -418,6 +419,36 @@ function updateHUD(){
  }
  positionInspector();
 }
+function solarHintFor(kind:Kind,p:Pos){
+ if(!SUN_SENSITIVE_KINDS.has(kind))return '';
+ const prof=solarProfile(world.blocks,p,solarSensorFor(kind));
+ const strip=`${prof.dawn?'☀':'◐'}AM ${prof.noon?'☀':'◐'}Noon ${prof.afternoon?'☀':'◐'}PM`;
+ if(kind==='nursery')return ` · ${strip} · ${prof.afternoon?'Overheated at PM — shade from West!':'PM shade — ideal for hatching!'}`;
+ if(kind==='cistern')return ` · ${strip} · ${prof.sunlitPhases===0?'Full shade (4× less evap!)':prof.sunlitPhases===3?'Full sun (4× evap — add shade!)':`${3-prof.sunlitPhases}/3 shaded (lower evap)`}`;
+ if(kind==='rack')return ` · ${strip} · ${prof.sunlitPhases>=2?'Fast sun drying (2.2×)':'Mostly shaded (slower drying)'}`;
+ if(kind==='farm'||kind==='orchard')return ` · ${strip} · ${prof.sunlitPhases>=2?'Sunny growth (100%)':'Shaded (55% growth)'}`;
+ if(kind==='heat')return ` · ${strip} · ${prof.sunlitPhases>=2?'Charges strong overnight warmth':'Shaded — weak thermal charge'}`;
+ if(kind==='mirror')return ` · ${strip} · ${prof.sunlitPhases>=2?'Strong solar kiln heat (0 fuel)':'Blocked — needs open sky'}`;
+ if(kind==='awning')return ` · Casts cool shade over tile (4× less cistern evap & heatwave relief)`;
+ return '';
+}
+function solarStripHtml(b:Block){
+ if(b.site||!SUN_SENSITIVE_KINDS.has(b.kind))return '';
+ const prof=solarProfile(world.blocks,b,solarSensorFor(b.kind));
+ const wantShade=b.kind==='nursery'||b.kind==='cistern';
+ const pill=(label:string,isSun:boolean,focus=false)=>{
+  const good=wantShade?!isSun:isSun;
+  return `<span class="solar-pill ${good?'good':'warn'}${focus?' focus':''}">${isSun?'☀':'◐'} ${label}</span>`;
+ };
+ const note=b.kind==='nursery'?(prof.afternoon?'Afternoon sun overheats eggs — add a wall or Shade sail to the West.':'Afternoon shade protects eggs for hatching.')
+  :b.kind==='cistern'?(prof.sunlitPhases===0?'Full shade cuts evaporation by 4×.':'Exposed cisterns lose 4× more water in sun — shade with walls or a Shade sail.')
+  :b.kind==='rack'?'Direct sun dries mudbricks 2.2× faster than shade.'
+  :b.kind==='farm'||b.kind==='orchard'?'Direct sun grows crops at 100% vs 55% in shade.'
+  :b.kind==='heat'?'Direct sun charges thermal stone for overnight warmth within 2 tiles.'
+  :b.kind==='mirror'?'Direct sun fires kilns within 2 tiles using zero fuel.'
+  :'Shields geckos and cisterns below from harsh sun.';
+ return `<div class="solar-strip"><div class="solar-pills">${pill('Dawn',prof.dawn)}${pill('Noon',prof.noon)}${pill('Afternoon',prof.afternoon,b.kind==='nursery')}</div><small>${note}</small></div>`;
+}
 function placement(){
  $('tool-advice').hidden=tool==='inspect';$('active-key').textContent=keys[tool]??'';
  const trailMap=trailsOf(world);const why=hover?(tool==='path'?(erasePath?(trailMap[key(hover)]?'':'No path on this tile.'):trailCheck(world.blocks,hover)):unsupported(world,hover,tool,facing)):'';
@@ -425,19 +456,17 @@ function placement(){
  const stair=tool==='stairs'&&hover?landings(hover,facing):null;
  const ends=stair?{low:walkable(world.blocks,stair.low),high:walkable(world.blocks,stair.high)||!!lookup(world.blocks,stair.high)}:undefined;
  const b=target&&lookup(world.blocks,target);
+ const showInspectHover=tool==='inspect'&&!!hover&&!selected&&(!!b||!!trailMap[key(hover)]);
+ $('tool-advice').hidden=tool==='inspect'&&!showInspectHover;$('active-key').textContent=keys[tool]??'';
  const pin=$('target-pin');pin.hidden=!hover||(!isBuild(tool)&&tool!=='path')||!!pathStart;
  if(!pin.hidden&&hover){pin.textContent=`${address(hover)} · L${hover.y} · ${why?'Blocked':tool==='path'?(erasePath?'Erase':'Path'):'Plan'}`;pin.dataset.invalid=String(!!why);labels();}
  $('tile-legend').hidden=!isBuild(tool);
  if(why&&tool!=='inspect')$('hint').textContent=why;
  else if(tool==='path')$('hint').textContent=pathStart?`${erasePath?'Erasing':'Laying'} ${pathCells.length} ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`:erasePath?'Click or drag a straight line or 90° bend to erase paths.':'Click or drag a straight line or 90° bend (R flips corner, Esc cancels).';
- else if(tool==='inspect'&&target&&trailMap[key(target)]&&!b)$('hint').textContent='Settlement path · faster hauling and walking.';
- else if(tool==='inspect'&&b)$('hint').textContent=`${META[b.kind].name} · ${buildingStatus(world,b)}`;
+ else if(tool==='inspect'&&target&&trailMap[key(target)]&&!b)$('hint').textContent='Settlement path · 1.5× faster hauling and walking.';
+ else if(tool==='inspect'&&b){const nm=b.site?`${META[b.kind].name} plan`:b.fixed&&b.kind==='depot'?'Colony Center':META[b.kind].name;$('hint').textContent=`${nm} · ${buildingStatus(world,b)}`;}
  else if(hover&&isBuild(tool)){
-  const ph=visualPhase(),phName=PHASES[ph].label.toLowerCase();
-  const shade=tool==='rack'?` · ${lit(world.blocks,hover,ph,.28)?'Direct sun (fast drying)':'Shaded (34% drying)'} at ${phName}`
-   :tool==='cistern'?` · ${lit(world.blocks,hover,ph,CISTERN_SUN_SENSOR)?'Exposed to sun (higher evap)':'Shaded (conserves water)'} at ${phName}`
-   :tool==='farm'||tool==='orchard'?` · ${lit(world.blocks,hover,ph,.19)?'Direct sun (100% growth)':'Shaded (55% growth)'} at ${phName}`
-   :tool==='heat'?` · ${lit(world.blocks,hover,ph)?'Direct sun (charges heat)':'Shaded (no heat charge)'} at ${phName}`:'';
+  const shade=solarHintFor(tool,hover);
   const irrig=tool==='farm'||tool==='orchard'?` · ${isIrrigatedTile(world.blocks,hover,false)?'Irrigated (near cistern)':isRiverFertile(hover)&&effectiveStreamFlow(world)>0?'Naturally fertile riverbank':`Dry (place on fertile riverbank or within ${IRRIGATION_RANGE} tiles of a cistern)`}`:tool==='cistern'?` · Irrigates plots within ${IRRIGATION_RANGE} tiles`:tool==='windcatcher'?` · Passively cools homes within ${COOLING_RANGE} tiles`:tool==='room'||tool==='hall'||tool==='courtyard'?` · ${isCooledTile(world.blocks,hover)?'Passively cooled (Windcatcher)':tool==='courtyard'?'Shaded courtyard cooling':'Uncooled (pair with Windcatcher for heatwaves)'}`:'';
   const doorway=hasDirectionalEntrance(tool)?(()=>{const d=entranceTile({...hover,kind:tool,facing});return !walkable(world.blocks,d)?' · Doorway blocked':trailMap[key(d)]?' · Fast paved street':' · Dirt approach (works; pave for 1.5× speed)';})():'';
   const spanInfo=tool==='bridge'?(()=>{const s=bridgeSpanSupport(world.blocks,hover);return s.ok?(s.span===0?' · Directly anchored':` · Cantilever span ${s.span} / ${MAX_CANTILEVER}`):' · Unsupported span';})():tool==='aqueduct'?(()=>{const flow=previewAqueductFlow(world.blocks,hover,facing);return ` · Gravity flow ${FACINGS[facing].label.toLowerCase()}${flow.length>1?` (${flow.length-1} downstream)`:''}`;})():'';
@@ -462,9 +491,9 @@ function choose(t:Tool,revealCategory=true){
  const was=tool;tool=t;clearPathDrag();
  if(t!=='inspect'||was!==t){selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);}
  hover=cursor&&scene?scene.pick(cursor.x,cursor.y,world.blocks,tool,floor):null;
- if(isBuild(t))facing=orientations[t]??2;
+ if(isBuild(t))facing=hover?autoOrientTool(world.blocks,hover,t,orientations[t]??2):(orientations[t]??2);
  document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.tool===tool)));
- setCategory(revealCategory?categoryOf(t)?.id??null:openCategory);placement();updateHUD();
+ setCategory(revealCategory?categoryOf(t)?.id??null:openCategory);redraw(true);placement();updateHUD();
 }
 function changeFacing(delta=1){
  if(!isBuild(tool))return;
@@ -618,7 +647,7 @@ $('water-reserve').onchange=e=>{world.waterReserve=Math.max(0,Number((e.target a
 $('shift-hours').onchange=e=>{world.shiftHours=Math.max(4,Math.min(22,Number((e.target as HTMLSelectElement).value)||12));save();updateHUD();};
 $('cold-fuel-toggle').onclick=()=>{world.coldFuelBackup=!world.coldFuelBackup;save();updateHUD();};
 document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(el=>el.onclick=()=>setSpeed(Number(el.dataset.speed)));
-document.querySelectorAll<HTMLButtonElement>('.phases [data-phase]').forEach(el=>el.onclick=()=>{previewPhase=Number(el.dataset.phase);redraw(true);updateHUD();placement();});
+document.querySelectorAll<HTMLButtonElement>('.phases [data-phase], .sun-scrub [data-phase]').forEach(el=>el.onclick=()=>{previewPhase=Number(el.dataset.phase);redraw(true);updateHUD();placement();});
 document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(el=>el.onclick=()=>{setPopup(null);choose(el.dataset.tool as Tool);});
 const heldPan=new Set<string>();let pointerHeld=false,fastPan=false,panAt:number|null=null;
 const clearPan=()=>{heldPan.clear();fastPan=false;panAt=null;};
@@ -647,7 +676,7 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('pagehide',save);
 if(scene){
  const canvas=scene.renderer.domElement;let drag:{id:number;x:number;y:number;ox:number;oy:number;move:boolean;pan:boolean;click:boolean;paint:boolean;row:boolean;alt:boolean}|null=null;
- const sample=(x:number,y:number)=>{cursor={x,y};const next=scene!.pick(x,y,world.blocks,tool,floor);if((next?key(next):'')!==(hover?key(hover):'')){hover=next;placement();}};
+ const sample=(x:number,y:number)=>{cursor={x,y};const next=scene!.pick(x,y,world.blocks,tool,floor);if((next?key(next):'')!==(hover?key(hover):'')){hover=next;if(hover&&isBuild(tool)&&(tool==='intake'||tool==='stairs')){facing=autoOrientTool(world.blocks,hover,tool,facing);}placement();}};
  canvas.oncontextmenu=e=>e.preventDefault();
  canvas.addEventListener('pointerdown',e=>{
   if(drag){if(e.button===2&&drag.paint){clearPathDrag();drag=null;pointerHeld=false;placement();}return;}

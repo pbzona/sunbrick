@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {accessible,allBridgesSupported,aqueductDownstream,baseCells,blockBounds,bridgeSpanSupport,entranceTile,ground,lit,lookup,MAX_CANTILEVER,occupiedCells,paths,previewAqueductFlow,report,roofCells,start,validation,links,landings,sampleWalk,turn,orientation,colony,walkable,type Block,type Facing} from '../src/sim';
+import {accessible,allBridgesSupported,aqueductDownstream,autoOrientTool,baseCells,blockBounds,bridgeSpanSupport,entranceTile,ground,lit,lookup,MAX_CANTILEVER,occupiedCells,paths,previewAqueductFlow,report,roofCells,solarProfile,start,validation,links,landings,sampleWalk,turn,orientation,colony,walkable,type Block,type Facing} from '../src/sim';
 const west:Block={x:2,y:1,z:3,kind:'room'};
 const stairs:Block={x:2,y:0,z:4,kind:'stairs'};
 const initial=start();
@@ -189,6 +189,20 @@ test('pillars, cantilever bridge spans, ledge crossing, access beneath, and load
  assert.equal(validation([leftPillar,leftTop,b3,b4],b4,'remove',0),'');
  assert.equal(validation([leftPillar,leftTop,b3],b3,'remove',0),'');
  assert.equal(validation([leftPillar,leftTop],leftTop,'remove',0),'');
+});
+
+test('solarProfile reports all three daytime sun phases and autoOrientTool snaps intakes to river water and stairs to cliffs',()=>{
+ // Open terrace tile gets full 3/3 sun; placing a 2-story hall to its West casts Afternoon (PM) shade while leaving Dawn sunlit!
+ const target={x:20,y:0,z:12};
+ assert.deepEqual(solarProfile([],target,.28),{dawn:true,noon:true,afternoon:true,sunlitPhases:3});
+ const westWall:Block={x:18,y:0,z:12,kind:'hall',facing:2};
+ const prof=solarProfile([westWall],target,.28);
+ assert.equal(prof.dawn,true,'west wall leaves Dawn (East sun) open');
+ assert.equal(prof.afternoon,false,'west wall casts Afternoon (West sun) shade');
+ // Stream intake on northern -2 riverbank (6,-2,12) auto-snaps from North (0) to South (2) facing river row z=13!
+ assert.equal(autoOrientTool([],{x:6,y:-2,z:12},'intake',0),2);
+ // Stairs at eastern cliff foot (40,0,5) auto-snap from South (2) to East (1) climbing onto +1 cliff (41,1,5)!
+ assert.equal(autoOrientTool([],{x:40,y:0,z:5},'stairs',2),1);
 });
 
 test('aqueducts require support, reject uphill flow, and preview gravity flow paths',()=>{

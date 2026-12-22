@@ -929,7 +929,7 @@ function advance(w:World,a:Agent,dt:number,n:Nav){
   const storm=activeWeather(w);
   const stormTravel=storm?.kind==='sandstorm'?1-.15*storm.severity:1;
   const techTravel=hasTech(w,'mechanics')?1.12:1;
-  a.step+=dt*1.72*factor*stormTravel*techTravel*(phase(w)===3?.88:1)/travelCost(trailsOf(w),a.pos,next);
+  a.step+=dt*2.45*factor*stormTravel*techTravel*(phase(w)===3?.88:1)/travelCost(trailsOf(w),a.pos,next);
   if(a.step>=1){a.step=0;a.pos=a.route.shift()!;}return;
  }
  const at=j.type==='haul'?(j.picked?j.to:j.from):j.at;
