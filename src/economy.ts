@@ -362,6 +362,7 @@ export const isToolUnlocked=(w:World,tool:Tool)=>{
  const req=requiredTechFor(tool);
  return !req||hasTech(w,req.id);
 };
+export const visibleTools=(w:World,list:readonly Tool[]):Tool[]=>list.filter(t=>isToolUnlocked(w,t));
 export function canUnlockTech(w:World,id:TechId){
  const tech=TECHS.find(t=>t.id===id);
  if(!tech)return 'Unknown technology.';

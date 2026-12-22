@@ -330,16 +330,17 @@ function updateHUD(){
   const owned=hasTech(world,tech.id),why=canUnlockTech(world,tech.id);
   const reqNames=tech.requires.map(id=>TECHS.find(t=>t.id===id)?.name??id);
   const reqText=reqNames.length?`Requires ${reqNames.join(', ')}`:'No prerequisite';
+  const unlockNote=tech.unlocks?.length?` · Adds ${tech.unlocks.map(k=>names[k]).join(', ')} to build dock`:'';
   const action=owned?'<span class="tech-badge" data-state="done">Unlocked</span>':`<button type="button" class="soft-button tech-buy" data-tech="${tech.id}" ${why?'disabled':''}>${why?`${tech.cost} kn`:`Unlock · ${tech.cost} kn`}</button>`;
-  return `<li class="tech-card" data-state="${owned?'done':why?'locked':'ready'}"><div class="tech-head"><strong>${tech.name}</strong>${action}</div><p>${tech.summary}</p><small>${reqText}${!owned&&why?` · ${why}`:''}</small></li>`;
+  return `<li class="tech-card" data-state="${owned?'done':why?'locked':'ready'}"><div class="tech-head"><strong>${tech.name}</strong>${action}</div><p>${tech.summary}</p><small>${reqText}${unlockNote}${!owned&&why?` · ${why}`:''}</small></li>`;
  }).join('');
  const tList=$('tech-list');if(tList.dataset.content!==techMarkup){tList.innerHTML=techMarkup;tList.dataset.content=techMarkup;}
  document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(el=>{
   const t=el.dataset.tool as Tool,unlocked=isToolUnlocked(world,t);
+  el.hidden=!unlocked;
   el.dataset.locked=String(!unlocked);
   el.disabled=!unlocked;
-  if(!unlocked&&isBuild(t)){const req=requiredTechFor(t);el.title=`${names[t]} (locked — requires ${req?.name??'research'})`;}
-  else el.title=`${names[t]}${keys[t]?` (${keys[t]})`:''}`;
+  el.title=`${names[t]}${keys[t]?` (${keys[t]})`:''}`;
  });
  const avgHappy=world.agents.length?Math.round(world.agents.reduce((n,a)=>n+a.needs.happiness,0)/world.agents.length):0;
  $('morale-avg').textContent=`${avgHappy}% avg mood`;
