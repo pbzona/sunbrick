@@ -434,9 +434,9 @@ test('geckos have stable IDs, names, individual needs diverging by food and warm
  const names=new Set(w.agents.map(a=>a.name));
  assert.equal(ids.size,w.agents.length,'every gecko has a unique stable ID');
  assert.equal(names.size,w.agents.length,'every starting gecko has a distinct name');
- // Isolate gecko #1 on the unreachable eastern terrace (13, 1, 5) while gecko #0 stays near food and warm room on y=0.
+ // Isolate gecko #1 on the unreachable eastern terrace (23, 1, 5) while gecko #0 stays near food and warm room on y=0.
  const connected=w.agents[0],isolated=w.agents[1];
- isolated.pos={x:13,y:1,z:5};isolated.job=undefined;isolated.route=[];
+ isolated.pos={x:23,y:1,z:5};isolated.job=undefined;isolated.route=[];
  connected.needs={hunger:50,thirst:85,rest:85,warmth:80,happiness:80};
  isolated.needs={hunger:50,thirst:85,rest:85,warmth:80,happiness:80};
  // Run overnight (dusk) so hunger drops and warmth requires a reachable warm room.
@@ -586,7 +586,7 @@ test('final population loss freezes the fallen colony until deliberate restart',
  // Keep only the last gecko alive and push it over exposure fatal threshold.
  w.agents=[w.agents[0]];
  const last=w.agents[0];
- last.pos={x:13,y:1,z:5}; // isolated from warm rooms
+ last.pos={x:23,y:1,z:5}; // isolated from warm rooms
  last.needs.warmth=0;
  last.crisis.warmth=FATAL_EXPOSURE_SECONDS-.5;
  w.time=21*HOUR;
@@ -1583,12 +1583,13 @@ test('newWorld starts as a clean blank canvas rooted at the Colony Center and bo
  assert.ok(waterStored(w,true)>=12,'Colony Center provides starter drinking water casks');
  assert.equal(canAnyGeckoDrink(w),true);
  // Blocking the Colony Center entrance is rejected cleanly, while the legacy camp tile (5,0,8) is now freely buildable!
- assert.match(addSite(w,{x:6,y:0,z:8},'room',2),/Colony Center entrance/);
- assert.equal(addSite(w,{x:5,y:0,z:8},'room',2),'','legacy unused camp gate tile is now freely buildable');
+ const hubDoor={x:hub.x,y:hub.y,z:hub.z+1};
+ assert.match(addSite(w,hubDoor,'room',2),/Colony Center entrance/);
+ assert.equal(addSite(w,{x:hub.x-1,y:hub.y,z:hub.z+1},'room',2),'','adjacent open tile is freely buildable');
  // Bootstrap a room, cistern, and food plot directly from the blank canvas!
- assert.equal(paintTrail(w,[{x:7,y:0,z:8},{x:8,y:0,z:8}]).count,2);
- assert.equal(addSite(w,{x:7,y:0,z:7},'cistern',2),'');
- assert.equal(addSite(w,{x:8,y:0,z:7},'farm',2),'');
+ assert.equal(paintTrail(w,[{x:hub.x+1,y:hub.y,z:hub.z+1},{x:hub.x+2,y:hub.y,z:hub.z+1}]).count,2);
+ assert.equal(addSite(w,{x:hub.x+1,y:hub.y,z:hub.z},'cistern',2),'');
+ assert.equal(addSite(w,{x:hub.x+2,y:hub.y,z:hub.z},'farm',2),'');
  run(w,90);
  assert.ok(w.blocks.some(b=>b.kind==='room'&&!b.site),'geckos build first shelter from blank canvas');
  assert.ok(w.blocks.some(b=>b.kind==='cistern'&&!b.site),'geckos build first cistern from blank canvas');
@@ -1597,6 +1598,7 @@ test('newWorld starts as a clean blank canvas rooted at the Colony Center and bo
 
 test('desert scrub groves can be cleared for construction, regrow faster near water, and can be replanted on canyon soil',()=>{
  const w=newBlankWorld();
+ const hub=w.blocks.find(b=>b.fixed&&b.kind==='depot')!;
  const scrub=w.blocks.find(b=>b.kind==='brush')!;
  const fuelBefore=stock(w).fuel;
  // 1) Clear natural desert scrub via reclaim: frees the tile for building and salvages +2 fuel!
@@ -1604,10 +1606,10 @@ test('desert scrub groves can be cleared for construction, regrow faster near wa
  assert.equal(stock(w).fuel,fuelBefore+2,'clearing mature desert scrub salvages 2 brushwood');
  assert.equal(addSite(w,scrub,'room',2),'','cleared scrub tile is immediately buildable');
  // 2) Replant desert scrub on canyon soil (rejected on roofs!), and verify faster regrowth near water!
- const dryTile={x:4,y:0,z:4},wetTile={x:4,y:-2,z:12}; // wetTile borders river row z=13!
+ const dryTile={x:6,y:0,z:4},wetTile={x:4,y:-2,z:12}; // wetTile borders river row z=13!
  assert.equal(addSite(w,dryTile,'brush',2),'');
  assert.equal(addSite(w,wetTile,'brush',2),'');
- assert.match(addSite(w,{x:6,y:1,z:7},'brush',2),/canyon ground, not a rooftop/i);
+ assert.match(addSite(w,{x:hub.x,y:hub.y+1,z:hub.z},'brush',2),/canyon ground, not a rooftop/i);
  const gDry0=w.facilities[key(dryTile)].growth??0,gWet0=w.facilities[key(wetTile)].growth??0;
  run(w,8);
  const gDry1=w.facilities[key(dryTile)].growth??0,gWet1=w.facilities[key(wetTile)].growth??0;
@@ -1617,17 +1619,17 @@ test('desert scrub groves can be cleared for construction, regrow faster near wa
 
 test('builder QoL: drag-row skips invalid tiles cleanly and undo/redo conserves materials',()=>{
  const w=newBlankWorld();
- // Drag a 4-tile row across (4,0,7)..(7,0,7) — note (6,0,7) is occupied by the Colony Center!
- const cells=traceRow({x:4,y:0,z:7},{x:7,y:0,z:7});
+ const hub=w.blocks.find(b=>b.fixed&&b.kind==='depot')!;
+ // Drag a 4-tile row across the Colony Center — occupied Colony Center tile is skipped cleanly!
+ const cells=traceRow({x:hub.x-2,y:hub.y,z:hub.z},{x:hub.x+1,y:hub.y,z:hub.z});
  assert.equal(cells.length,4);
  const res=addSiteRow(w,cells,'deck',2);
  assert.equal(res.placed.length,3,'places valid cells and skips occupied Colony Center');
  assert.equal(res.skipped,1);
  // Simulate partial brick delivery into one planned site, then undo: all bricks conserved!
  const siteKey=key(res.placed[0]);
- const depot=w.blocks.find(b=>b.fixed&&b.kind==='depot')!;
  const bricksBefore=stock(w).brick;
- w.facilities[key(depot)].stock.brick-=1;
+ w.facilities[key(hub)].stock.brick-=1;
  w.sites[siteKey].delivered=1;
  w.sites[siteKey].deliveredByGood={brick:1};
  const rec={kind:'sites' as const,tool:'deck' as const,facing:2 as const,cells:res.placed};
@@ -1635,7 +1637,7 @@ test('builder QoL: drag-row skips invalid tiles cleanly and undo/redo conserves 
  assert.equal(stock(w).brick,bricksBefore,'undo refunds delivered bricks with zero loss or duplication');
  assert.equal(applyRedo(w,rec),3,'redo cleanly restores the row');
  // Path undo/redo round-trip.
- const pathRec={kind:'paths' as const,cells:[{x:7,y:0,z:8},{x:8,y:0,z:8}],erase:false};
+ const pathRec={kind:'paths' as const,cells:[{x:hub.x+1,y:hub.y,z:hub.z+1},{x:hub.x+2,y:hub.y,z:hub.z+1}],erase:false};
  assert.equal(applyRedo(w,pathRec),2);
  assert.equal(applyUndo(w,pathRec),2);
 });
@@ -1689,8 +1691,9 @@ test('natural resources are walkable soil patches, fertile riverbanks irrigate c
  assert.equal(walkable(w.blocks,bank),true,'geckos walk directly into crop fields');
  assert.ok((w.facilities[key(bank)].moisture??0)>0,'fertile riverbank soil starts naturally moist');
  // Rooftop garden still builds a planter frame site.
- assert.equal(addSite(w,{x:6,y:1,z:7},'farm',2),'');
- assert.equal(w.blocks.find(b=>key(b)==='6,1,7')?.site,true,'rooftop garden creates a planter frame site');
+ const hubRoof={x:w.blocks[0].x,y:w.blocks[0].y+1,z:w.blocks[0].z};
+ assert.equal(addSite(w,hubRoof,'farm',2),'');
+ assert.equal(w.blocks.find(b=>key(b)===key(hubRoof))?.site,true,'rooftop garden creates a planter frame site');
  // Relaxed 2-tile Solar Concentrator reach (no forced brick-to-brick gluing).
  const est=newWorld(),kiln=building(est,'kiln');
  const mirror2:Block={x:kiln.x+2,y:kiln.y,z:kiln.z,kind:'mirror',facing:2};

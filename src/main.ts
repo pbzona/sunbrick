@@ -50,10 +50,10 @@ const mapPreviewSvg=(def:MapDef)=>{
  const cells:string[]=[];
  for(let z=0;z<H;z++)for(let x=0;x<W;x++){
   const fill=def.river(x,z)?'#3f8791':tones[Math.max(0,Math.min(tones.length-1,def.elevation(x,z)-MIN))];
-  cells.push(`<rect x="${x*4}" y="${z*4}" width="4" height="4" fill="${fill}"/>`);
+  cells.push(`<rect x="${x*3}" y="${z*3}" width="3" height="3" fill="${fill}"/>`);
  }
- cells.push(`<rect x="${def.hub.x*4}" y="${def.hub.z*4}" width="4" height="4" fill="#f5efe6" stroke="#2c2926" stroke-width=".7"/>`);
- return `<svg class="map-thumb" viewBox="0 0 ${W*4} ${H*4}" aria-hidden="true">${cells.join('')}</svg>`;
+ cells.push(`<rect x="${def.hub.x*3}" y="${def.hub.z*3}" width="3" height="3" fill="#f5efe6" stroke="#2c2926" stroke-width=".7"/>`);
+ return `<svg class="map-thumb" viewBox="0 0 ${W*3} ${H*3}" aria-hidden="true">${cells.join('')}</svg>`;
 };
 const toolButton=(t:Tool)=>`<button class="tool" type="button" data-tool="${t}" title="${names[t]} (${keys[t]})"><span class="tool-icon">${icon(t)}</span><span>${names[t]}</span>${isBuild(t)?`<small title="${formatMaterialCost(t)}">${formatMaterialCost(t)}</small>`:''}</button>`;
 $('app').innerHTML=`
@@ -111,7 +111,7 @@ $('app').innerHTML=`
   </section>
  </div>
 </main>`;
-const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v18',TEMP_UNIT_STORE='sunbrick-temp-unit',MILESTONE_STORE='sunbrick-milestones-hidden';
+const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v19',TEMP_UNIT_STORE='sunbrick-temp-unit',MILESTONE_STORE='sunbrick-milestones-hidden';
 const audio=new DesertAudio(test);
 function syncAudioBtn(){
  const btn=$('audio-toggle'),muted=audio.isMuted();
@@ -532,8 +532,12 @@ $('role-controls').onclick=e=>{
 $('tech-list').onclick=e=>{
  const btn=(e.target as HTMLElement).closest<HTMLButtonElement>('button[data-tech]');
  if(!btn)return;
- const err=unlockTech(world,btn.dataset.tech as TechId);
+ const id=btn.dataset.tech as TechId;
+ const err=unlockTech(world,id);
  if(err){flash(err,true);return;}
+ const def=TECHS.find(t=>t.id===id);
+ audio.playComplete();
+ flash(def?.unlocks?.length?`Unlocked ${def.name} — added ${def.unlocks.map(k=>names[k]).join(', ')} to the build dock.`:`Unlocked ${def?.name??id}!`);
  save();updateHUD();placement();
 };
 $('copy-building').onclick=()=>{if(!selected)return;eyedropperAt(selected);};
@@ -724,7 +728,7 @@ function loop(t:number){
  if(shownBlocks!==world.blocks||shownPhase!==visualPhase()){if(cursor&&scene&&!stroke)hover=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);redraw();placement();}
  if(t-refreshAt>220){updateHUD();audio.updateAmbience(speed>0&&!isColonyLost(world),weatherForecast(world).current?.kind??'temperate',effectiveStreamFlow(world)>0);refreshAt=t;}
  if(t-lastSave>5000){save();lastSave=t;}
- if(scene&&t-lastDraw>28){scene.draw(reduced?0:t/1000,world,speed?acc:0,!!speed&&!reduced);lastDraw=t;}
+ if(scene){scene.draw(reduced?0:t/1000,world,speed?acc:0,!!speed&&!reduced);}
  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

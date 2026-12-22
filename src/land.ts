@@ -1,5 +1,5 @@
-// Absolute terrain levels; the default Canyon Terraces preserves the original 12 × 9 central coordinates.
-export const START_W=12, START_H=9, W=19, H=14, SURFACE=-99, MAX_CLEARANCE=5;
+// Absolute terrain levels; Canyon Terraces keeps the legacy 12 × 9 central bench flat at level 0 while expanding to 34 × 24.
+export const START_W=12, START_H=9, W=34, H=24, SURFACE=-99, MAX_CLEARANCE=5;
 export const WATER_LEVEL=-2.22;
 export const inBounds=(x:number,z:number)=>x>=0&&x<W&&z>=0&&z<H;
 const step=(v:number)=>Math.floor(v);
@@ -17,69 +17,129 @@ export type MapDef={
  river:(x:number,z:number)=>boolean,
 };
 
+function canyonRiverCenter(x:number):number{
+ if(x<=11)return 13;
+ if(x<=15)return 14;
+ if(x<=20)return 15;
+ if(x<=26)return 16;
+ return 15;
+}
+function canyonTerracesRiver(x:number,z:number):boolean{
+ if(!inBounds(x,z))return false;
+ const c=canyonRiverCenter(x);
+ return z===c||z===c+1;
+}
 function canyonTerracesElev(x:number,z:number):number{
  if(!inBounds(x,z))return 0;
- if(z===H-1)return -3;
- const peakStart=[17,17,18,18,18,19,19,19,19,19,19,19,19][z];
- const ridgeStart=[12,12,12,13,12,12,12,13,14,15,16,19,19][z];
- const crestStart=[16,16,17,17,16,16,17,17,18,19,19,19,19][z];
- if(x>=peakStart)return 3;
- if(x>=crestStart)return 2;
- if(x>=ridgeStart)return 1;
- if(z<START_H)return 0;
- const dropStarts=[10,10,9,9,9,9,9,10,10,9,9,9,9,10,11,11,11,11,12];
- if(z<dropStarts[x])return 0;
- const lowStarts=[11,11,10,10,11,11,11,11,12,12,11,11,11,12,12,12,13,13,13];
- if(z>=lowStarts[x])return -2;
- return -1;
+ if(canyonTerracesRiver(x,z))return -3;
+ const c=canyonRiverCenter(x);
+ // North side of the sweeping canyon river
+ if(z<c){
+  const dist=c-z;
+  // Preserve legacy 12×9 starter bench at y=0 and step cleanly down to -1 (z=9..10) and -2 riverbank (z=11..12).
+  if(x<START_W&&z<START_H)return 0;
+  if(x<=1&&z===9)return 0;
+  if(dist<=2)return -2;
+  if(dist<=4)return -1;
+  // Dramatic eastern sandstone cliffs rising +1 -> +2 -> +3
+  const peakStart=z<=6?30:z<=10?31:34;
+  const crestStart=z<=7?26:z<=11?27:30;
+  const ridgeStart=z<=8?21:z<=12?22:25;
+  if(x>=peakStart)return 3;
+  if(x>=crestStart)return 2;
+  if(x>=ridgeStart)return 1;
+  // Small northwestern sandstone bluff for extra silhouette & shade
+  if(x<=3&&z<=2)return 1;
+  return 0;
+ }
+ // South side of the canyon river: buildable southern riverbank rising to sunny south benches & rim!
+ const sDist=z-(c+1);
+ if(sDist<=2)return -2;
+ if(sDist<=4)return -1;
+ if(z>=22&&x>=22)return 2;
+ if(z>=21&&x>=16)return 1;
+ return 0;
 }
 
+function twinMesasRiver(x:number,z:number):boolean{
+ if(!inBounds(x,z))return false;
+ const c=x<=9?17:x<=23?18:17;
+ return z===c||z===c+1;
+}
 function twinMesasElev(x:number,z:number):number{
  if(!inBounds(x,z))return 0;
- if(z===H-1)return -3;
- // Two dramatic mesas on west (x<=4) and east (x>=14) flanking a sunny central canyon floor.
- if(z<=7){
-  if(x<=1&&z<=4)return 3;
-  if(x<=3&&z<=6)return 2;
-  if(x<=5&&z<=7)return 1;
-  if(x>=17&&z<=4)return 3;
-  if(x>=15&&z<=6)return 2;
-  if(x>=13&&z<=7)return 1;
+ if(twinMesasRiver(x,z))return -3;
+ const c=x<=9?17:x<=23?18:17;
+ if(z<c){
+  const dist=c-z;
+  if(dist<=2)return -2;
+  if(dist<=4)return -1;
+  // Western mesa (+1 -> +2 -> +3)
+  if(z<=11){
+   if(x<=3&&z<=6)return 3;
+   if(x<=6&&z<=9)return 2;
+   if(x<=9&&z<=11)return 1;
+  }
+  // Eastern mesa (+1 -> +2 -> +3)
+  if(z<=11){
+   if(x>=30&&z<=6)return 3;
+   if(x>=27&&z<=9)return 2;
+   if(x>=24&&z<=11)return 1;
+  }
+  return 0;
  }
- if(z<=9)return 0;
- if(z===10)return (x>=5&&x<=13)?-1:0;
- if(z===11)return -1;
- return -2;
+ const sDist=z-(c+1);
+ if(sDist<=2)return -2;
+ if(sDist<=3)return -1;
+ return 0;
 }
 
 function oasisBasinRiver(x:number,z:number):boolean{
  if(!inBounds(x,z))return false;
- if(z===H-1)return true;
- return z>=11&&x>=7&&x<=11; // Sheltered oasis spring cove reaching north into the valley!
+ // Central sunlit oasis lagoon fed by a 2-tile river entering west and exiting east!
+ if(x>=12&&x<=21&&z>=11&&z<=16)return true;
+ if(x<12&&(z===13||z===14))return true;
+ if(x>21&&(z===14||z===15))return true;
+ return false;
 }
 function oasisBasinElev(x:number,z:number):number{
  if(!inBounds(x,z))return 0;
  if(oasisBasinRiver(x,z))return -3;
- // Gentle terraced rim on north, west, and east framing an open sunlit basin around the oasis cove.
- if(z===0&&(x<=3||x>=15))return 2;
- if(z<=1||x===0||x===W-1)return z<=8?1:0;
- if(z>=10&&x>=6&&x<=12)return -2;
- if(z===12)return -2;
- if(z>=9&&x>=5&&x<=13)return -1;
- if(z===11)return -1;
+ // Distance to oasis water shapes lush stepped banks around the entire amphitheater.
+ let minD=99;
+ for(let dz=-4;dz<=4;dz++)for(let dx=-4;dx<=4;dx++){
+  const d=Math.abs(dx)+Math.abs(dz);
+  if(d<minD&&oasisBasinRiver(x+dx,z+dz))minD=d;
+ }
+ if(minD<=2)return -2;
+ if(minD<=4)return -1;
+ // Gentle terraced canyon amphitheater rim on north, west, east, and far south corners.
+ if((z<=1&&(x<=5||x>=28))||(z>=22&&(x<=4||x>=29)))return 2;
+ if(z<=2||x<=1||x>=W-2||z>=22)return 1;
  return 0;
 }
 
+function switchbackGorgeRiver(x:number,z:number):boolean{
+ if(!inBounds(x,z))return false;
+ const c=x<=12?18:x<=22?19:18;
+ return z===c||z===c+1;
+}
 function switchbackGorgeElev(x:number,z:number):number{
  if(!inBounds(x,z))return 0;
- if(z===H-1)return -3;
- // Steep sun-drenched northern sandstone ridge stepping down in dramatic terraces to the gorge river.
- if(z<=1)return 3;
- if(z<=3)return 2;
- if(z<=5)return 1;
- if(z<=8)return 0;
- if(z<=10)return -1;
- return -2;
+ if(switchbackGorgeRiver(x,z))return -3;
+ const c=x<=12?18:x<=22?19:18;
+ if(z<c){
+  if(z<=2)return 3;
+  if(z<=5)return 2;
+  if(z<=8)return 1;
+  if(z<=13)return 0;
+  if(z<=15)return -1;
+  return -2;
+ }
+ const sDist=z-(c+1);
+ if(sDist<=1)return -2;
+ if(sDist<=2)return -1;
+ return 0;
 }
 
 export const MAPS:readonly MapDef[]=[
@@ -87,32 +147,32 @@ export const MAPS:readonly MapDef[]=[
   id:'canyon-terraces',
   name:'Canyon Terraces',
   difficulty:'Balanced',
-  summary:'Broad central sandstone bench with stepped eastern cliffs (+3) and a deep southern river channel.',
-  hub:{x:6,z:7,facing:2},
-  pits:[[1,5],[2,5],[1,6],[2,6]],
-  brushes:[[9,3],[10,3],[9,4],[10,4],[10,5],[3,10],[4,10],[8,11]],
+  summary:'Sweeping sandstone benches, tall eastern cliffs (+3), a meandering two-tile river, and buildable southern banks.',
+  hub:{x:10,z:6,facing:2},
+  pits:[[4,4],[5,4],[4,5],[18,5],[19,5],[19,6],[14,19],[15,19]],
+  brushes:[[13,3],[14,3],[14,4],[15,4],[3,10],[4,10],[5,11],[17,12],[18,12],[23,13],[8,17],[9,17],[21,19],[22,19]],
   elevation:canyonTerracesElev,
-  river:(x,z)=>inBounds(x,z)&&z===H-1,
+  river:canyonTerracesRiver,
  },
  {
   id:'twin-mesas',
   name:'Twin Mesas',
   difficulty:'Challenging',
-  summary:'Two tall flanking mesas (+3) casting morning and afternoon shade across a central wash—ideal for high bridges and aqueducts.',
-  hub:{x:9,z:6,facing:2},
-  pits:[[6,4],[7,4],[12,5],[12,6]],
-  brushes:[[6,8],[7,8],[11,8],[12,8],[8,10],[10,10],[9,11]],
+  summary:'Two towering +3 mesas flanking a broad sunlit valley and southern canyon river—built for long bridges and high aqueducts.',
+  hub:{x:16,z:7,facing:2},
+  pits:[[11,5],[12,5],[11,6],[21,6],[22,6],[22,7],[15,21],[16,21]],
+  brushes:[[13,9],[14,9],[19,9],[20,9],[12,13],[13,13],[20,13],[21,13],[16,15],[17,15],[9,20],[24,20]],
   elevation:twinMesasElev,
-  river:(x,z)=>inBounds(x,z)&&z===H-1,
+  river:twinMesasRiver,
  },
  {
   id:'oasis-basin',
   name:'Oasis Basin',
   difficulty:'Gentle',
-  summary:'Wide sunlit amphitheater surrounding a central spring cove with close riverbank access and gentle perimeter terraces.',
-  hub:{x:5,z:6,facing:2},
-  pits:[[2,4],[3,4],[14,5],[15,5]],
-  brushes:[[13,7],[14,7],[4,9],[5,9],[6,10],[12,8],[12,9],[13,10]],
+  summary:'Expansive desert amphitheater surrounding a central spring lagoon with fertile shores on every side and gentle rim terraces.',
+  hub:{x:8,z:6,facing:2},
+  pits:[[4,4],[5,4],[25,5],[26,5],[26,6],[16,20],[17,20]],
+  brushes:[[11,7],[12,7],[22,8],[23,8],[7,10],[8,10],[25,11],[26,11],[10,17],[11,17],[22,18],[23,18]],
   elevation:oasisBasinElev,
   river:oasisBasinRiver,
  },
@@ -120,12 +180,12 @@ export const MAPS:readonly MapDef[]=[
   id:'switchback-gorge',
   name:'Switchback Gorge',
   difficulty:'Challenging',
-  summary:'Steep horizontal sandstone benches dropping from a +3 northern crest straight to the river—built for switchback stairs and gravity canals.',
-  hub:{x:9,z:6,facing:2},
-  pits:[[3,7],[4,7],[14,7],[15,7]],
-  brushes:[[5,6],[6,6],[13,6],[14,6],[7,9],[11,9],[9,10]],
+  summary:'Grand horizontal canyon escarpment stepping from a +3 northern crest down to a deep gorge river—made for vertical cities and cascades.',
+  hub:{x:16,z:11,facing:2},
+  pits:[[7,10],[8,10],[8,11],[24,10],[25,10],[25,11]],
+  brushes:[[11,12],[12,12],[21,12],[22,12],[9,15],[10,15],[23,15],[24,15],[15,16],[16,16],[16,22],[17,22]],
   elevation:switchbackGorgeElev,
-  river:(x,z)=>inBounds(x,z)&&z===H-1,
+  river:switchbackGorgeRiver,
  },
 ];
 

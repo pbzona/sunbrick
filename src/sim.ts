@@ -19,7 +19,8 @@ export function entranceTile(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos{
  return {x:b.x+dx*depth,y:b.y,z:b.z+dz*depth};
 }
 export const turn=(f:Facing,delta=1)=>((f+delta+4)%4) as Facing;
-export const address=(p:Pos)=>`${String.fromCharCode(65+p.x)}${p.z+1}`;
+const colLabel=(x:number)=>x<26?String.fromCharCode(65+x):String.fromCharCode(65+Math.floor(x/26)-1)+String.fromCharCode(65+(x%26));
+export const address=(p:Pos)=>`${colLabel(p.x)}${p.z+1}`;
 export const TREADS=8, STAIR_EDGE=.5;
 export function landings(p:Pos,facing:Facing=0){
  const {dx,dz}=FACINGS[facing];

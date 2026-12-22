@@ -8,8 +8,11 @@ import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occup
 const CX=(W-1)/2,CZ=(H-1)/2;
 // Keep the same haze at the orbit target while clearing the opposite cliff
 // even when the camera is panned beyond the edge of the map.
-const cameraRadius=36,fogNear=cameraRadius+8,fogFar=cameraRadius+52;
+const cameraRadius=60,fogNear=cameraRadius+17,fogFar=cameraRadius+57;
 const viewHalfHeight=7.95;
+// The input controls supply .46–2.8. Stretch that logarithmic range to
+// .32–2.8 so equal wheel steps still produce equal scale ratios.
+const zoomPower=Math.log(.32/2.8)/Math.log(.46/2.8);
 // Tint targets for daylight and dusk, with horizon colors ordered by phase.
 const weatherLight={
  cold:{sun:[0xbad9ff,0x91bcff],sky:[0xa5c6ef,0x829fd3],haze:[0x9caec1,0xb2c9dd,0xacb5c4,0x455d80],direct:-.09,ambient:.04},
@@ -1188,7 +1191,7 @@ export class Scene{
  private canopy=new T.MeshStandardMaterial({color:0x96d2bf,transparent:true,opacity:.14,depthWrite:false});
  selectedAgentId:number|null=null;
  private agentRing=new T.Mesh(new T.RingGeometry(.33,.394,48),new T.MeshBasicMaterial({color:0x42e3cc,transparent:true,opacity:.94,depthWrite:false,toneMapped:false}));
- scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
+ scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,150); renderer:T.WebGLRenderer;
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffeed8,0x886353,2.04);
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX,0,CZ); viewWidth=1; viewHeight=1;
  private firstView=true;
@@ -1202,9 +1205,9 @@ export class Scene{
   this.agentRing.rotation.x=-Math.PI/2;this.agentRing.renderOrder=6;this.agentRing.visible=false;
   this.scene.add(this.agentRing);
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);
-  Object.assign(this.sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.1,far:48});
+  Object.assign(this.sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,near:.1,far:72});
   this.sun.shadow.camera.updateProjectionMatrix();
-  this.sun.shadow.radius=1.65;this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
+  this.sun.shadow.radius=1.1;this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
   this.rebuildTerrain();
   this.population(6);
   new ResizeObserver(()=>this.resize()).observe(host);this.resize();
@@ -1251,12 +1254,12 @@ export class Scene{
   const g=this.terr;
   this.scene.fog=new T.Fog(0xc89a79,fogNear,fogFar);
   this.scene.add(this.stream);
-  for(let x=0;x<W;x++)for(let z=0;z<H;z++){
+  for(const {x,y,z} of landCells){
    const river=isRiverTile(x,z);
    for(let k=0;k<(river?9:3);k++){
     const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;
     const color=river?[0x686455,0x9a8772,0xb5a18c][k%3]:k===0?0xb68a63:0xd8af86;
-    const m=part(g,rock,px,elevation(x,z)-.008,pz,.025+rng()*.052,river?.035:.009,.018+rng()*.026,color);
+    const m=part(g,rock,px,y-.008,pz,.025+rng()*.052,river?.035:.009,.018+rng()*.026,color);
     m.castShadow=false;
    }
   }
@@ -1266,17 +1269,16 @@ export class Scene{
    m.rotation.set(.1,rng()*4,.16);m.castShadow=false;
   }
   // Root scree and scattered shrubs in the slopes. Set them back from the plots.
-  for(let i=0;i<410;i++){
-   const x=-24+rng()*(W+48), z=-14+rng()*46;
-   if((x> -1.22&&x<W+.22&&z> -1.22&&z<H+.2)||Math.abs(z-channel(x))<1.18)continue;
+  for(let i=0;i<670;i++){
+   const x=-18+rng()*(W+36),z=-18+rng()*(H+36);
+   if((x>-1.5&&x<W+.5&&z>-1.5&&z<H+.5)||Math.abs(z-channel(x))<1.6)continue;
    const y=groundHeight(x,z);
+   if(y<=WATER_LEVEL+.1)continue;
    if(i%7===0){plant(g,x,y-.014,z,.41+rng()*.47).rotation.y=x+z;continue;}
    const size=.08+rng()**2*.48;
    const m=part(g,rock,x,y+size*.04,z,size*(1+rng()*.6),size*(.46+rng()*.56),size*(.8+rng()*.48),[0xb47e55,0xc38a61,0xa66f50,0xca9b71][i%4]);
    m.rotation.set(rng()*.33,rng()*6,rng()*.25);m.castShadow=false;
   }
-  for(const [x,z,s] of [[-.36,1.8,.39],[-.34,4.7,.32],[7.35,1.5,.33],[7.37,4.1,.46],[.25,6.25,.29],[6.95,6.27,.31],[.5,-.31,.32],[4,-.35,.42],[6.6,-.29,.28]])plant(g,x,elevation(Math.round(x),Math.round(z))+.011,z,s);
-  for(const [x,z,s] of [[.33,.4,.26],[.11,.47,.18],[7.23,5.5,.21],[7.15,5.78,.18],[3.63,6.25,.21],[4.39,6.28,.18]])jar(g,x,elevation(Math.round(x),Math.round(z)),z,s);
  }
  private weatherDay=0;
  private weather:WeatherEvent|null=null;
@@ -1286,7 +1288,7 @@ export class Scene{
   // Preserve each phase's direction but center all four shadow volumes on
   // the building envelope, including the roof of the highest occupied cell.
   this.sun.target.position.set(CX,(MIN+MAX+1)/2,CZ);
-  this.sun.position.set(s[0],s[1],s[2]).setLength(24).add(this.sun.target.position);
+  this.sun.position.set(s[0],s[1],s[2]).setLength(36).add(this.sun.target.position);
   // Start from the phase palette every time so switching previews never stacks tints.
   this.sun.intensity=[2.15,2.48,2.36,.62][p];
   this.sun.color.setHex([0xffcf9f,0xffefd8,0xffbb83,0xa6b9ed][p]);
@@ -1320,7 +1322,9 @@ export class Scene{
   this.viewWidth=w;this.viewHeight=h;this.renderer.setSize(w,h,false);this.cameraUpdate();
  }
  cameraUpdate(){
-  const a=this.viewWidth/this.viewHeight,v=Math.max(viewHalfHeight,11.4/a)/this.zoom;this.camera.left=-v*a;this.camera.right=v*a;this.camera.top=v;this.camera.bottom=-v;
+  const scale=2.8*(this.zoom/2.8)**zoomPower;
+  const a=this.viewWidth/this.viewHeight,v=Math.max(viewHalfHeight,11.4/a)/scale;
+  this.camera.left=-v*a;this.camera.right=v*a;this.camera.top=v;this.camera.bottom=-v;
   const dx=Math.sin(this.az),dz=Math.cos(this.az),slope=Math.tan(this.elevation);
   // At shallow angles, centering a high roof by ground-plane panning can
   // put the target well off-map. Slide it along the same orthographic ray
@@ -1345,8 +1349,9 @@ export class Scene{
    low=Math.min(low,y*cos-tilt);
    high=Math.max(high,tops[z*W+x]*cos-tilt);
   }
-  this.target.set(CX,(high+low)/(2*cos),CZ);
-  this.zoom=Math.min(.89,2*viewHalfHeight*.78/(high-low+1));
+  this.target.set(CX,(high+low-1)/(2*cos),CZ);
+  const scale=2*viewHalfHeight*.70/(high-low+1.4);
+  this.zoom=Math.max(.46,2.8*(scale/2.8)**(1/zoomPower));
   this.cameraUpdate();
  }
  project(x:number,y:number,z:number){const p=new T.Vector3(x,y,z).project(this.camera);return {x:(p.x*.5+.5)*this.viewWidth,y:(.5-p.y*.5)*this.viewHeight};}

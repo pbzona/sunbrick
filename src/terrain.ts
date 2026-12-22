@@ -1,45 +1,56 @@
 import * as T from 'three';
 import { isRiverFertile } from './sim';
-import { elevation, inBounds, isRiverTile, landCells, MIN, START_W as W, W as MAP_W, H as MAP_H, WATER_LEVEL } from './land';
+import { elevation, inBounds, isRiverTile, landCells, MIN, getMapId, MAPS, W, H, WATER_LEVEL } from './land';
 
 const clamp=(n:number)=>Math.min(1,Math.max(0,n));
 const ease=(a:number,b:number,n:number)=>{const t=clamp((n-a)/(b-a));return t*t*(3-2*t);};
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
-const riverZ=MAP_H-1;
+// Sample each map once. The midpoint follows both narrow reaches and the lagoon.
+const channels=new Map(MAPS.map(map=>[map.id,Array.from({length:W},(_,x)=>{
+ let sum=0,count=0;
+ for(let z=0;z<H;z++)if(map.river(x,z)){sum+=z;count++;}
+ return sum/count;
+})]));
 export const channel=(x:number)=>{
- const outside=Math.max(-.5-x,x-(MAP_W-.5));
- return riverZ+ease(0,7,outside)*(2.6*Math.sin((x-3)*.125)+.65*Math.sin(x*.31));
+ const centers=channels.get(getMapId())!;
+ const u=Math.max(0,Math.min(W-1,x));
+ const center=mix(centers[Math.floor(u)],centers[Math.ceil(u)],u%1);
+ const outside=Math.max(-.5-x,x-(W-.5));
+ return center+ease(0,7,outside)*(2.6*Math.sin((x-3)*.125)+.65*Math.sin(x*.31));
 };
 const ripple=(x:number,z:number)=>Math.sin(x*1.36+z*.77)*Math.cos(z*.97-x*.29)*.19+Math.sin(x*.48-z*.72)*.34+Math.cos(x*.21+z*.7)*.29;
 
-/** A graded, buildable terrace cut into the north wall of a continuous canyon. */
+/** Two broad canyon walls descend to the two-tile-wide river mouths. */
 function scenicGround(x:number,z:number){
  const d=z-channel(x), eroded=ripple(x,z);
  const bank=WATER_LEVEL+.22;
- if(Math.abs(d)<=.5)return mix(MIN,bank,ease(.42,.5,Math.abs(d)));
+ if(Math.abs(d)<=1)return mix(MIN,bank,ease(.78,1,Math.abs(d)));
  if(d>0){
   const farBank=4+.7*Math.sin(x*.28)+.36*Math.cos(x*1.22);
   const ridge=1.1+2.1*Math.sin(x*.126+z*.09)+1.35*Math.cos(x*.23-z*.13)+eroded*1.65;
-  return mix(bank,Math.max(bank+.4,ridge),ease(.5,farBank+6,d));
+  return mix(bank,Math.max(bank+.4,ridge),ease(1,farBank+6,d));
  }
  const rimReach=-3.3+.9*Math.sin(x*.29)+.56*Math.sin(x*.72);
  const rise=ease(0,3,rimReach-z);
  const knolls=.84*Math.exp(-((x-1)**2/13+(z+4.8)**2/6))+.68*Math.exp(-((x-10.8)**2/5+(z+5.1)**2/13));
  const back=rise*(1.9+1.1*Math.cos(x*.29)+.5*Math.sin(x*.93))+knolls*2.7*ease(.5,2,-z);
  const flank=ease(1.8,8,Math.max(-x,x-W+1))*(.6+Math.sin(x*.44+z*.23)*1.15);
- return mix(bank,Math.max(bank,back+flank+eroded),ease(.5,5.5,-d));
+ return mix(bank,Math.max(bank,back+flank+eroded),ease(1,5.5,-d));
 }
 
 const BED=MIN-1.4;
 const topHeight=(y:number)=>y-.012;
 /** Sample the stepped terrace on the map and blend its outer slopes into the canyon. */
 export function groundHeight(x:number,z:number){
- const margin=Math.max(-.5-x,x-(MAP_W-.5),-.5-z,z-(MAP_H-.5));
+ const margin=Math.max(-.5-x,x-(W-.5),-.5-z,z-(H-.5));
  const scenic=scenicGround(x,z);
- if(z>=MAP_H-.5||margin>=2.4)return scenic;
- const y=elevation(Math.max(0,Math.min(MAP_W-1,Math.round(x))),Math.max(0,Math.round(z)));
- if(margin<=0)return topHeight(y);
- const blend=Math.max(ease(0,2.4,margin),1-ease(.5,2,Math.abs(z-channel(x))));
+ if(margin>=2.4)return scenic;
+ const col=Math.max(0,Math.min(W-1,x)),row=Math.max(0,Math.min(H-1,z));
+ const y=landCells[Math.round(row)*W+Math.round(col)].y;
+ // At shared corners meet the lower of the two caps, never protrude through it.
+ if(margin===0)return topHeight(Math.min(y,landCells[Math.ceil(row-.5)*W+Math.ceil(col-.5)].y));
+ if(margin<0)return topHeight(y);
+ const blend=Math.max(ease(0,2.4,margin),1-ease(1,2,Math.abs(z-channel(x))));
  return mix(y-.10,scenic,blend);
 }
 // Freshly cut coping, exposed terraces, and the deeper weathered strata.
@@ -84,23 +95,30 @@ export function terraceMesh(){
 const sand=new T.Color(sandstone.sand), rust=new T.Color(0xa96348), pale=new T.Color(sandstone.pale);
 const wash=new T.Color(0x9f886f), dark=new T.Color(0x794b3a);
 
+// Keep half-tile detail near the settlement, then spread the distant rows
+// out to cover low orbits and wide screens without adding more triangles.
+const apron=42;
+function stretch(v:number,size:number){
+ const beyond=Math.max(0,-.5-v,v-(size-.5))-22;
+ return beyond<=0?v:v+Math.sign(v)*beyond**2*.2;
+}
 export function canyonSurface(){
- const geometry=new T.PlaneGeometry(116,105,232,210);
+ const width=W+2*apron,depth=H+2*apron;
+ const geometry=new T.PlaneGeometry(width,depth,width*2,depth*2);
  geometry.rotateX(-Math.PI/2);
- geometry.translate((MAP_W-1)/2,0,4);
+ geometry.translate((W-1)/2,0,(H-1)/2);
  const pos=geometry.attributes.position;
  const colors=new Float32Array(pos.count*3), color=new T.Color();
  for(let i=0;i<pos.count;i++){
-  const x=pos.getX(i),row=pos.getZ(i)-riverZ;
-  // Concentrate two rows just inside the lips, then bend the whole cross-section
-  // with the water. The coincident half-tile edges leave no gaps at either end.
-  const offset=Math.abs(row)<=.5?row*.84:row-Math.sign(row)*.5;
-  const z=channel(x)+offset;
-  const underGrid=x>=-.5&&x<=MAP_W-.5&&z>=-.5&&z<MAP_H-.5;
+  const x=stretch(pos.getX(i),W),row=stretch(pos.getZ(i),H);
+  // Leave all four terrace edges straight. Only the outlying columns bend,
+  // with vertices at the exact same half-tile intervals as the stream.
+  const z=row+(x<-.5||x>W-.5?channel(x)-channel(x<0?0:W-1):0);
+  const underGrid=x>-.5&&x<W-.5&&z>-.5&&z<H-.5;
   const y=underGrid?BED:groundHeight(x,z);
   pos.setXYZ(i,x,y,z);
   const d=Math.abs(z-channel(x)), stratum=y+.16*Math.sin(x*.65)+.11*z;
-  const slope=Math.hypot(groundHeight(x+.2,z)-groundHeight(x-.2,z),groundHeight(x,z+.2)-groundHeight(x,z-.2))/.4;
+  const slope=underGrid?0:Math.hypot(groundHeight(x+.2,z)-groundHeight(x-.2,z),groundHeight(x,z+.2)-groundHeight(x,z-.2))/.4;
   const layers=.5+.5*Math.sin(stratum*7.5+.28*Math.sin(x*1.7));
   const vein=.5+.5*Math.sin(stratum*3.3);
   color.copy(sand).lerp(pale,clamp(.23+ripple(x,z)*.34));
@@ -145,36 +163,36 @@ function earthMaterial(){
  return material;
 }
 
-/** A narrow, shallow ribbon rather than a flat plane covering the valley. */
+/** One water mesh, with no transparent overdraw at the river mouths. */
 export function canyonStream(){
  const p:number[]=[], rgb:number[]=[], uv:number[]=[], indices:number[]=[];
  const deep=new T.Color(0x3a7981), shallow=new T.Color(0x82b2a1), c=new T.Color();
- const rows=228, across=6;
- // Keep one continuous flow coordinate across the southern ribbon and any
- // adjoining spring cells. Only exposed banks receive a pale shallow edge.
- const vertex=(x:number,z:number,f:number,shore:number)=>{
+ const vertex=(x:number,z:number,shore:number)=>{
+  const f=z-channel(x);
   uv.push(x,f);p.push(x,WATER_LEVEL,z);
   c.copy(deep).lerp(shallow,shore**2*.82+.04*(1+Math.sin(x*4.3+f))).toArray(rgb,rgb.length);
  };
  const quad=(a:number,stride:number)=>indices.push(a,a+1,a+stride,a+1,a+stride+1,a+stride);
- for(let i=0;i<=rows;i++){
-  const x=(MAP_W-1)/2-57+i*114/rows;
-  const middle=channel(x);
-  const inlet=isRiverTile(Math.floor(x+.5),riverZ-1)&&isRiverTile(Math.ceil(x-.5),riverZ-1);
-  for(let j=0;j<=across;j++){
-   const f=2*j/across-1;
-   vertex(x,middle+f*.5,f,inlet?Math.max(0,f):Math.abs(f));
-   if(i<rows&&j<across)quad(i*(across+1)+j,across+1);
+ for(const edge of [-.5-apron,W-.5]){
+  const start=p.length/3;
+  for(let i=0;i<=apron*2;i++){
+   const x=stretch(edge+i*.5,W);
+   for(let j=0;j<=4;j++){
+    const offset=j*.5-1;
+    vertex(x,channel(x)+offset,Math.abs(offset)===1?1:0);
+    if(i<apron*2&&j<4)quad(start+i*5+j,5);
+   }
   }
  }
+ // Continue the edge cells for shoreline tinting, so neither mouth gets a seam.
+ const wet=(x:number,z:number)=>isRiverTile(Math.max(0,Math.min(W-1,x)),z);
  for(const {x,z} of landCells){
-  if(z===riverZ||!isRiverTile(x,z))continue;
-  // Half-tile subdivisions meet the ribbon exactly, with no overlapping faces.
+  if(!isRiverTile(x,z))continue;
   const start=p.length/3;
   for(let i=0;i<=2;i++)for(let j=0;j<=2;j++){
-   const px=x+(i-1)*.5,pz=z+(j-1)*.5;
-   const bank=!isRiverTile(x+i-1,z)||!isRiverTile(x,z+j-1)||!isRiverTile(x+i-1,z+j-1);
-   vertex(px,pz,2*(pz-riverZ),bank?1:0);
+   const dx=i-1,dz=j-1;
+   const bank=!wet(x+dx,z)||!wet(x,z+dz)||!wet(x+dx,z+dz);
+   vertex(x+dx*.5,z+dz*.5,bank?1:0);
    if(i<2&&j<2)quad(start+i*3+j,3);
   }
  }
