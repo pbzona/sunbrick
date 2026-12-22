@@ -1,9 +1,10 @@
 import './style.css';
 import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
+import { DesertAudio } from './audio';
 import { traceCells,trailCheck } from './trails';
 import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
-import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
+import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,effectiveStreamFlow,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
@@ -28,6 +29,8 @@ icons.glazer='<path d="M4 9h16v12H4zm4 12v-4a4 4 0 0 1 8 0v4M3 4h18v5H3zm5 0v5m8
 icons.glazed='<path d="M12 3 22 9 12 15 2 9zm0 4 3.5 2-3.5 2-3.5-2zM2 13l10 6 10-6"/>';
 icons.menu='<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>';
 icons.close='<path d="m6 6 12 12M18 6 6 18"/>';
+icons.soundOn='<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>';
+icons.soundOff='<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m16 9 5 6m0-6-5 6"/>';
 icons.brush='<path d="M12 20v-9m0 0-5-5m5 5 5-5M7 13l-3-2m13 2 3-2M7 20h10"/>';
 icons.courtyard='<path d="M3 4h18v16H3zM3 8h18M7 20v-4a2 2 0 0 1 4 0v4m4-8v3m3-3v3M8 4v4m8-4v4"/>';
 icons.windcatcher='<path d="M4 21h16M7 21v-9h10v9M5 12h14M6 12V5h12v7M4 5l15-3 1 3H4Zm6 3v2m4-2v2m-4 5 4 4m0-4-4 4"/>';
@@ -62,7 +65,7 @@ $('app').innerHTML=`
  <div class="hud">
   <section class="timeplate plate" aria-label="Colony time"><div class="clockline"><span class="sunseal">${icon('sun')}</span><div><span id="day">DAY 01</span><strong id="time">07:00</strong></div><button id="temp-readout" type="button" class="temp-readout" data-band="mild" title="Ambient canyon temperature (click to switch °C / °F)">17°C</button><div class="speeds" role="group" aria-label="Simulation speed"><button data-speed="0" aria-label="Pause (Space)">${icon('pause')}</button><button data-speed="1" title="Calm pace (4 min/day)" aria-label="Calm speed">1×</button><button data-speed="2" title="Brisk pace (1.6 min/day)" aria-label="Brisk speed">2×</button><button data-speed="4" title="Fast pace (40 sec/day)" aria-label="Fast speed">4×</button></div></div><p id="weather-chip" class="weather-chip"></p><p id="drought-warning" class="drought-warning" role="alert" hidden></p></section>
   <section class="stockbar plate" aria-label="Colony inventory">${(['brick','glazed','food','water','clay','fuel'] as const).map(g=>`<div class="stock ${g}" title="${nameGood[g]} across the colony, excluding goods in transit">${icon(goodIcons[g])}<b id="stock-${g}">0</b><span class="stock-name">${nameGood[g]}</span></div>`).join('')}<div class="stock people" title="Settlers">${icon('people')}<b id="settler-count">6</b><span class="stock-name">Geckos</span></div></section>
-  <div class="top-tools plate" role="group" aria-label="Colony tools"><button id="research-toggle" class="square" title="Research and technologies" aria-label="Research and technologies" aria-controls="research-panel" aria-expanded="false">${icon('research')}</button><button id="ledger-toggle" class="square" title="Colony ledger" aria-label="Colony ledger" aria-controls="ledger-panel" aria-expanded="false">${icon('ledger')}</button><button id="menu-toggle" class="square" title="Camera and controls" aria-label="Camera and controls" aria-controls="menu-panel" aria-expanded="false">${icon('menu')}</button></div>
+  <div class="top-tools plate" role="group" aria-label="Colony tools"><button id="audio-toggle" class="square" title="Toggle desert audio" aria-label="Toggle desert audio" aria-pressed="false">${icon('soundOn')}</button><button id="research-toggle" class="square" title="Research and technologies" aria-label="Research and technologies" aria-controls="research-panel" aria-expanded="false">${icon('research')}</button><button id="ledger-toggle" class="square" title="Colony ledger" aria-label="Colony ledger" aria-controls="ledger-panel" aria-expanded="false">${icon('ledger')}</button><button id="menu-toggle" class="square" title="Camera and controls" aria-label="Camera and controls" aria-controls="menu-panel" aria-expanded="false">${icon('menu')}</button></div>
   <div id="build-alert" class="build-alert" role="status" hidden></div>
   <section id="milestone-card" class="milestone-card plate" aria-label="First settlement milestones" hidden><div class="milestone-head"><span class="kicker">FIRST SETTLEMENT</span><button id="milestone-dismiss" class="square small" type="button" title="Hide checklist" aria-label="Hide checklist">${icon('close')}</button></div><ul id="milestone-list" class="milestone-list"></ul></section>
   <section id="research-panel" class="popover plate research-panel" aria-label="Research and technologies" hidden>
@@ -109,6 +112,14 @@ $('app').innerHTML=`
  </div>
 </main>`;
 const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v18',TEMP_UNIT_STORE='sunbrick-temp-unit',MILESTONE_STORE='sunbrick-milestones-hidden';
+const audio=new DesertAudio(test);
+function syncAudioBtn(){
+ const btn=$('audio-toggle'),muted=audio.isMuted();
+ btn.innerHTML=icon(muted?'soundOff':'soundOn');
+ btn.setAttribute('aria-pressed',String(muted));
+ btn.title=muted?'Unmute desert audio':'Mute desert audio';
+}
+syncAudioBtn();
 let tempUnit:TempUnit='C',milestonesDismissed=test;
 try{if(!test&&localStorage.getItem(TEMP_UNIT_STORE)==='F')tempUnit='F';if(!test&&localStorage.getItem(MILESTONE_STORE)==='1')milestonesDismissed=true;}catch{/* optional storage */}
 function toggleTempUnit(){
@@ -455,7 +466,7 @@ function applyPath(tiles:Pos[]){
  const before=trailsOf(world);
  const changed=tiles.filter(p=>erasePath?!!before[key(p)]:!before[key(p)]&&!trailCheck(world.blocks,p));
  const result=paintTrail(world,tiles,erasePath);
- if(result.count){if(changed.length)recordEdit({kind:'paths',cells:changed.map(p=>({...p})),erase:erasePath});save();redraw();}
+ if(result.count){if(changed.length)recordEdit({kind:'paths',cells:changed.map(p=>({...p})),erase:erasePath});if(erasePath)audio.playRemove();else audio.playPath();save();redraw();}
  if(result.blocked&&!result.count){flash(tiles.length===1?trailCheck(world.blocks,tiles[0]):'Blocked tiles skipped. Use a ground or roof level that is clear.',true);}
  else if(result.count){flash(`${result.count} path ${result.count===1?'tile':'tiles'} ${erasePath?'erased':'laid'}${result.blocked?` · ${result.blocked} blocked`:''}.`);}
  placement();
@@ -477,7 +488,7 @@ function apply(p:Pos){
  const removedOwner=tool==='remove'?lookup(world.blocks,p):undefined;
  const error=tool==='remove'?remove(world,p):addSite(world,p,tool,facing);
  if(error){flash(error,true);return;}
- if(tool!=='remove')recordEdit({kind:'sites',tool,facing,cells:[{...p}]});
+ if(tool==='remove')audio.playRemove();else{audio.playPlace();recordEdit({kind:'sites',tool,facing,cells:[{...p}]});}
  flash(tool==='remove'?'Plan cancelled or materials salvaged.':`${META[tool].name} planned · workers will deliver ${formatMaterialCost(tool)}.`);
  if(tool==='remove'&&selected&&(key(selected)===key(p)||(removedOwner&&key(selected)===key(removedOwner))))selected=null;
  hover=null;save();redraw();updateHUD();placement();
@@ -564,6 +575,7 @@ $('sun-tint').onclick=toggleSunTint;
 for(const [id,button] of Object.entries(popupIds))$(button).onclick=()=>setPopup(popup===id?null:id as Popover);
 document.querySelectorAll<HTMLButtonElement>('[data-close]').forEach(el=>el.onclick=()=>setPopup(null,true));
 $('inspect-close').onclick=()=>{selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);hover=null;placement();updateHUD();};
+$('audio-toggle').onclick=()=>{audio.toggleMute();syncAudioBtn();};
 $('temp-readout').onclick=toggleTempUnit;
 $('temp-unit-toggle').onclick=toggleTempUnit;
 $('milestone-dismiss').onclick=()=>{milestonesDismissed=true;if(!test)try{localStorage.setItem(MILESTONE_STORE,'1');}catch{/* optional storage */}$('milestone-card').hidden=true;};
@@ -655,6 +667,7 @@ if(scene){
    if(!cancel&&cells.length>1&&isBuild(tool)){
     const res=addSiteRow(world,cells,tool,facing);
     if(res.placed.length){
+     audio.playPlace();
      recordEdit({kind:'sites',tool,facing,cells:res.placed});
      save();redraw(true);updateHUD();placement();
      flash(`Planned ${res.placed.length} ${names[tool].toLowerCase()}${res.placed.length===1?'':'s'}${res.skipped?` (${res.skipped} skipped)`:''}.`);
@@ -680,6 +693,7 @@ if(scene){
 redraw(true);choose('inspect');
 let previous=0,lastDraw=0,acc=0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let prevCompleted=world.blocks.filter(b=>!b.site).length;
 function loop(t:number){
  const dt=previous?Math.min(.1,(t-previous)/1000):0;previous=t;
  // The colony caps catch-up time; camera movement is driven by elapsed hold time instead.
@@ -697,13 +711,16 @@ function loop(t:number){
  }
  const simRate=simRateForSpeed(speed);
  if(simRate>0){acc+=dt*simRate;let n=0;while(acc>=.125&&n++<8){tick(world,.125);acc-=.125;}}
+ const nowCompleted=world.blocks.filter(b=>!b.site).length;
+ if(nowCompleted>prevCompleted)audio.playComplete();
+ prevCompleted=nowCompleted;
  if(scene&&followAgent&&selectedAgentId!==null){
   const pos=scene.agentPosition(world,selectedAgentId);
   if(pos){scene.target.lerp(scene.target.clone().set(pos.x,pos.y,pos.z),Math.min(1,dt*8+.12));scene.cameraUpdate();}
   else followAgent=false;
  }
  if(shownBlocks!==world.blocks||shownPhase!==visualPhase()){if(cursor&&scene&&!stroke)hover=scene.pick(cursor.x,cursor.y,world.blocks,tool,floor);redraw();placement();}
- if(t-refreshAt>220){updateHUD();refreshAt=t;}
+ if(t-refreshAt>220){updateHUD();audio.updateAmbience(speed>0&&!isColonyLost(world),weatherForecast(world).current?.kind??'temperate',effectiveStreamFlow(world)>0);refreshAt=t;}
  if(t-lastSave>5000){save();lastSave=t;}
  if(scene&&t-lastDraw>28){scene.draw(reduced?0:t/1000,world,speed?acc:0,!!speed&&!reduced);lastDraw=t;}
  requestAnimationFrame(loop);

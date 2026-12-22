@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {homeCoolingLevel,isCooledTile,key,lit,isIrrigatedTile,type Block} from '../src/sim';
+import {DesertAudio} from '../src/audio';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
 
@@ -1651,4 +1652,15 @@ test('colonyWellBeing and blankCanvasMilestones track progression from blank can
  assert.equal(wbFull.score,6);
  assert.equal(wbFull.label,'Thriving');
  assert.equal(blankCanvasMilestones(est).every(m=>m.done),true,'all 5 milestones check off once built');
+});
+
+test('DesertAudio handles headless environments gracefully and persists mute toggles cleanly',()=>{
+ const a=new DesertAudio(true);
+ assert.equal(a.isMuted(),false);
+ a.unlock();a.playPlace();a.playPath();a.playRemove();a.playComplete();
+ a.updateAmbience(true,'sandstorm',true);
+ assert.equal(a.toggleMute(),true);
+ assert.equal(a.isMuted(),true);
+ a.updateAmbience(false,'drought',false);
+ assert.equal(a.toggleMute(),false);
 });
