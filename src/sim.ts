@@ -47,7 +47,7 @@ export const META:Record<Kind,MetaEntry>={
  farm:{name:'Food plot',cost:2,roof:false,materials:{green:2}},
  orchard:{name:'Terraced orchard',cost:4,roof:false,materials:{green:2,brick:2}},
  pit:{name:'Clay bank',cost:0,roof:false,materials:{}},
- brush:{name:'Brushwood grove',cost:0,roof:false,materials:{}},
+ brush:{name:'Desert scrub',cost:0,roof:false,materials:{}},
  heat:{name:'Sun wall',cost:3,roof:true,materials:{brick:3}},
  deck:{name:'Terrace deck',cost:2,roof:true,materials:{brick:2}},
  pillar:{name:'Stone pillar',cost:2,roof:true,materials:{brick:2}},
@@ -277,6 +277,7 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
   if(aqErr)return aqErr;
  }
  if(t==='orchard'&&p.y!==elevation(p.x,p.z))return 'Terraced orchards need deep terrace soil, not a rooftop.';
+ if(t==='brush'&&p.y!==elevation(p.x,p.z))return 'Plant desert scrub on natural canyon ground, not a rooftop.';
  if(t==='intake'){
   if(!isStreamBank(p.x,p.y,p.z))return 'Place a stream intake on a riverbank tile directly beside the river.';
   const {dx,dz}=FACINGS[facing];

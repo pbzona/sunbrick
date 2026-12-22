@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type MapId,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,getMapDef,homeCoolingLevel,hubTile,isBuild,key,lookup,MAPS,occupiedCells,setActiveMap,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type MapId,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductDownstream,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,getMapDef,homeCoolingLevel,hubTile,isBuild,isRiverTile,key,lookup,MAPS,occupiedCells,setActiveMap,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','charcoal','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -146,13 +146,13 @@ export function newWorld(mapId:MapId='canyon-terraces'):World{
  const blocks:Block[]=[
   hubBlock,
   ...def.pits.map(([x,z]):Block=>({x,y:elevation(x,z),z,kind:'pit',fixed:true})),
-  ...def.brushes.map(([x,z]):Block=>({x,y:elevation(x,z),z,kind:'brush',fixed:true})),
+  ...def.brushes.map(([x,z]):Block=>({x,y:elevation(x,z),z,kind:'brush'})),
  ];
  const hubDoor=entranceTile(hubBlock);
  const candidates:Pos[]=[hubDoor,...sides(hubDoor),...sides(hubBlock)].filter(p=>walkable(blocks,p));
  const starterSpawns=Array.from({length:6},(_,i)=>candidates[i%candidates.length]??hubDoor);
  const w:World={mapId:def.id,blocks,trails:{[key(hubDoor)]:hubDoor},trailVersion:0,facilities:{},sites:{},agents:starterSpawns.map((p,i)=>createAgent(i,p,4+i)),nextAgentId:starterSpawns.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:`${def.name}: Colony Center established on open canyon stone. Lay paths from the entrance, reach the river, and build your settlement.`,produced:0,delivered:0};
- for(const b of blocks)w.facilities[key(b)]=facility(b.kind==='depot'?{food:28,water:18,brick:18,green:8}:{});
+ for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:28,water:18,brick:18,green:8}:{}),growth:b.kind==='brush'?1:undefined};
  assignHomes(w);
  return w;
 }
@@ -183,7 +183,7 @@ export function newEstablishedWorld():World{
  ];
  const starterPos=[[5,8],[4,8],[6,8],[7,8],[4,7],[5,7]];
  const w:World={mapId:'canyon-terraces',blocks,trails:Object.fromEntries(starterTrail.map(p=>[key(p),p])),trailVersion:0,facilities:{},sites:{},agents:starterPos.map(([x,z],i)=>createAgent(i,pos(x,0,z),4+i)),nextAgentId:starterPos.length,deaths:[],time:7*HOUR,shiftHours:DEFAULT_SHIFT_HOURS,roleCaps:defaultRoleCaps(),dedicatedHaulers:0,knowledge:0,unlockedTechs:[],streamFlow:1,waterReserve:0,waterDrunk:0,waterEvaporated:0,coldFuelBackup:false,fuelBurnedForHeat:0,hungry:false,warm:6,cold:0,notice:'The colony is settling in. Geckos gather clay, brushwood, and stream water.',produced:0,delivered:0};
- for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
+ for(const b of blocks)w.facilities[key(b)]={...facility(b.kind==='depot'?{food:24,brick:14}:{}),growth:b.kind==='farm'||b.kind==='brush'?1:undefined,moisture:b.kind==='farm'?1:undefined,supply:b.kind==='intake'?INTAKE_START_SUPPLY:undefined};
  assignHomes(w);
  return w;
 }
@@ -386,6 +386,13 @@ export const unsupported=(w:World,p:Pos,tool:Tool,facing:Facing)=>{
 };
 export function addSite(w:World,p:Pos,tool:Block['kind'],facing:Facing){
  const why=unsupported(w,p,tool,facing);if(why)return why;
+ if(tool==='brush'){
+  w.blocks=[...w.blocks,{...p,kind:'brush',facing,site:false}];
+  w.facilities[key(p)]={...facility(),growth:.15};
+  pruneTrails(w);
+  w.notice='Desert scrub planted; grows faster near water.';
+  return '';
+ }
  w.blocks=[...w.blocks,{...p,kind:tool,facing,site:true}];w.sites[key(p)]={delivered:0,deliveredByGood:{},progress:0,priority:false};return '';
 }
 export function siteMaterialsReady(kind:Kind,site:Site){
@@ -560,6 +567,7 @@ export function remove(w:World,p:Pos){
    if(counted===0&&site.delivered>0)c.brick+=site.delivered;
   }
  }else{
+  if(b.kind==='brush'&&(w.facilities[id]?.growth??1)>=.35)c.fuel+=2;
   for(const [g,need] of buildMaterials(b.kind))c[g]+=Math.floor(need/2);
  }
  if((b.kind==='cistern'||b.kind==='aqueduct')&&!b.site){
@@ -649,7 +657,7 @@ export function blockPowerInfo(w:World,b:Block){
  return {connected:net.supply>0,supply:net.supply,demand:net.demand,available:net.available,shortfall:net.shortfall,powered:net.ok&&(dem===0||!w.facilities[key(b)]?.paused),network:net};
 }
 export const isCrop=(kind:Kind)=>kind==='farm'||kind==='orchard';
-const canWork=(w:World,b:Block,f:Facility)=>!f.paused&&(f.staffCap??1)>0&&(b.kind==='study'?true:b.kind==='pit'?f.stock.clay<12:b.kind==='brush'?f.stock.fuel<8:b.kind==='intake'?(f.supply??0)>=1&&f.stock.water<8:isCrop(b.kind)?(f.growth??0)>=1&&f.stock.food<(b.kind==='orchard'?16:10):b.kind==='rack'?f.drying===0&&f.stock.clay>=BATCH&&f.stock.green<=8:b.kind==='mill'?f.firing===0&&f.stock.clay>=BATCH&&f.stock.green<=8&&blockPowerInfo(w,b).powered:b.kind==='charburner'?f.firing===0&&f.stock.fuel>=2&&f.stock.charcoal<8:b.kind==='kiln'?f.firing===0&&f.stock.green>=BATCH&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.brick<12:b.kind==='glazer'?f.firing===0&&f.stock.brick>=2&&f.stock.clay>=1&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.glazed<8:false);
+const canWork=(w:World,b:Block,f:Facility)=>!f.paused&&(f.staffCap??1)>0&&(b.kind==='study'?true:b.kind==='pit'?f.stock.clay<12:b.kind==='brush'?(f.growth??1)>=.35&&f.stock.fuel<8:b.kind==='intake'?(f.supply??0)>=1&&f.stock.water<8:isCrop(b.kind)?(f.growth??0)>=1&&f.stock.food<(b.kind==='orchard'?16:10):b.kind==='rack'?f.drying===0&&f.stock.clay>=BATCH&&f.stock.green<=8:b.kind==='mill'?f.firing===0&&f.stock.clay>=BATCH&&f.stock.green<=8&&blockPowerInfo(w,b).powered:b.kind==='charburner'?f.firing===0&&f.stock.fuel>=2&&f.stock.charcoal<8:b.kind==='kiln'?f.firing===0&&f.stock.green>=BATCH&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.brick<12:b.kind==='glazer'?f.firing===0&&f.stock.brick>=2&&f.stock.clay>=1&&kilnFuelPlan(w,b,f).source!=='none'&&f.stock.glazed<8:false);
 export const isControllableWorkplace=(kind:Block['kind'])=>kind==='kiln'||kind==='glazer'||kind==='charburner'||kind==='rack'||kind==='mill'||kind==='pump'||isCrop(kind)||kind==='pit'||kind==='brush'||kind==='intake'||kind==='study';
 export function roleForBlock(b:Block):Role|null{
  if(b.site)return 'builder';
@@ -815,7 +823,7 @@ function finishWork(w:World,id:string){
  const f=w.facilities[id];
  if(b.kind==='study'){w.knowledge+=STUDY_KNOWLEDGE;return;}
  if(b.kind==='pit')f.stock.clay+=4;
- if(b.kind==='brush')f.stock.fuel+=2;
+ if(b.kind==='brush'){f.stock.fuel+=2;f.growth=Math.max(0,(f.growth??1)-.32);}
  if(b.kind==='intake'){
   const drawn=Math.min(INTAKE_DRAW,Math.floor(f.supply??0));
   if(drawn>0){f.supply=Math.max(0,(f.supply??0)-drawn);f.stock.water+=drawn;}
@@ -1283,6 +1291,10 @@ export function tick(w:World,dt:number){
  const fuelDepots=coldLevel>0&&w.coldFuelBackup?bs.filter(b=>b.kind==='depot'&&reach(w,b)):[];
  for(const b of bs){
   const f=w.facilities[key(b)];if(!f)continue;
+  if(b.kind==='brush'&&(f.growth??1)<1){
+   const nearWater=irrigationSources(bs,b).length>0||([[1,0],[-1,0],[0,1],[0,-1],[2,0],[-2,0],[0,2],[0,-2]] as const).some(([dx,dz])=>isRiverTile(b.x+dx,b.z+dz));
+   f.growth=Math.min(1,(f.growth??1)+dt*(nearWater?1.6:1)/18);
+  }
   if(isCrop(b.kind)){
    if((f.growth??0)<1&&(f.moisture??0)<=0)irrigatePlot(w,b);
    if(sun&&(f.moisture??0)>0){
@@ -1460,7 +1472,11 @@ export const buildingStatus=(w:World,b:Block)=>{
   }
   return `${tag}Irrigated (${Math.round((f.moisture??0)*100)}% soil) · Crop growth ${Math.round((f.growth??0)*100)}%${pri}`;
  }
- return b.kind==='pit'?`${f.stock.clay} clay ready to haul${pri}`:b.kind==='brush'?`${f.stock.fuel} fuel ready to haul${pri}`:b.kind==='stairs'?'Geckos can climb from the lower end':'Connected to the gate';
+ if(b.kind==='brush'){
+  const g=Math.round((f.growth??1)*100);
+  return `${g<35?`Regrowing (${g}%)`:`Mature scrub (${g}%)`} · ${f.stock.fuel} fuel ready to haul${pri}`;
+ }
+ return b.kind==='pit'?`${f.stock.clay} clay ready to haul${pri}`:b.kind==='stairs'?'Geckos can climb from the lower end':'Connected to the Colony Center';
 };
 export type GeckoInspection={
  id:number,name:string,pos:Pos,

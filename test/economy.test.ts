@@ -1586,3 +1586,23 @@ test('newWorld starts as a clean blank canvas rooted at the Colony Center and bo
  assert.ok(w.blocks.some(b=>b.kind==='cistern'&&!b.site),'geckos build first cistern from blank canvas');
  assert.ok(w.blocks.some(b=>b.kind==='farm'&&!b.site),'geckos build first food plot from blank canvas');
 });
+
+test('desert scrub groves can be cleared for construction, regrow faster near water, and can be replanted on canyon soil',()=>{
+ const w=newBlankWorld();
+ const scrub=w.blocks.find(b=>b.kind==='brush')!;
+ const fuelBefore=stock(w).fuel;
+ // 1) Clear natural desert scrub via reclaim: frees the tile for building and salvages +2 fuel!
+ assert.equal(remove(w,scrub),'');
+ assert.equal(stock(w).fuel,fuelBefore+2,'clearing mature desert scrub salvages 2 brushwood');
+ assert.equal(addSite(w,scrub,'room',2),'','cleared scrub tile is immediately buildable');
+ // 2) Replant desert scrub on canyon soil (rejected on roofs!), and verify faster regrowth near water!
+ const dryTile={x:4,y:0,z:4},wetTile={x:4,y:-2,z:12}; // wetTile borders river row z=13!
+ assert.equal(addSite(w,dryTile,'brush',2),'');
+ assert.equal(addSite(w,wetTile,'brush',2),'');
+ assert.match(addSite(w,{x:6,y:1,z:7},'brush',2),/canyon ground, not a rooftop/i);
+ const gDry0=w.facilities[key(dryTile)].growth??0,gWet0=w.facilities[key(wetTile)].growth??0;
+ run(w,8);
+ const gDry1=w.facilities[key(dryTile)].growth??0,gWet1=w.facilities[key(wetTile)].growth??0;
+ assert.ok(gDry1>gDry0,'planted scrub regrows over time');
+ assert.ok(gWet1>gDry1,'scrub near the riverbank regrows faster than dry upland scrub');
+});
