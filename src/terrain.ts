@@ -1,46 +1,48 @@
 import * as T from 'three';
-import { elevation, inBounds, landCells, MIN, START_H as H, START_W as W, W as MAP_W, H as MAP_H } from './land';
+import { elevation, inBounds, isRiverTile, landCells, MIN, START_W as W, W as MAP_W, H as MAP_H, WATER_LEVEL } from './land';
 
 const clamp=(n:number)=>Math.min(1,Math.max(0,n));
 const ease=(a:number,b:number,n:number)=>{const t=clamp((n-a)/(b-a));return t*t*(3-2*t);};
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
-export const channel=(x:number)=>H+5.6+2.6*Math.sin((x-3)*.125)+.65*Math.sin(x*.31);
+const riverZ=MAP_H-1;
+export const channel=(x:number)=>{
+ const outside=Math.max(-.5-x,x-(MAP_W-.5));
+ return riverZ+ease(0,7,outside)*(2.6*Math.sin((x-3)*.125)+.65*Math.sin(x*.31));
+};
 const ripple=(x:number,z:number)=>Math.sin(x*1.36+z*.77)*Math.cos(z*.97-x*.29)*.19+Math.sin(x*.48-z*.72)*.34+Math.cos(x*.21+z*.7)*.29;
 
 /** A graded, buildable terrace cut into the north wall of a continuous canyon. */
 function scenicGround(x:number,z:number){
- const margin=Math.max(-.5-x,x-(W-.5),-.5-z,z-(H-.5));
- if(margin<=.12)return -.012;
- const bend=channel(x), d=bend-z;
- const nearBank=bend-5.6+.5*Math.sin(x*.92)+.6*Math.sin(x*.48)+1.6*ease(10,21,Math.abs(x-(W-1)/2));
- const farBank=bend+6+.7*Math.sin(x*.28)+.36*Math.cos(x*1.22);
- const valley=-5.9+ease(.60,2.95,Math.abs(d))*.78;
- const eroded=ripple(x,z), ravines=ease(.17,1,Math.sin(x*.46-z*.11))*.83;
- const foot=ease(.9,nearBank, z);
- const northFace=ease(0,1.72,z-nearBank);
- const north=mix(-northFace*4.5-.57*foot+eroded*(.32+.56*foot),valley,ease(nearBank+.85,bend-1.6,z));
- const southFace=ease(-.8,3.4,z-farBank);
- const south=mix(valley,1.1+2.1*Math.sin(x*.126+z*.09)+1.35*Math.cos(x*.23-z*.13)+eroded*1.65-ravines,southFace);
+ const d=z-channel(x), eroded=ripple(x,z);
+ const bank=WATER_LEVEL+.22;
+ if(Math.abs(d)<=.5)return mix(MIN,bank,ease(.42,.5,Math.abs(d)));
+ if(d>0){
+  const farBank=4+.7*Math.sin(x*.28)+.36*Math.cos(x*1.22);
+  const ridge=1.1+2.1*Math.sin(x*.126+z*.09)+1.35*Math.cos(x*.23-z*.13)+eroded*1.65;
+  return mix(bank,Math.max(bank+.4,ridge),ease(.5,farBank+6,d));
+ }
  const rimReach=-3.3+.9*Math.sin(x*.29)+.56*Math.sin(x*.72);
  const rise=ease(0,3,rimReach-z);
  const knolls=.84*Math.exp(-((x-1)**2/13+(z+4.8)**2/6))+.68*Math.exp(-((x-10.8)**2/5+(z+5.1)**2/13));
  const back=rise*(1.9+1.1*Math.cos(x*.29)+.5*Math.sin(x*.93))+knolls*2.7*ease(.5,2,-z);
  const flank=ease(1.8,8,Math.max(-x,x-W+1))*(.6+Math.sin(x*.44+z*.23)*1.15);
- return mix(-.012,(d>=0?north+back+flank*(1-foot):south),ease(.12,1.7,margin));
+ return mix(bank,Math.max(bank,back+flank+eroded),ease(.5,5.5,-d));
 }
 
 const BED=MIN-1.4;
-/** The backdrop tucks into the base of the exact grid mesh, not over its tops. */
+const topHeight=(y:number)=>y-.012;
+/** Sample the stepped terrace on the map and blend its outer slopes into the canyon. */
 export function groundHeight(x:number,z:number){
  const margin=Math.max(-.5-x,x-(MAP_W-.5),-.5-z,z-(MAP_H-.5));
- if(margin<=0)return BED;
- const y=elevation(Math.max(0,Math.min(MAP_W-1,Math.round(x))),Math.max(0,Math.min(MAP_H-1,Math.round(z))));
- const continuingSlope=z<=MAP_H-.5&&(z<-.5||x>MAP_W-.5||x<-.5&&z<5);
- const edge=continuingSlope?y-.10:Math.min(y-.48,scenicGround(x,z));
- return mix(edge,scenicGround(x,z),ease(.15,2.4,margin));
+ const scenic=scenicGround(x,z);
+ if(z>=MAP_H-.5||margin>=2.4)return scenic;
+ const y=elevation(Math.max(0,Math.min(MAP_W-1,Math.round(x))),Math.max(0,Math.round(z)));
+ if(margin<=0)return topHeight(y);
+ const blend=Math.max(ease(0,2.4,margin),1-ease(.5,2,Math.abs(z-channel(x))));
+ return mix(y-.10,scenic,blend);
 }
 const surfaceColor=[0xa88360,0xb58e68,0xc2976d,0xcb9d73,0xc88f63,0xbd8056,0xb2734c].map(n=>new T.Color(n));
-const topHeight=(y:number)=>y-.012;
+const riverStone=new T.Color(0x827969);
 /** Each stepped edge has one owner. Wall and cap use the same half-tile corners. */
 export function terraceMesh(){
  const pts:number[]=[],rgb:number[]=[];
@@ -52,7 +54,7 @@ export function terraceMesh(){
  };
  for(const {x,y,z} of landCells){
   const x0=x-.5,x1=x+.5,z0=z-.5,z1=z+.5,h=topHeight(y);
-  cap.copy(surfaceColor[y-MIN]).multiplyScalar(1+.035*Math.sin(x*3.18+z*8.03)*Math.cos(x*.61+z*2.7));
+  cap.copy(isRiverTile(x,z)?riverStone:surfaceColor[y-MIN]).multiplyScalar(1+.035*Math.sin(x*3.18+z*8.03)*Math.cos(x*.61+z*2.7));
   quad([x0,h,z0],[x0,h,z1],[x1,h,z1],[x1,h,z0],cap);
   const edges=[[-1,0,x0,z1,x0,z0],[1,0,x1,z0,x1,z1],[0,-1,x0,z0,x1,z0],[0,1,x1,z1,x0,z1]];
   for(const [dx,dz,ax,az,bx,bz] of edges){
@@ -79,14 +81,20 @@ const sand=new T.Color(0xc69167), rust=new T.Color(0xab6244), pale=new T.Color(0
 const wash=new T.Color(0xa38b71), dark=new T.Color(0x794b3a);
 
 export function canyonSurface(){
- const geometry=new T.PlaneGeometry(116,104,248,224);
+ const geometry=new T.PlaneGeometry(116,105,232,210);
  geometry.rotateX(-Math.PI/2);
- geometry.translate((W-1)/2,0,(H-1)/2);
+ geometry.translate((MAP_W-1)/2,0,4);
  const pos=geometry.attributes.position;
  const colors=new Float32Array(pos.count*3), color=new T.Color();
  for(let i=0;i<pos.count;i++){
-  const x=pos.getX(i),z=pos.getZ(i),y=groundHeight(x,z);
-  pos.setY(i,y);
+  const x=pos.getX(i),row=pos.getZ(i)-riverZ;
+  // Concentrate two rows just inside the lips, then bend the whole cross-section
+  // with the water. The coincident half-tile edges leave no gaps at either end.
+  const offset=Math.abs(row)<=.5?row*.84:row-Math.sign(row)*.5;
+  const z=channel(x)+offset;
+  const underGrid=x>=-.5&&x<=MAP_W-.5&&z>=-.5&&z<MAP_H-.5;
+  const y=underGrid?BED:groundHeight(x,z);
+  pos.setXYZ(i,x,y,z);
   const d=Math.abs(z-channel(x)), stratum=y+.16*Math.sin(x*.65)+.11*z;
   const slope=Math.hypot(groundHeight(x+.2,z)-groundHeight(x-.2,z),groundHeight(x,z+.2)-groundHeight(x,z-.2))/.4;
   const layers=.5+.5*Math.sin(stratum*7.5+.28*Math.sin(x*1.7));
@@ -137,14 +145,14 @@ function earthMaterial(){
 export function canyonStream(){
  const p:number[]=[], rgb:number[]=[], uv:number[]=[], indices:number[]=[];
  const deep=new T.Color(0x347f88), shallow=new T.Color(0x81b7a2), c=new T.Color();
- const rows=208, across=6;
+ const rows=228, across=6;
  for(let i=0;i<=rows;i++){
-  const x=(W-1)/2-57+i*114/rows;
-  const middle=channel(x)+.16*Math.sin(x*.7), width=.88+.18*Math.sin(x*.48)+.08*Math.cos(x*1.8);
+  const x=(MAP_W-1)/2-57+i*114/rows;
+  const middle=channel(x);
   for(let j=0;j<=across;j++){
    const f=2*j/across-1;
    uv.push(x,f);
-   p.push(x,-5.72,middle+f*width);
+   p.push(x,WATER_LEVEL,middle+f*.5);
    c.copy(deep).lerp(shallow,Math.abs(f)**2*.82+.08*(1+Math.sin(x*4.3+f))*0.5).toArray(rgb,rgb.length);
    if(i<rows&&j<across){const a=i*(across+1)+j;indices.push(a,a+1,a+across+1,a+1,a+across+2,a+across+1);}
   }
@@ -154,7 +162,7 @@ export function canyonStream(){
  geo.setIndex(indices);geo.computeVertexNormals();
  // Use along-channel coordinates so the glints follow bends without moving the banks.
  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
- const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.56,metalness:.04});
+ const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.38,metalness:.04,transparent:true,opacity:.83,depthWrite:false});
  const current=new T.Uniform(0);
  material.onBeforeCompile=shader=>{
   shader.uniforms.current=current;

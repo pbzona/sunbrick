@@ -149,10 +149,11 @@ test('save and reload mid-haul preserves water stock, cargo, and basin supply wi
  assert.ok(Math.abs(stored(reloaded,'water')+reloaded.waterDrunk+reloaded.waterEvaporated-12)<1e-6);
 });
 
-test('stream intakes can only be placed on the lowest southern bank',()=>{
+test('stream intakes can only be placed on a riverbank facing the river',()=>{
  const w=newWorld();
- assert.match(addSite(w,{x:5,y:0,z:6},'intake',2),/southern bank/);
- assert.match(addSite(w,{x:5,y:-1,z:9},'intake',2),/southern bank/);
+ assert.match(addSite(w,{x:5,y:0,z:6},'intake',2),/riverbank/);
+ assert.match(addSite(w,{x:5,y:-1,z:9},'intake',2),/riverbank/);
+ assert.match(addSite(w,{x:6,y:-2,z:12},'intake',0),/faces the river/);
  assert.equal(addSite(w,{x:6,y:-2,z:12},'intake',2),'');
 });
 

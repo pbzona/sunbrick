@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { H, W } from '../src/sim';
 import { canyonStream, channel, groundHeight, terraceMesh } from '../src/terrain';
 
-import { landCells, START_H, START_W } from '../src/land';
+import { isRiverTile, isStreamBank, landCells, START_H, START_W, WATER_LEVEL } from '../src/land';
 import { addSite, newWorld, paintTrail, reach, tick, trailsOf } from '../src/economy';
 import { MAX, MAX_TERRAIN, MIN, SURFACE, elevation, ground, key, lit, maxBuildLevel, paths, validation, isVisibleAtCutaway, visibleBlocksAtCutaway, cutawayPickable, type Block } from '../src/sim';
 import { trailCheck } from '../src/trails';
@@ -24,7 +24,13 @@ test('terrace caps and wall edges use exact tile corners at their measured terra
 test('paths and foundations follow the land, not the old plane',()=>{
  for(const {x,y,z} of landCells){
   assert.ok(ground([],{x,y,z}));
-  assert.equal(trailCheck([],{x,y,z}),'');
+  if(isRiverTile(x,z)){
+   assert.match(trailCheck([],{x,y,z}),/underwater/i,'paths cannot be laid underwater on the riverbed');
+   assert.match(validation([],{x,y,z},'room',9),/underwater/i,'rooms cannot be built underwater on the riverbed');
+   assert.equal(validation([],{x,y,z},'pillar',9),'','stone pillars can anchor in the riverbed');
+  }else{
+   assert.equal(trailCheck([],{x,y,z}),'');
+  }
   assert.ok(!ground([],{x,y:y+1,z}));
   assert.notEqual(validation([],{x,y:y-1,z},'room',9),'');
  }
@@ -93,10 +99,13 @@ test('cutaway filters higher floors and negative levels without changing simulat
 });
 
 test('expanded canyon deepens to -3, rises to +3, replaces fixed +4 ceiling with map-aware bounds, and connects extremes by continuous stairs',()=>{
- assert.equal(MIN,-3,'lower buildable shelf reaches -3');
+ assert.equal(MIN,-3,'playable canyon riverbed reaches -3');
  assert.equal(MAX_TERRAIN,3,'taller eastern cliff reaches +3');
  assert.ok(MAX>4,'map-aware ceiling exceeds old fixed +4 cap');
- assert.equal(elevation(10,12),-3);
+ assert.equal(elevation(10,13),-3);
+ assert.equal(isRiverTile(10,13),true);
+ assert.equal(isStreamBank(3,-2,12),true,'starter intake bank directly borders playable river tile (3,13)');
+ assert.ok(WATER_LEVEL>-3&&WATER_LEVEL<-2,'water surface fills the -3 channel right below the -2 riverbank');
  assert.equal(elevation(17,0),3);
  // Taller +3 cliff allows stacking above old +4 limit up to map-aware maxBuildLevel(17,0)=8.
  const tower:Block[]=[];
@@ -104,23 +113,22 @@ test('expanded canyon deepens to -3, rises to +3, replaces fixed +4 ceiling with
  assert.equal(validation(tower,{x:17,y:8,z:0},'room',10),'','can build up to map-aware ceiling level 8 on +3 cliff');
  tower.push({x:17,y:8,z:0,kind:'room'});
  assert.match(validation(tower,{x:17,y:9,z:0},'room',10),/build limit/);
- // Lower -3 shelf enforces its own local map-aware ceiling (maxBuildLevel(10,12)=2).
- assert.equal(maxBuildLevel(10,12),2);
+ // Lower -3 riverbed enforces its own local map-aware ceiling (maxBuildLevel(10,13)=2).
+ assert.equal(maxBuildLevel(10,13),2);
  // Taller +3 cliff casts morning shadow onto lower +2 terrace at (16, 2, 1).
  assert.equal(lit([],{x:16,y:2,z:1},0,.25),false,'+3 eastern cliff casts morning shadow onto +2 ledge');
  // Cutaway works across both extreme levels (-3 and +8).
- assert.equal(cutawayPickable({x:10,y:-3,z:12},-3),true,'deepest -3 shelf is pickable in cutaway');
+ assert.equal(cutawayPickable({x:10,y:-3,z:13},-3),true,'deepest -3 riverbed is pickable in cutaway');
  assert.equal(cutawayPickable({x:17,y:8,z:0},8),true,'highest +8 build layer is pickable in cutaway');
- // Continuous stair route from deepest -3 shelf (8,-3,12) through -2 -> -1 -> 0 -> +1 -> +2 -> tallest +3 cliff (18,3,4)!
+ // Continuous stair route from riverbank (6,-2,12) through -1 -> 0 -> +1 -> +2 -> tallest +3 cliff (18,3,4)!
  const cleanRoute:Block[]=[
   {x:6,y:-1,z:9,kind:'stairs',facing:0},   // 0 -> -1: (6,0,8) <-> (6,-1,10)
   {x:6,y:-2,z:11,kind:'stairs',facing:0},  // -1 -> -2: (6,-1,10) <-> (6,-2,12)
-  {x:7,y:-3,z:12,kind:'stairs',facing:3},  // -2 -> -3: (6,-2,12) <-> (8,-3,12)
   {x:11,y:0,z:4,kind:'stairs',facing:1},   // 0 -> +1: (10,0,4) <-> (12,1,4)
   {x:15,y:1,z:4,kind:'stairs',facing:1},   // +1 -> +2: (14,1,4) <-> (16,2,4)
   {x:17,y:2,z:4,kind:'stairs',facing:1},   // +2 -> +3: (16,2,4) <-> (18,3,4)
  ];
  const reached=paths(cleanRoute);
- assert.ok(reached.has(key({x:8,y:-3,z:12})),'continuous stair route reaches deepest -3 canyon shelf');
+ assert.ok(reached.has(key({x:6,y:-2,z:12})),'continuous stair route reaches lower -2 riverbank');
  assert.ok(reached.has(key({x:18,y:3,z:4})),'continuous stair route reaches tallest +3 eastern cliff');
 });

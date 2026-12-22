@@ -1,5 +1,5 @@
-import { elevation, inBounds, isStreamBank, landCells, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, W, H } from './land';
-export { elevation, isStreamBank, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, W, H } from './land';
+import { elevation, inBounds, isRiverTile, isStreamBank, landCells, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, WATER_LEVEL, W, H } from './land';
+export { elevation, isRiverTile, isStreamBank, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, SURFACE, WATER_LEVEL, W, H } from './land';
 export type Kind='room'|'hall'|'courtyard'|'windcatcher'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'orchard'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
 export type BuildMaterial='green'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
@@ -259,6 +259,7 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
   const ceil=maxBuildLevel(c.x,c.z);
   if(c.y>ceil)return `The build limit above this terrace is level ${ceil}.`;
   if(c.y<elevation(c.x,c.z))return 'Solid terrain occupies this level.';
+  if(isRiverTile(c.x,c.z)&&c.y===elevation(c.x,c.z)&&t!=='pillar')return 'River channel is underwater; place a stone pillar or bridge across.';
   if(lookup(bs,c))return 'A building already occupies this tile. Use Surface to build on its roof.';
   if(key(c)===key(camp))return 'Keep the settlement gate clear.';
  }
@@ -274,7 +275,11 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
   if(aqErr)return aqErr;
  }
  if(t==='orchard'&&p.y!==elevation(p.x,p.z))return 'Terraced orchards need deep terrace soil, not a rooftop.';
- if(t==='intake'&&!isStreamBank(p.x,p.y,p.z))return 'Place a stream intake on the lowest southern bank overlooking the stream.';
+ if(t==='intake'){
+  if(!isStreamBank(p.x,p.y,p.z))return 'Place a stream intake on a riverbank tile directly beside the river.';
+  const {dx,dz}=FACINGS[facing];
+  if(!isRiverTile(p.x+dx,p.z+dz))return 'Rotate the stream intake so its suction lift faces the river.';
+ }
  if(t==='stairs'&&Object.values(landings(p,facing)).some(n=>n.x<0||n.x>=W||n.z<0||n.z>=H))return 'Turn the stairs: a landing would be off the grid.';
  if(bricks<META[t].cost)return `Not enough bricks: ${bricks} available, ${META[t].cost} needed. Reclaim or run the day.`;
  return '';
@@ -288,6 +293,7 @@ function stairPort(bs:Block[],p:Pos){
 }
 export function walkable(bs:Block[],p:Pos){
  if(p.x<0||p.x>=W||p.z<0||p.z>=H||p.y<elevation(p.x,p.z)||p.y>maxBuildLevel(p.x,p.z)+1)return false;
+ if(isRiverTile(p.x,p.z)&&p.y===elevation(p.x,p.z))return false;
  const block=lookup(bs,p),kind=block?.kind;
  if(block?.site)return ground(bs,p);
  return (!kind||kind==='stairs'||kind==='awning'||kind==='deck'||kind==='bridge')&&(ground(bs,p)||stairPort(bs,p)?.top===true);

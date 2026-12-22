@@ -1,10 +1,11 @@
-import { ground,inside,key,lookup,type Block,type Pos } from './sim';
+import { elevation,ground,inside,isRiverTile,key,lookup,type Block,type Pos } from './sim';
 
 export type TrailMap=Record<string,Pos>;
 export const PATH_FACTOR=.64;
 export function trailCheck(blocks:Block[],p:Pos){
  if(!inside(p))return 'Choose a tile inside the build grid.';
  if(!ground(blocks,p))return 'A path needs ground or a finished flat roof.';
+ if(isRiverTile(p.x,p.z)&&p.y===elevation(p.x,p.z))return 'Paths cannot be laid underwater on the riverbed.';
  const b=lookup(blocks,p);
  if(b&&(b.site||b.kind!=='awning'&&b.kind!=='deck'&&b.kind!=='bridge'))return b.kind==='stairs'?'Stairs already connect their two landings. Add a path beside them.':'A building occupies this tile.';
  return '';

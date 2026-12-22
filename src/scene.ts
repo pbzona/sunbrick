@@ -2,7 +2,7 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isHousing,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
-import { inBounds,landCells } from './land';
+import { inBounds,isRiverTile,landCells,WATER_LEVEL } from './land';
 import { trailCheck,type TrailMap } from './trails';
 import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, META, lookup, camp, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
@@ -500,12 +500,14 @@ function model(kind:Block['kind']){
    slab(g,x,.606,.36,.064,.042,.079,palette.teal);
   }
   part(g,cyl,.375,.69,.36,.037,.25,.037,palette.cream).rotation.z=Math.PI/2;
-  slab(g,.375,.67,.28,.07,.072,.94,0x895539).rotation.x=-.22;
-  part(g,rock,.375,.55,-.105,.098,.097,.118,0xbb8560);
-  part(g,cyl,.375,.44,.7,.012,.65,.012,0xe1ba80);
-  part(g,cyl,.375,.057,.7,.089,.148,.089,palette.brick);
-  part(g,cyl,.375,.123,.7,.099,.032,.099,palette.teal);
-  part(g,cyl,.375,.14,.7,.073,.009,.073,palette.dark);
+  slab(g,.375,.686,.34,.07,.072,1.1,0x895539).rotation.x=-.22;
+  part(g,rock,.375,.57,-.18,.098,.097,.118,0xbb8560);
+  // The dipper hangs 13 cm into live water, clear of the exposed bed in drought.
+  part(g,cyl,.375,.335,.85,.016,.93,.016,0xe1ba80);
+  part(g,cyl,.375,-.24,.85,.105,.22,.105,palette.brick);
+  part(g,cyl,.375,-.137,.85,.117,.042,.117,palette.teal);
+  part(g,cyl,.375,-.113,.85,.084,.009,.084,palette.dark);
+  part(g,cyl,.375,-.303,.85,.109,.028,.109,palette.cream);
   return g;
  }
  if(kind==='farm')return farmPlot().group;
@@ -777,7 +779,13 @@ export class Scene{
   this.scene.fog=new T.Fog(0xc89a79,fogNear,fogFar);
   this.scene.add(this.stream);
   for(let x=0;x<W;x++)for(let z=0;z<H;z++){
-   for(let k=0;k<3;k++){const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;const m=part(g,rock,px,elevation(x,z)-.008,pz,.025+rng()*.052,.009,.018+rng()*.026,k===0?0xb68a63:0xd8af86);m.castShadow=false;}
+   const river=isRiverTile(x,z);
+   for(let k=0;k<(river?9:3);k++){
+    const px=x+(rng()-.5)*.83,pz=z+(rng()-.5)*.83;
+    const color=river?[0x686455,0x9a8772,0xb5a18c][k%3]:k===0?0xb68a63:0xd8af86;
+    const m=part(g,rock,px,elevation(x,z)-.008,pz,.025+rng()*.052,river?.035:.009,.018+rng()*.026,color);
+    m.castShadow=false;
+   }
   }
   // The broken rim behind the work site gives the back of the terrace a landmark.
   for(const [x,z,s,w] of [[-1.9,-2.3,1.15,1],[.1,-3.9,1.68,1.47],[1.9,-4.4,1.36,1.12],[3.2,-3.3,.72,.86],[9.4,-4.5,1.03,1.04],[11,-5.2,1.63,1.35],[12.9,-4.9,1.03,1.16]]){
@@ -921,10 +929,12 @@ export class Scene{
   // Higher cliffs must not occlude the street, even when orbiting behind one.
   if(!cutting)for(const tile of landCells){
    const {x,y,z}=tile;
-   lo.set(x-.5,MIN-1.42,z-.5);hi.set(x+.5,y,z+.5);
+   // Pick the visible surface but return the foundation on the riverbed.
+   const top=this.stream.visible&&isRiverTile(x,z)?WATER_LEVEL:y;
+   lo.set(x-.5,MIN-1.42,z-.5);hi.set(x+.5,top,z+.5);
    const p=ray.intersectBox(box,out);if(!p)continue;
    const distance=ray.origin.distanceToSquared(p);
-   if(distance<dist){dist=distance;groundTile=p.y>=y-.001?tile:null;}
+   if(distance<dist){dist=distance;groundTile=p.y>=top-.001?tile:null;}
   }
   let selected:Pos|null=null;
   if(!cutting||tool==='inspect'||tool==='remove')for(const bl of bs){
@@ -1095,7 +1105,7 @@ export class Scene{
   for(const {x,z,y:base} of landCells){
    const i=z*W+x;
    const y=level!==SURFACE?level:bridge?spans.get(i)?.y??tops[i]:tops[i];
-   if(y>maxBuildLevel(x,z))continue;
+   if(y>maxBuildLevel(x,z)||(y===base&&isRiverTile(x,z)&&tool!=='pillar'))continue;
    const p={x,y,z};
    if(level!==SURFACE&&(y<base||lookup(bs,p)||(!bridge&&!ground(bs,p))))continue;
    const why=validation(bs,p,tool,bricks,facing);
@@ -1354,7 +1364,7 @@ export class Scene{
    }
   }
   const workers=world.agents;
-  this.stream.visible=effectiveStreamFlow(world)>0;
+  this.stream.visible=isVisibleAtCutaway(WATER_LEVEL,this.level)&&effectiveStreamFlow(world)>0;
   if(moving)this.stream.current.value=t;
   for(const [id,work] of this.industry){const f=world.facilities[id];if(!f)continue;
    if(work.plot){
