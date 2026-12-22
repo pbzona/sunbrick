@@ -88,17 +88,17 @@ function branch(g:T.Group,a:Point3,b:Point3,r:number,color:Swatch){
  const stem=part(g,twig,a[0]+delta.x/2,a[1]+delta.y/2,a[2]+delta.z/2,r,delta.length()+r*.45,r,color);
  stem.quaternion.setFromUnitVectors(upAxis,delta.normalize());
 }
-function creosote(g:T.Group){
+function creosote(g:T.Group,crown=g){
  const crook:Point3=[-.059,.171,.008],fork:Point3=[.017,.302,-.032];
  branch(g,[0,-.02,0],crook,.052,mesquite);branch(g,crook,fork,.039,timber);
  // Leave open windows between the forks rather than making a solid canopy.
  for(const [i,[x,y,z]] of [[-.255,.401,.083],[.232,.455,.096],[-.143,.52,-.177],[.112,.58,-.115],[-.037,.485,.197]].entries()){
   const elbow:Point3=[x*.79,y-.13,z*.54],tip:Point3=[x,y,z];
-  branch(g,i===0?crook:fork,elbow,.026,mesquite);branch(g,elbow,tip,.019,timber);
-  branch(g,elbow,[x*.64,y-.04,z+.048],.013,timber);
+  branch(crown,i===0&&crown===g?crook:fork,elbow,.026,mesquite);branch(crown,elbow,tip,.019,timber);
+  branch(crown,elbow,[x*.64,y-.04,z+.048],.013,timber);
   for(let j=0;j<7;j++){
    const a=j*2.4+i,offset=j===0?0:.067;
-   const leaf=part(g,rock,x+Math.sin(a)*offset,y+.025*Math.cos(j*4),z+Math.cos(a)*offset,.049,.034,.077,[palette.sage,palette.olive,palette.leaf][(i+j)%3]);
+   const leaf=part(crown,rock,x+Math.sin(a)*offset,y+.025*Math.cos(j*4),z+Math.cos(a)*offset,.049,.034,.077,[palette.sage,palette.olive,palette.leaf][(i+j)%3]);
    leaf.rotation.set(-.34,a,.16,'YXZ');
   }
  }
@@ -113,20 +113,35 @@ function plant(g:T.Object3D,x:number,y:number,z:number,s:number,species?:typeof 
  else rosette(base,kind==='grass');
  return base;
 }
-function brushGrove(g:T.Group){
- // Low, overlapping fans of windblown sand, with a broken rim of cobbles.
- for(const [x,z,w,d] of [[-.04,-.086,.402,.361],[.073,.115,.38,.33],[-.221,.19,.225,.226]]){
-  oval(g,x,-.029,z,w,.083,d,0xc2986c).rotation.y=x*1.7;
+// Local variation must not advance the canyon scenery's random stream.
+function tileNoise({x,z}:Pos,salt=0){
+ const n=Math.sin(12.9898*x+78.233*z+37.719*salt)*43758.5453;
+ return n-Math.floor(n);
+}
+function brushLayers(){
+ const base=new T.Group(),crown=new T.Group();
+ creosote(base,crown);
+ for(let i=0;i<14;i++){
+  const a=i*2.4,r=.28+.09*Math.sin(i*4),size=.024+.021*(1+Math.cos(i*3));
+  part(base,rock,r*Math.sin(a),.006,r*Math.cos(a),size,size*.59,size*.81,[palette.grout,palette.cream,0xb88b67][i%3]).rotation.y=a;
  }
- for(let i=0;i<23;i++){
-  const a=i*2.4,r=.318+.06*Math.sin(i*4),size=.027+.046*(.5+.5*Math.cos(i*3));
-  part(g,rock,r*Math.sin(a),.022,r*Math.cos(a),size,size*.59,size*.81,[palette.grout,palette.cream,0xb88b67][i%3]).rotation.y=a;
- }
- plant(g,-.06,.049,-.09,.99,'scrub');
- plant(g,-.229,.047,.178,.398,'agave');
- plant(g,.264,.04,.065,.576,'pear').rotation.y=-.34;
- plant(g,.246,.014,-.207,.486,'grass');
- plant(g,-.327,.014,-.146,.365,'grass');
+ plant(base,-.212,-.012,.178,.398,'agave');
+ plant(base,.241,-.012,.065,.536,'pear').rotation.y=-.34;
+ plant(base,.212,-.012,-.207,.38,'grass');
+ plant(base,-.275,-.012,-.146,.34,'grass');
+ batch(base);batch(crown);
+ return {base,crown};
+}
+const scrub=brushLayers();
+function brushGrove(p:Pos){
+ const group=new T.Group(),base=scrub.base.clone(),crown=scrub.crown.clone();
+ base.position.set((tileNoise(p,1)-.5)*.11,0,(tileNoise(p,2)-.5)*.11);
+ base.rotation.y=tileNoise(p)*2*Math.PI;
+ base.scale.setScalar(.85+.13*tileNoise(p,3));
+ // New twigs and leaves grow from the fork, not from the soil.
+ const fork=new T.Group();fork.position.set(.017,.302,-.032);crown.position.copy(fork.position).negate();
+ fork.add(crown);base.add(fork);group.add(base);
+ return {group,update(_wet:boolean,growth:number){fork.scale.setScalar(.15+.85*growth);}};
 }
 function tiedBrushwood(){
  const g=new T.Group();
@@ -560,7 +575,56 @@ function colonyCenter(g:T.Group){
  part(g,cyl,0,.744,.696,.039,.018,.039,ochre).rotation.x=Math.PI/2;
 }
 
-type ModelKind=Block['kind']|'colonyCenter';
+const walled=(kind:Block['kind'])=>hasDirectionalEntrance(kind)||kind==='heat';
+function vigas(g:T.Group,kind:Block['kind']){
+ const [w,,d]=blockSize(kind);
+ for(const x of [-.437,w-.563])for(let bay=0;bay<d;bay++)for(const z of [-.25,0,.25]){
+  const y=kind==='glazer'||kind==='study'?.661:.793;
+  part(g,cyl,x,y,bay+z,.031,.114,.031,mesquite).rotation.z=Math.PI/2;
+ }
+}
+function plaster(g:T.Group,b:Block){
+ // Seven sun-baked shades share the material cache; never recolor a prototype.
+ const tint=1+.01*(Math.floor(tileNoise(b,b.y+5)*7)-3);
+ for(const mesh of g.children)if(mesh instanceof T.Mesh&&(mesh.material===mat(palette.adobe)||mesh.material===mat(palette.clay))){
+  mesh.material=mat(mesh.material.color.clone().multiplyScalar(tint).getHex());
+ }
+}
+function wallTie(levels:number,door:boolean){
+ const g=new T.Group();
+ if(!door){
+  slab(g,0,.027,0,.942,.078,.156,palette.grout);
+  slab(g,0,.084,0,.914,.042,.174,palette.roof);
+ }
+ for(let i=0;i<levels;i++){
+  if(!door||i>0)slab(g,0,i+.474,0,.875,.776,.244,palette.adobe);
+  // Narrow plaster piers leave the center open on a doorway edge.
+  for(const x of [-.404,.404])slab(g,x,i+.474,0,.094,.792,.156,palette.roof);
+  slab(g,0,i+.887,0,.93,.102,.135,palette.roof);
+  slab(g,0,i+.954,0,.958,.058,.074,palette.grout);
+  slab(g,0,i+.99,0,.96,.02,.04,palette.cream);
+ }
+ batch(g);return g;
+}
+const ties=[wallTie(1,false),wallTie(1,true),wallTie(2,false),wallTie(2,true)];
+function joinWalls(objects:T.Group,blocks:Block[],floor:number){
+ const walls=new Map<string,Block>();
+ for(const b of blocks)if(!b.site&&walled(b.kind)&&isVisibleAtCutaway(b.y,floor)){
+  for(const p of baseCells(b))walls.set(key(p),b);
+ }
+ // One owner per edge, in world space so rotated halls and courts join at
+ // every exterior bay. A short neighbor meets the hall at its gallery sill.
+ for(const b of new Set(walls.values()))for(const p of baseCells(b))for(const {dx,dz} of [FACINGS[1],FACINGS[2]]){
+  const q={x:p.x+dx,y:p.y,z:p.z+dz},other=walls.get(key(q));
+  if(!other||other===b)continue;
+  const door=hasDirectionalEntrance(b.kind)&&key(entranceTile(b))===key(q)||
+             hasDirectionalEntrance(other.kind)&&key(entranceTile(other))===key(p);
+  const tall=b.kind==='hall'&&other.kind==='hall';
+  const tie=ties[(tall?2:0)+(door?1:0)].clone();
+  tie.position.set(p.x+dx*.5,p.y,p.z+dz*.5);tie.rotation.y=dx*Math.PI/2;objects.add(tie);
+ }
+}
+type ModelKind=Exclude<Block['kind'],'farm'|'orchard'|'brush'|'pit'>|'colonyCenter';
 function model(kind:ModelKind){
  const g=new T.Group();
  if(kind==='windmill'){windmill(g);return g;}
@@ -649,17 +713,6 @@ function model(kind:ModelKind){
   part(g,cyl,.375,-.137,.85,.117,.042,.117,palette.teal);
   part(g,cyl,.375,-.113,.85,.084,.009,.084,palette.dark);
   part(g,cyl,.375,-.303,.85,.109,.028,.109,palette.cream);
-  return g;
- }
- if(kind==='farm')return farmPlot().group;
- if(kind==='orchard')return orchardPlot().group;
- if(kind==='brush'){brushGrove(g);return g;}
- if(kind==='pit'){
-  slab(g,0,.035,0,.88,.07,.88,palette.adobe);
-  for(let i=0;i<6;i++){
-   const x=((i*3)%7-3)*.115,z=(i-2.5)*.133;
-   part(g,rock,x,.10,z,.115,.08,.1,i%2?0xbd765c:0xd89071).rotation.y=i*.7;
-  }
   return g;
  }
  if(kind==='aqueduct'){
@@ -777,42 +830,100 @@ function batch(root:T.Group){
   const o=new T.Mesh(geo,m);o.castShadow=cast;o.receiveShadow=true;root.add(o);
  }
 }
-// Bake the nine planting positions once. The leaves grow from the bed surface,
-// so scaling a layer never shifts the roots or changes the tile footprint.
-function farmLayer(draw:(g:T.Group,x:number,z:number)=>void){
- const g=new T.Group();
- for(let x=-1;x<=1;x++)for(let z=-1;z<=1;z++)draw(g,x*.26,z*.255);
- batch(g);return g.children[0] as T.Mesh;
+// Shape the soil in tile space. A shared edge keeps its full cross-section;
+// exposed edges roll down into the sand. Only 16 edge masks per soil type.
+const earthShapes=new Map<number,T.BufferGeometry>();
+const soilFinish=(color:number)=>new T.MeshStandardMaterial({color,vertexColors:true,roughness:.96});
+const alluvium=soilFinish(0xac593b),looseSoil=soilFinish(0x814d32),parchedSoil=soilFinish(0xc49360);
+function earthPatch(bs:Block[],p:Pos,kind:'farm'|'pit'){
+ const clay=kind==='pit';
+ let mask=clay?16:0;
+ FACINGS.forEach(({dx,dz},i)=>{
+  const q={x:p.x+dx,y:p.y,z:p.z+dz},other=lookup(bs,q);
+  if(other?.kind===kind&&!other.site&&(clay||q.y===elevation(q.x,q.z)))mask|=1<<i;
+ });
+ const cached=earthShapes.get(mask);if(cached)return cached;
+ const geo=new T.PlaneGeometry(1,1,24,18).rotateX(-Math.PI/2),pos=geo.attributes.position,colors:number[]=[];
+ for(let i=0;i<pos.count;i++){
+  const x=pos.getX(i),z=pos.getZ(i),u=2*Math.PI*x,v=2*Math.PI*z;
+  const dx=Math.max(0,mask&2?0:x,mask&8?0:-x),dz=Math.max(0,mask&4?0:z,mask&1?0:-z);
+  const edge=clay?Math.hypot(dx,dz):Math.hypot(dx**4,dz**4)**.25;
+  const rim=T.MathUtils.smoothstep(edge+.035*Math.sin(2*u+3*v),clay?.28:.39,.49);
+  const furrow=Math.cos(3*u+.27*Math.sin(v)),vein=Math.cos(2*v+u+.54*Math.cos(2*u+v));
+  const profile=clay?.031+.009*Math.sin(2*u+v)+.012*vein:.031+.025*furrow;
+  const shade=clay?.86+.19*vein+.11*Math.sin(2*u+v):.82+.29*furrow;
+  const highlight=clay?Math.max(0,vein-.75)*1.36:0;
+  colors.push(shade+highlight,shade+.53*highlight,shade);
+  pos.setY(i,profile*(1-rim)-.02*rim);
+ }
+ geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+ geo.computeVertexNormals();earthShapes.set(mask,geo);return geo;
 }
-const beds=farmLayer((g,x,z)=>slab(g,x,.081,z,.224,.034,.217,0x59382c));
-const greens=farmLayer((g,x,z)=>oval(g,x,.063,z,.089,.078,.081,palette.sage));
-const shoots=farmLayer((g,x,z)=>{
- for(const d of [-1,1])oval(g,x+d*.048,.065,z+d*.033,.041,.076,.041,palette.olive).rotation.z=-d*.6;
-});
-const dryPlot={soil:mat(0xdfb176),leaves:mat(0x9a7a44),tips:mat(0xc4a062)};
-function farmPlot(){
- const group=new T.Group(),soil=beds.clone(),leaves=greens.clone(),tips=shoots.clone();
- slab(group,0,.04,0,.89,.08,.89,0x946046);
- leaves.position.y=tips.position.y=.098;
- group.add(soil,leaves,tips);
+function claySeam(bs:Block[],p:Pos){
+ const g=new T.Group(),pockets=new T.Group();g.add(pockets);
+ const earth=new T.Mesh(earthPatch(bs,p,'pit'),alluvium);earth.receiveShadow=true;g.add(earth);
+ pockets.rotation.y=tileNoise(p)*Math.PI*2;
+ for(let i=0;i<8;i++){
+  const x=(tileNoise(p,i+1)-.5)*.59,z=(tileNoise(p,i+9)-.5)*.55;
+  const size=.42+.64*tileNoise(p,i+17),h=.093*size,a=.25+.63*tileNoise(p,i+25);
+  part(pockets,rock,x,.031,z,.205*size,h,.109*size,palette.brick).rotation.y=a;
+  part(pockets,rock,x,.049,z,.189*size,h,.097*size,i%2?0xc36440:0xdb8150).rotation.y=a;
+  if(i%3)part(pockets,rock,x,h+.032,z,.138*size,.012,.021,0xe59b58).rotation.y=a+.18;
+ }
+ // A coil-built gathering basket with a dark open mouth.
+ for(let i=0;i<5;i++)part(pockets,cyl,.27,.048+i*.023,.2,.078+i*.008,.024,.078+i*.008,i%2?0x9b6237:straw);
+ part(pockets,cyl,.27,.153,.2,.089,.006,.089,mesquite);
+ return g;
+}
+const dryPlot={soil:mat(0xc49360),leaves:mat(0x9a7a44),tips:mat(0xc4a062)};
+function cropLayer(species:number){
+ const g=new T.Group();
+ for(let row=-1;row<=1;row++)for(let col=-1;col<=1;col++){
+  const x=col/3+.018*Math.sin(row*7+col),z=row*.31+.027*Math.cos(col*4+row);
+  for(let i=0;i<5;i++){
+   const a=i*2.4+row*4+col,dx=Math.sin(a),dz=Math.cos(a);
+   if(species===1){
+    const h=.12+.049*Math.cos(a*7);
+    branch(g,[x,0,z],[x+dx*.069,h,z+dz*.069],.012,0xb49442);
+    part(g,rock,x+dx*.075,h+.028,z+dz*.075,.022,.052,.02,0xf0be52).rotation.z=-dx*.24;
+   }else{
+    const leaf=part(g,blade,x,.004,z,.056,species===0?.079:.094,.026,i%2?0x52733a:0x89a04d);
+    leaf.rotation.set(species===0?1.15:.67+.21*Math.sin(a),a,0,'YXZ');
+   }
+  }
+  if(species===0){
+   oval(g,x,.073,z,.074,.065,.081,(row+col)%2?palette.ochre:0xca6c24);
+   part(g,twig,x,.142,z,.012,.033,.012,palette.leaf);
+  }
+ }
+ batch(g);return g;
+}
+const crops=[0,1,2].map(cropLayer);
+function farmPlot(bs:Block[],p:Pos){
+ const roof=p.y>elevation(p.x,p.z),group=new T.Group();
+ const soil=roof?slab(group,0,.033,0,.84,.066,.84,0x75432e):new T.Mesh(earthPatch(bs,p,'farm'),looseSoil);
+ if(!roof){soil.receiveShadow=true;group.add(soil);}
+ if(roof)for(const side of [-1,1]){
+  slab(group,0,.054,side*.433,.93,.108,.068,palette.adobe);
+  slab(group,side*.433,.054,0,.068,.108,.8,palette.clay);
+ }
+ const plants=crops[Math.floor(tileNoise(p)*3)].clone(),moist=soil.material;
+ const leaves=plants.children as T.Mesh[],colors=leaves.map(o=>o.material);
+ plants.position.set((tileNoise(p,1)-.5)*.036,roof?.066:.045,(tileNoise(p,2)-.5)*.046);
+ plants.rotation.y=(tileNoise(p,3)-.5)*.12;group.add(plants);
  return {group,update(wet:boolean,growth:number){
-  soil.material=wet?beds.material:dryPlot.soil;
-  leaves.material=wet?greens.material:dryPlot.leaves;
-  tips.material=wet?shoots.material:dryPlot.tips;
-  leaves.scale.y=(wet?1:.65)*(.15+.85*growth);
-  tips.scale.y=(wet?1:.55)*(.35+.65*growth);
-  leaves.visible=growth>.12;
+  soil.material=wet?moist:roof?dryPlot.soil:parchedSoil;
+  leaves.forEach((o,i)=>o.material=wet?colors[i]:i%2?dryPlot.tips:dryPlot.leaves);
+  const width=(roof?.79:.96)*(.51+.49*growth);
+  plants.scale.set(width,(wet?1:.6)*(.15+.85*growth),width);
  }};
 }
-// Bake the grove once, with a single root plane for trunks, foliage and fruit.
-// Each tile gets its own transforms and materials, not its own geometry.
 function orchardLayers(){
  const border=new T.Group(),trees=new T.Group();
- slab(border,0,.035,0,.94,.07,.94,palette.grout);
- for(const side of [-1,1])for(let i=-1;i<=1;i++){
-  const tone=i===0?palette.cream:palette.roof;
-  slab(border,i*.298,.093,side*.408,.289,.067,.085,tone);
-  slab(border,side*.408,.11,i*.244,.085,.101,.235,tone);
+ for(let i=0;i<18;i++){
+  const a=i*2.4,r=.39+.036*Math.cos(i*3),x=r*Math.sin(a),z=r*Math.cos(a);
+  if(i%6===0)plant(border,x,-.008,z,.24,'grass');
+  else part(border,rock,x,.005,z,.037,.021,.026,i%3?palette.grout:palette.cream).rotation.y=a;
  }
  const leaf=palette.leaf,tip=palette.olive,fig=palette.ochre;
  for(const [x,z,size,turn] of [[-.194,-.171,.92,.48],[.193,-.123,1.06,-.38],[-.018,.193,.82,2.3]]){
@@ -832,10 +943,11 @@ function orchardLayers(){
  return {border,trees,leaf:mat(leaf),tip:mat(tip),fig:mat(fig,0x391500)};
 }
 const grove=orchardLayers();
-function orchardPlot(){
+function orchardPlot(p:Pos){
  const group=grove.border.clone(),trees=grove.trees.clone();
- const soil=slab(group,0,.093,0,.745,.051,.745,0x59382c),moistSoil=soil.material;
- trees.position.y=.118;group.add(trees);
+ const soil=oval(group,0,-.022,0,.441,.061,.415,0x704631),moistSoil=soil.material;
+ trees.position.set((tileNoise(p,1)-.5)*.043,.026,(tileNoise(p,2)-.5)*.043);
+ trees.rotation.y=tileNoise(p)*Math.PI*2;group.add(trees);
  const layer=(m:T.Material)=>trees.children.find(o=>o instanceof T.Mesh&&o.material===m) as T.Mesh;
  const leaves=layer(grove.leaf),tips=layer(grove.tip),fruit=layer(grove.fig);
  return {group,update(wet:boolean,growth:number){
@@ -1359,8 +1471,7 @@ export class Scene{
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   if(this.firstView){this.firstView=false;this.home();}
   for(const b of bs){
-   const plot=b.site?undefined:b.kind==='farm'?farmPlot():b.kind==='orchard'?orchardPlot():undefined;
-   const m=b.site?new T.Group():plot?.group??this.building(b.fixed&&b.kind==='depot'?'colonyCenter':b.kind).clone();
+   const {group:m,plot}=this.piece(b);
    if(b.site){
     // Build the frame in local coordinates; the parent rotates around the anchor.
     const [w,,d]=blockSize(b.kind),cx=(w-1)/2,cz=(d-1)/2;
@@ -1434,11 +1545,9 @@ export class Scene{
     }
    }
    m.visible=isVisibleAtCutaway(b.y,floor);
-   m.position.set(b.x,b.y,b.z);m.rotation.y=this.angle(b.kind,orientation(b));
-   // A quarter turn varies adjacent groves without expanding their footprint.
-   if(b.kind==='brush'&&b.x%2)m.rotateY(-Math.PI/2);
    this.objects.add(m);
   }
+  joinWalls(this.objects,bs,floor);
   const gridPts:number[]=[];
   for(const {x,y,z} of landCells){
    if(floor!==SURFACE&&y!==floor)continue;
@@ -1599,10 +1708,28 @@ export class Scene{
    const m=new T.MeshBasicMaterial({color:(i||erase)?0xf39481:0xe8dfab,transparent:true,opacity:i?.27:.46,depthWrite:false,side:T.DoubleSide});const o=new T.Mesh(g,m);o.renderOrder=4;this.trailGhost.add(o);
   }
  }
- building(kind:ModelKind){
+ // Use the same positioned, world-aligned patches for previews and completion.
+ private piece(b:Block){
+  const {kind,x,y,z}=b;
+  let group:T.Group,plot:ReturnType<typeof farmPlot>|undefined;
+  if(b.site)group=new T.Group();
+  else if(kind==='pit')group=claySeam(this.blocks,b);
+  else if(kind==='farm'||kind==='orchard'||kind==='brush'){
+   plot=kind==='farm'?farmPlot(this.blocks,b):kind==='orchard'?orchardPlot(b):brushGrove(b);
+   group=plot.group;
+  }else{
+   group=this.building(b.fixed&&kind==='depot'?'colonyCenter':kind).clone();
+   if(walled(kind))plaster(group,b);
+  }
+  group.position.set(x,y,z);
+  if(!plot&&kind!=='pit')group.rotation.y=this.angle(kind,orientation(b));
+  return {group,plot};
+ }
+ private building(kind:ModelKind){
   let source=this.buildingCache.get(kind);
   if(!source){
    source=model(kind);
+   if(kind==='colonyCenter'||walled(kind))vigas(source,kind==='colonyCenter'?'depot':kind);
    // Rotors are already batched in axle space; keep their pivots in previews too.
    const rotors=source.children.filter(o=>o.userData.spin);
    for(const r of rotors)source.remove(r);
@@ -1685,12 +1812,12 @@ export class Scene{
   }
   // Clone materials only: the model cache owns geometry, including moving parts.
   const wash=new T.Color(valid?0xdac6a5:0xb85443);
-  const build=this.building(tool).clone();build.position.set(p.x,p.y,p.z);build.rotation.y=this.angle(tool,facing);
+  const {group:build,plot}=this.piece({...p,kind:tool,facing});plot?.update(true,1);
   build.traverse(o=>{
    if(!(o instanceof T.Mesh)||Array.isArray(o.material))return;
    const old=o.material as T.MeshStandardMaterial;
    o.material=new T.MeshStandardMaterial({color:old.color.clone().lerp(wash,valid?.39:.76),roughness:.91,
-    transparent:true,opacity:old.opacity*(valid?.54:.42),depthWrite:old.depthWrite});
+    vertexColors:old.vertexColors,transparent:true,opacity:old.opacity*(valid?.54:.42),depthWrite:old.depthWrite});
    o.renderOrder=5.5;o.castShadow=false;o.receiveShadow=false;
   });
   this.shell.add(build);
@@ -1732,7 +1859,7 @@ export class Scene{
   this.stream.visible=isVisibleAtCutaway(WATER_LEVEL,this.level)&&effectiveStreamFlow(world)>0;
   if(moving)this.stream.current.value=t;
   for(const [id,work] of this.industry){const f=world.facilities[id];if(!f)continue;
-   if(work.kind==='brush'){work.items[0].visible=f.stock.fuel>0;continue;}
+   if(work.kind==='brush'){work.items[0].visible=f.stock.fuel>0;work.plot?.update(true,T.MathUtils.clamp(f.growth??1,0,1));continue;}
    if(work.plot){
     work.plot.update((f.moisture??0)>0,T.MathUtils.clamp(f.growth??0,0,1));
     continue;

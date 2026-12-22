@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { isRiverFertile } from './sim';
 import { elevation, inBounds, isRiverTile, landCells, MIN, START_W as W, W as MAP_W, H as MAP_H, WATER_LEVEL } from './land';
 
 const clamp=(n:number)=>Math.min(1,Math.max(0,n));
@@ -44,7 +45,7 @@ export function groundHeight(x:number,z:number){
 // Freshly cut coping, exposed terraces, and the deeper weathered strata.
 export const sandstone={pale:0xd8ba96,sand:0xc49e77,ochre:0xa8805a};
 const surfaceColor=[sandstone.ochre,0xb18c69,0xb99671,sandstone.sand,0xc09570,0xb98864,0xb47e5c].map(n=>new T.Color(n));
-const riverStone=new T.Color(0x827969);
+const riverStone=new T.Color(0x827969),loam=new T.Color(0x828046);
 /** Each stepped edge has one owner. Wall and cap use the same half-tile corners. */
 export function terraceMesh(){
  const pts:number[]=[],rgb:number[]=[];
@@ -57,6 +58,7 @@ export function terraceMesh(){
  for(const {x,y,z} of landCells){
   const x0=x-.5,x1=x+.5,z0=z-.5,z1=z+.5,h=topHeight(y);
   cap.copy(isRiverTile(x,z)?riverStone:surfaceColor[y-MIN]).multiplyScalar(1+.035*Math.sin(x*3.18+z*8.03)*Math.cos(x*.61+z*2.7));
+  if(isRiverFertile({x,y,z}))cap.lerp(loam,.48+.09*Math.sin(x*1.2+z*.7));
   quad([x0,h,z0],[x0,h,z1],[x1,h,z1],[x1,h,z0],cap);
   const edges=[[-1,0,x0,z1,x0,z0],[1,0,x1,z0,x1,z1],[0,-1,x0,z0,x1,z0],[0,1,x1,z1,x0,z1]];
   for(const [dx,dz,ax,az,bx,bz] of edges){
