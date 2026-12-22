@@ -493,7 +493,9 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
  .viewtools .layer svg {width:13px;height:13px}
  .research-panel,.ledger-panel,.menu-panel {top:calc(var(--top) + 86px);max-height:calc(100% - 160px)}
  .sun-panel {top:calc(var(--top) + 135px);bottom:auto;max-height:calc(100% - var(--top) - var(--bottom) - 199px)}
- .build-alert {top:calc(var(--top) + 123px);font-size:10px}
+ /* Flow below the clock so wrapping shortage warnings stay readable. */
+ .build-alert {position:relative;top:calc(var(--top) + 54px);font-size:11px}
+ .hud:has(.layer[data-cutaway="true"]) .build-alert {top:calc(var(--top) + 85px)}
  .dock-tab {min-width:clamp(44px,13vw,63px);height:47px;padding:3px 4px;gap:3px}
  .dock-tab.utility {min-width:clamp(38px,10vw,52px)}
  .dock-tab span {font-size:9px}
@@ -501,6 +503,8 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
  .build-dock {padding:4px;gap:2px}
  .dock-rule {margin:0}
  .tool-advice {max-width:calc(100vw - 2 * var(--gutter))}
+ .tool[data-tool="path"] {grid-template-rows:1fr}
+ .tool[data-tool="path"] .tool-icon {grid-row:1}
  .tool {font-size:10px;padding:5px 5px;gap:2px 4px}
  .tool-icon svg {width:15px;height:15px}
 }
@@ -530,14 +534,20 @@ dd {margin:0;color:var(--ink);text-align:right;font-weight:600}
  #gecko-follow:has(~ #gecko-home:not([hidden]) + #gecko-dest:not([hidden])) {flex-basis:0}
  .inspect-actions :is(#gecko-home,#gecko-dest) {flex-basis:80px;white-space:nowrap}
 }
+@media(max-width:1100px){
+ .tray-group {flex-wrap:wrap;justify-content:center}
+}
 @media(max-width:700px){
- .tray-group[data-tray="works"] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
  .tool small {font-size:10px}
 }
-@media(max-width:440px){
- .tray-group:is([data-tray="works"],[data-tray="homes"]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
- .tray-group[data-tray="works"] .tool:last-child {grid-column:1/-1;justify-self:center}
- .tool {white-space:normal}
+@media(max-width:520px){
+ /* Wrap only the unlocked tools. Center a partial row rather than forcing
+    the last tool onto its own row as the research roster changes. */
+ .build-wrap,.build-tray,.tray-group,.build-dock {width:100%}
+ .build-dock .dock-tab {flex:1}
+ .tray-group .tool {flex:0 0 calc(50% - 2px);white-space:normal;font-size:11px;min-height:42px}
+ .tray-group[data-tray="routes"] .tool {flex-basis:calc((100% - 8px)/3)}
+ .build-tray {max-height:35dvh;overflow-y:auto;touch-action:pan-y}
 }
 @media(max-width:370px){
  .stock {padding-inline:2px;column-gap:2px}

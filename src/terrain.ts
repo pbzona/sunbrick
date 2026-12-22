@@ -100,7 +100,9 @@ const wash=new T.Color(0x9f886f), dark=new T.Color(0x794b3a);
 const apron=42;
 function stretch(v:number,size:number){
  const beyond=Math.max(0,-.5-v,v-(size-.5))-22;
- return beyond<=0?v:v+Math.sign(v)*beyond**2*.2;
+ // The outermost rows must reach the near foreground even on tall screens
+ // at minimum elevation. Keep the denser first part of the slope unchanged.
+ return beyond<=0?v:v+Math.sign(v)*(beyond**2*.2+Math.max(0,beyond-12)**3*.36);
 }
 export function canyonSurface(){
  const width=W+2*apron,depth=H+2*apron;

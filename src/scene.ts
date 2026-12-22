@@ -6,10 +6,10 @@ import { inBounds,isRiverTile,isStreamBank,landCells,WATER_LEVEL } from './land'
 import { trailCheck,type TrailMap } from './trails';
 import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
-// Keep the same haze at the orbit target while clearing the opposite cliff
-// even when the camera is panned beyond the edge of the map.
-const cameraRadius=60,fogNear=cameraRadius+17,fogFar=cameraRadius+57;
-const viewHalfHeight=7.95;
+// At minimum tilt a tall phone sees roughly 200 units of foreground.
+// Move the orthographic camera and fog together to avoid clipping that slope.
+const cameraRadius=256,fogNear=cameraRadius+17,fogFar=cameraRadius+57;
+const viewHalfHeight=7.95,portraitHalfWidth=8.4;
 // The input controls supply .46–2.8. Stretch that logarithmic range to
 // .32–2.8 so equal wheel steps still produce equal scale ratios.
 const zoomPower=Math.log(.32/2.8)/Math.log(.46/2.8);
@@ -1232,7 +1232,7 @@ export class Scene{
  private canopy=new T.MeshStandardMaterial({color:0x96d2bf,transparent:true,opacity:.14,depthWrite:false});
  selectedAgentId:number|null=null;
  private agentRing=new T.Mesh(new T.RingGeometry(.33,.394,48),new T.MeshBasicMaterial({color:0x42e3cc,transparent:true,opacity:.94,depthWrite:false,toneMapped:false}));
- scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,150); renderer:T.WebGLRenderer;
+ scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,cameraRadius*2); renderer:T.WebGLRenderer;
  sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffeed8,0x886353,2.04);
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX,0,CZ); viewWidth=1; viewHeight=1;
  private firstView=true;
@@ -1387,7 +1387,7 @@ export class Scene{
  }
  cameraUpdate(){
   const scale=2.8*(this.zoom/2.8)**zoomPower;
-  const a=this.viewWidth/this.viewHeight,v=Math.max(viewHalfHeight,11.4/a)/scale;
+  const a=this.viewWidth/this.viewHeight,v=Math.max(viewHalfHeight,(a<.8?portraitHalfWidth:11.4)/a)/scale;
   this.camera.left=-v*a;this.camera.right=v*a;this.camera.top=v;this.camera.bottom=-v;
   const dx=Math.sin(this.az),dz=Math.cos(this.az),slope=Math.tan(this.elevation);
   // At shallow angles, centering a high roof by ground-plane panning can
@@ -1402,7 +1402,10 @@ export class Scene{
   this.camera.lookAt(p);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
  }
  home(){
-  this.az=-.58;this.elevation=.66;
+  // Look along the long axis on phones so the colony fills the available
+  // width without hiding either bank or the tips of the mesas behind the HUD.
+  const portrait=this.viewWidth/this.viewHeight<.8;
+  this.az=portrait?-1.36:-.58;this.elevation=portrait?.72:.66;
   // Project column endpoints onto camera-up. Leave space for tile edges,
   // the resource bar and the toolbar, without reserving empty tower space.
   const sin=Math.sin(this.elevation),cos=Math.cos(this.elevation);
@@ -1413,8 +1416,9 @@ export class Scene{
    low=Math.min(low,y*cos-tilt);
    high=Math.max(high,tops[z*W+x]*cos-tilt);
   }
-  this.target.set(CX,(high+low-1)/(2*cos),CZ);
-  const scale=2*viewHalfHeight*.70/(high-low+1.4);
+  this.target.set(CX,(high+low+(portrait?5:-1))/(2*cos),CZ);
+  const span=W*Math.cos(this.az)-H*Math.sin(this.az);
+  const scale=portrait?2*portraitHalfWidth*.93/span:2*viewHalfHeight*.70/(high-low+1.4);
   this.zoom=Math.max(.46,2.8*(scale/2.8)**(1/zoomPower));
   this.cameraUpdate();
  }
