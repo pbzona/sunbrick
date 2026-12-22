@@ -1035,10 +1035,13 @@ test('diagnoseWorkplace highlights gate/supply/delivery routes, distinguishes al
  setRoleCap(w,'kiln',0);
  assert.equal(diagnoseWorkplace(w,kiln).stall,'no_labor');
  setRoleCap(w,'kiln',18);
- // 4) Broken access (erase doorway path)
- paintTrail(w,[{x:6,y:0,z:5}],true);
+ // 4) Broken access (block doorway with a solid building)
+ const doorBlock:Block={x:6,y:0,z:5,kind:'room',facing:2};
+ w.blocks=[...w.blocks,doorBlock];
+ w.facilities[key(doorBlock)]={stock:blank(),drying:0,firing:0,heat:50};
  assert.equal(diagnoseWorkplace(w,kiln).stall,'broken_access');
- paintTrail(w,[{x:6,y:0,z:5}]);
+ w.blocks=w.blocks.filter(b=>b!==doorBlock);
+ delete w.facilities[key(doorBlock)];
  // 5) Shorter paved route updates the supply route overlay AND improves actual timed deliveries!
  const slow=newWorld(),fast=newWorld();
  const prep=(world:World)=>{

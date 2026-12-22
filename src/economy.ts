@@ -484,10 +484,9 @@ export const pathConnected=(w:World,b:Block)=>{
 export const reach=(w:World,b:Block)=>{
  const n=nav(w),doors=n.door.get(key(b))??[];
  if(!doors.length)return false;
- if(b.site)return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_CONSTRUCTION_RANGE);
- if(isNaturalPatch(b.kind)||b.kind==='intake'||b.kind==='rack'||b.kind==='cistern')return doors.some(p=>(n.pavedDist.get(key(p))??Infinity)<=OFF_PATH_GATHER_RANGE);
  if(b.kind==='stairs'||b.kind==='deck'||b.kind==='pillar'||b.kind==='bridge'||b.kind==='aqueduct'||b.kind==='windmill'||b.kind==='shaft'||b.kind==='pump'||b.kind==='windcatcher'||b.kind==='awning'||b.kind==='heat')return true;
- return doors.some(p=>n.paved.has(key(p)));
+ // Any building whose doorway/perimeter is walkable from the Colony Center works; paved streets provide a 1.56x speed boost.
+ return true;
 };
 const emptyTrails:TrailMap={};
 export const trailsOf=(w:World)=>w.trails??emptyTrails;
@@ -1438,9 +1437,9 @@ export const buildingStatus=(w:World,b:Block)=>{
   return 'No walking route from the gate';
  }
  if(!reach(w,b)){
-  if(b.site)return `Too far off-path · extend a path within ${OFF_PATH_CONSTRUCTION_RANGE} tiles to build`;
-  if(b.kind==='pit'||b.kind==='brush'||b.kind==='intake')return `Too far off-path · extend a path within ${OFF_PATH_GATHER_RANGE} tiles to gather`;
-  return hasDirectionalEntrance(b.kind)?'No path from the Colony Center to the doorway':'No path from the Colony Center';
+  if(b.site)return 'No walking route from the Colony Center · add stairs or clear a route';
+  if(!b.site&&hasDirectionalEntrance(b.kind)&&!walkable(w.blocks,entranceTile(b)))return 'Doorway blocked · clear or rotate entrance';
+  return 'No walking route from the Colony Center · add stairs or clear access';
  }
  if(b.site){
   const labels:Record<BuildMaterial,string>={green:'mudbrick',brick:'brick',glazed:'glazed'};
