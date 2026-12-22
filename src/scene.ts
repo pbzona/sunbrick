@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AQUEDUCT_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isHousing,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
-import { canyonStream, canyonSurface, channel, groundHeight, terraceMesh } from './terrain';
+import { canyonStream, canyonSurface, channel, groundHeight, sandstone, terraceMesh } from './terrain';
 import { inBounds,isRiverTile,landCells,WATER_LEVEL } from './land';
 import { trailCheck,type TrailMap } from './trails';
 import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
@@ -17,43 +17,84 @@ const weatherLight={
  heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
-export const height=(kind:Block['kind'])=>(({windcatcher:2.1,shaft:.48,mill:.82,pump:.92,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,orchard:.77,pit:.27,brush:.71,heat:.93,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
-const loads:Record<Good,number>={clay:0xc28169,green:0xdda984,fuel:0x8a6640,charcoal:0x2c2f33,brick:0xd6583d,glazed:0x3978ff,food:0xa0b967,water:0x29b7cc};
-const palette={clay:0xc9825d,brick:0x9e4d37,dark:0x543330,grout:0xdaa482,roof:0xe4a981,teal:0x507b70,cream:0xf4cc95,olive:0x8b9262};
+export const height=(kind:Block['kind'])=>(({windcatcher:2.1,shaft:.48,mill:.82,pump:.92,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,orchard:.77,pit:.27,brush:.71,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
+// Matte earth is the default. Fired glaze, planed timber and worked metal
+// carry their own finish so the same swatch also works on cargo and trim.
+type Finish={color:number;roughness:number;metalness:number};
+type Swatch=number|Finish;
+const ceramic=(color:number):Finish=>({color,roughness:.48,metalness:0});
+const wood=(color:number):Finish=>({color,roughness:.92,metalness:0});
+const metal=(color:number):Finish=>({color,roughness:.44,metalness:.42});
+const timber=wood(0x7b583f),mesquite=wood(0x5c402e),brass=metal(0xd5a055),bronze=metal(0x9e633e);
+const palette={
+ cream:sandstone.pale,roof:sandstone.sand,grout:sandstone.ochre,
+ clay:0xc9835c,adobe:0xb46748,brick:0x934d38,dark:0x382923,
+ teal:ceramic(0x477a72),jade:ceramic(0x386968),turquoise:ceramic(0x5d978c),
+ cobalt:ceramic(0x3a6e8c),indigo:ceramic(0x2f627d),water:ceramic(0x49989e),
+ sage:0x738252,leaf:0x5e6e44,olive:0x8e9865,ochre:0xd69a4e,
+};
+const loads:Record<Good,Swatch>={clay:palette.clay,green:palette.cream,fuel:timber,charcoal:0x343231,
+ brick:0xb95539,glazed:palette.cobalt,food:0x9cab55,water:palette.water};
 const matlib=new Map<string,T.MeshStandardMaterial>();
 const box=new T.BoxGeometry(1,1,1), sphere=new T.SphereGeometry(1,12,8), cyl=new T.CylinderGeometry(1,1,1,12), rock=new T.DodecahedronGeometry(1,0);
-function mat(c:number,e=0){let m=matlib.get(`${c}/${e}`);if(!m){m=new T.MeshStandardMaterial({color:c,roughness:.88,emissive:e});matlib.set(`${c}/${e}`,m);}return m;}
-function part(g:T.Object3D,geo:T.BufferGeometry,x:number,y:number,z:number,w:number,h:number,d:number,c:number,e=0){const o=new T.Mesh(geo,mat(c,e));o.position.set(x,y,z);o.scale.set(w,h,d);o.castShadow=true;o.receiveShadow=true;g.add(o);return o;}
-const slab=(g:T.Object3D,x:number,y:number,z:number,w:number,h:number,d:number,c:number,e=0)=>part(g,box,x,y,z,w,h,d,c,e);
-const oval=(g:T.Object3D,x:number,y:number,z:number,w:number,h:number,d:number,c:number,e=0)=>part(g,sphere,x,y,z,w,h,d,c,e);
-const jar=(g:T.Object3D,x:number,y:number,z:number,s:number,c=0xa85e42)=>{oval(g,x,y+s*.51,z,s*.36,s*.52,s*.36,c);part(g,cyl,x,y+s*.93,z,s*.22,s*.12,s*.22,0x754838);part(g,cyl,x,y+s*.992,z,s*.15,.012,s*.15,0x3b2523);};
+function mat(swatch:Swatch,emissive=0){
+ const {color,roughness,metalness}=typeof swatch==='number'?{color:swatch,roughness:.9,metalness:0}:swatch;
+ const key=`${color}/${roughness}/${metalness}/${emissive}`;
+ let material=matlib.get(key);
+ if(!material){
+  material=new T.MeshStandardMaterial({color,roughness,metalness,emissive});
+  matlib.set(key,material);
+ }
+ return material;
+}
+function part(g:T.Object3D,geo:T.BufferGeometry,x:number,y:number,z:number,w:number,h:number,d:number,c:Swatch,e=0){const o=new T.Mesh(geo,mat(c,e));o.position.set(x,y,z);o.scale.set(w,h,d);o.castShadow=true;o.receiveShadow=true;g.add(o);return o;}
+const slab=(g:T.Object3D,x:number,y:number,z:number,w:number,h:number,d:number,c:Swatch,e=0)=>part(g,box,x,y,z,w,h,d,c,e);
+const oval=(g:T.Object3D,x:number,y:number,z:number,w:number,h:number,d:number,c:Swatch,e=0)=>part(g,sphere,x,y,z,w,h,d,c,e);
+const jar=(g:T.Object3D,x:number,y:number,z:number,s:number,c:Swatch=palette.adobe)=>{oval(g,x,y+s*.51,z,s*.36,s*.52,s*.36,c);part(g,cyl,x,y+s*.93,z,s*.22,s*.12,s*.22,mesquite);part(g,cyl,x,y+s*.992,z,s*.15,.012,s*.15,palette.dark);};
 let seed=190;
 function rng(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
 function plant(g:T.Object3D,x:number,y:number,z:number,s:number){
  const base=new T.Group();base.position.set(x,y,z);g.add(base);
- for(let i=0;i<6;i++){const a=i*Math.PI/3;const m=oval(base,Math.sin(a)*s*.15,s*.22,Math.cos(a)*s*.15,s*.065,s*(.28+rng()*.13),s*.048,[0x799370,0x52745d,0xa7a972][i%3]);m.rotation.set(Math.cos(a)*.6,0,-Math.sin(a)*.6);}
+ for(let i=0;i<6;i++){const a=i*Math.PI/3;const m=oval(base,Math.sin(a)*s*.15,s*.22,Math.cos(a)*s*.15,s*.065,s*(.28+rng()*.13),s*.048,[palette.sage,palette.leaf,palette.olive][i%3]);m.rotation.set(Math.cos(a)*.6,0,-Math.sin(a)*.6);}
 }
-function struts(g:T.Object3D,c:number){for(const x of [-.39,.39])for(const z of [-.38,.38])slab(g,x,.43,z,.045,.86,.045,c);}
+function struts(g:T.Object3D,c:Swatch){for(const x of [-.39,.39])for(const z of [-.38,.38])slab(g,x,.43,z,.052,.86,.052,c);}
 function bricks(g:T.Group){
  for(const z of [-.392,.392])for(let j=0;j<4;j++)for(let i=0;i<4;i++){
   const x=-.324+.215*i+(j%2?.033:0);if(i===3&&j%2)continue;
   if(z>0&&Math.abs(x)<.18&&j<3)continue;
-  slab(g,x,.165+.173*j,z,.187,.129,.029,[0xc47b57,0xcb8a64,0xc0805d,0xba7351][(i+j*3)%4]);
+  slab(g,x,.165+.173*j,z,.187,.129,.029,[palette.clay,0xcb8a64,0xc0805d,0xba7351][(i+j*3)%4]);
  }
  for(const x of [-.394,.394])for(let j=0;j<4;j++)for(let i=0;i<4;i++){
   if(i===3&&j%2)continue;
-  slab(g,x,.165+.173*j,-.324+.215*i+(j%2?.03:0),.025,.133,.185,[0xbd7653,0xc5835e,0xc18963][(i+j)%3]);
+  slab(g,x,.165+.173*j,-.324+.215*i+(j%2?.03:0),.025,.133,.185,[0xbd7653,palette.clay,0xc18963][(i+j)%3]);
  }
 }
-function arch(g:T.Group,c:number,glow:number){
+// The skirt reaches the recessed ground caps; the upper course meets the sill.
+function plinth(g:T.Group,w=.94,d=w,x=0,z=0){
+ slab(g,x,.024,z,w,.072,d,palette.grout);
+ slab(g,x,.08,z,w-.04,.04,d-.04,palette.roof);
+}
+// A continuous cap and inset trim under a flush walking surface. Tile mosaics
+// and the study compass fill the opening without raising the parapet.
+function coping(g:T.Group,trim:Swatch,level=1,bays=1){
+ const x=(bays-1)/2,w=bays-.04;
+ slab(g,x,level-.111,0,w-.03,.082,.93,palette.roof);
+ slab(g,x,level-.046,0,w,.048,.96,trim);
+ for(const z of [-.463,.463])slab(g,x,level-.011,z,w,.022,.034,palette.cream);
+ for(const dx of [-1,1])slab(g,x+dx*(w-.034)/2,level-.011,0,.034,.022,.892,palette.cream);
+}
+function arch(g:T.Group,glow=0){
  slab(g,0,.237,.411,.34,.35,.021,palette.dark,glow);oval(g,0,.406,.424,.17,.164,.013,palette.dark,glow);
- for(const x of [-.194,.194])slab(g,x,.233,.441,.052,.36,.04,c);
- for(let i=0;i<7;i++){const a=(i+.5)*Math.PI/7;const m=slab(g,Math.cos(a)*.19,.408+Math.sin(a)*.19,.444,.082,.065,.048,c);m.rotation.z=a-Math.PI/2;}
- slab(g,0,.057,.442,.43,.056,.10,c);
+ for(const x of [-.194,.194])slab(g,x,.233,.441,.052,.36,.04,palette.cream);
+ for(let i=0;i<7;i++){
+  const a=(i+.5)*Math.PI/7;
+  slab(g,Math.cos(a)*.19,.408+Math.sin(a)*.19,.444,.082,.065,.048,palette.cream).rotation.z=a-Math.PI/2;
+ }
+ slab(g,0,.08,.442,.43,.044,.10,palette.cream);
 }
 function surveyStudy(g:T.Group){
- const glaze=0x286e70,brass=0xe5ad4c,stone=0xffdda4,timber=0x70432d;
- arch(g,stone,0);
+ const glaze=palette.jade,stone=palette.cream;
+ arch(g);
  // Glazed frieze, inset sighting windows and a scroll desk beside the arch.
  slab(g,0,.787,0,.91,.126,.91,glaze);
  for(let side=0;side<4;side++){
@@ -73,9 +114,8 @@ function surveyStudy(g:T.Group){
  for(const x of [-.397,-.253])part(g,cyl,x,.368,.448,.023,.098,.023,stone).rotation.x=Math.PI/2;
  for(const z of [.443,.47])slab(g,-.328,.363,z,.076,.006,.007,glaze);
  // The compass inlay finishes at y=1, below trails and the sun-map tint.
- slab(g,0,.889,0,.96,.082,.96,stone);
- slab(g,0,.951,0,.95,.054,.95,glaze);
- slab(g,0,.983,0,.895,.012,.895,palette.cream);
+ coping(g,glaze);
+ slab(g,0,.983,0,.884,.012,.884,stone);
  part(g,cyl,0,.988,0,.392,.008,.392,brass);
  part(g,cyl,0,.991,0,.359,.008,.359,glaze);
  const rose=new T.Shape();rose.moveTo(0,.33);
@@ -88,8 +128,8 @@ function surveyStudy(g:T.Group){
  part(g,cyl,0,.997,0,.065,.006,.065,brass);
 }
 function glazeKiln(g:T.Group){
- const cobalt=0x285694,turquoise=0x22b3ad,ivory=0xffdfa9;
- arch(g,ivory,0x51190e);
+ const {cobalt,turquoise,cream:ivory}=palette;
+ arch(g,0x36150d);
  // Two courses of glazed tiles wrap the firebox, above the arch keystone.
  slab(g,0,.765,0,.91,.175,.91,cobalt);
  for(let side=0;side<4;side++){
@@ -100,15 +140,14 @@ function glazeKiln(g:T.Group){
   }
   if(side%2===0)continue;
   // Timber cooling shelves with upright sample tiles and a stack below.
-  for(const x of [-.246,.246])slab(wall,x,.32,.432,.04,.51,.046,0x694338);
-  for(const y of [.18,.4])slab(wall,0,y,.447,.62,.044,.102,0x89543b);
+  for(const x of [-.246,.246])slab(wall,x,.32,.432,.04,.51,.046,mesquite);
+  for(const y of [.18,.4])slab(wall,0,y,.447,.62,.044,.102,timber);
   for(let i=-1;i<=1;i++){
    slab(wall,i*.175,.51,.446,.155,.166,.035,i?turquoise:cobalt).rotation.x=-.16;
    for(let j=0;j<3-i;j++)slab(wall,i*.175,.222+j*.039,.451,.145,.033,.082,j%2?cobalt:turquoise);
   }
  }
- slab(g,0,.887,0,.943,.075,.943,ivory);
- slab(g,0,.949,0,.96,.058,.96,cobalt);
+ coping(g,palette.indigo);
  // A stepped lozenge in the roof paving, all tiles flush at the walking plane.
  for(let x=-2;x<=2;x++)for(let z=-2;z<=2;z++){
   const ring=Math.abs(x)+Math.abs(z);
@@ -116,17 +155,16 @@ function glazeKiln(g:T.Group){
  }
 }
 function terraceHall(g:T.Group){
- const stone=0xf4cc95,sand=0xd99b69,glaze=0x35766c;
+ const stone=palette.cream,sand=palette.roof,glaze=palette.teal;
  // The left bay owns the entrance. The second bay extends along local +X.
- slab(g,.5,.045,0,1.96,.09,.96,palette.brick);
- slab(g,.5,.122,0,1.88,.065,.87,sand);
- slab(g,.5,.53,0,1.79,.83,.78,0xad553b);
+ plinth(g,1.96,.96,.5);
+ slab(g,.5,.52,0,1.79,.85,.78,palette.adobe);
  for(const z of [-.392,.392])for(let row=0;row<4;row++)for(let j=0;j<8;j++){
   const x=(j-1.5)*.22+.06*(row%2);
   if(z>0&&Math.abs(x)<.22&&row<3)continue;
-  slab(g,x,.25+row*.187,z,.209,.165,.036,(row+j)%3?palette.clay:0xb96d4a);
+  slab(g,x,.25+row*.187,z,.209,.165,.036,(row+j)%3?palette.clay:palette.adobe);
  }
- arch(g,stone,0);
+ arch(g);
  for(const x of [-.395,.5,1.395])for(const z of [-.395,.395]){
   slab(g,x,.527,z,.109,.84,.105,sand);
   slab(g,x,.206,z,.145,.123,.147,stone);
@@ -136,10 +174,10 @@ function terraceHall(g:T.Group){
   for(const dx of [-.055,.055])slab(g,x+dx,.49,.443,.038,.318,.03,glaze);
   slab(g,x,.304,.436,.256,.049,.078,stone);
  }
- slab(g,.5,.915,0,1.91,.061,.9,glaze);
+ slab(g,.5,.915,0,1.91,.052,.9,glaze);
  slab(g,.5,.974,0,1.96,.092,.96,stone);
  // Recessed gallery with four vaulted bays and open stone balustrades.
- slab(g,.5,1.435,0,1.72,.85,.48,0x8c4333);
+ slab(g,.5,1.435,0,1.72,.85,.48,palette.brick);
  for(const x of [-.38,1.38])slab(g,x,1.435,0,.095,.85,.76,palette.clay);
  for(const side of [-1,1]){
   for(const z of [-.146,.146]){
@@ -163,13 +201,10 @@ function terraceHall(g:T.Group){
   }
   slab(wall,0,1.224,.406,1.84,.048,.083,glaze);
  }
- slab(g,.5,1.855,0,1.93,.09,.915,sand);
- slab(g,.5,1.924,0,1.96,.052,.96,glaze);
- slab(g,.5,1.965,0,1.96,.03,.96,stone);
- for(const z of [-.463,.463])slab(g,.5,1.99,z,1.96,.02,.034,stone);
- for(const x of [-.454,1.454])slab(g,x,1.99,0,.052,.02,.892,stone);
+ slab(g,.5,1.83,0,1.93,.045,.915,sand);
+ coping(g,glaze,2,2);
  for(let i=0;i<6;i++)for(let j=0;j<3;j++){
-  slab(g,.5+(i-2.5)*.31,1.99,(j-1)*.30,.3,.02,.29,(i+j)%2?0xe8b183:0xdba071);
+  slab(g,.5+(i-2.5)*.31,1.989,(j-1)*.30,.3,.022,.29,(i+j)%2?palette.cream:palette.roof);
  }
 }
 // Both the idle timber frames and the firing slits use the same vent centers.
@@ -181,25 +216,25 @@ function clampVents(g:T.Group,litVents:boolean){
    const ember=slab(vent,0,0,.376,.123,.028,.009,0xff9837,0xff5310);
    ember.castShadow=false;ember.visible=false;vents.push(ember);
   }else{
-   slab(vent,0,0,.35,.176,.11,.044,0x2b2422);
-   for(const y of [-.049,.049])slab(vent,0,y,.362,.195,.042,.057,0x50322a);
+   slab(vent,0,0,.35,.176,.11,.044,palette.dark);
+   for(const y of [-.049,.049])slab(vent,0,y,.362,.195,.042,.057,mesquite);
   }
  }
  return vents;
 }
 function charcoalClamp(g:T.Group){
- const ash=0xb29a83,timber=0x52372c;
- for(let i=-1;i<=1;i++)slab(g,i*.307,.029,0,.299,.058,.929,i?ash:0xa18b76);
- part(g,cyl,.06,.158,-.065,.36,.2,.36,0x9d5038);
+ const ash=palette.grout;
+ for(let i=-1;i<=1;i++)slab(g,i*.307,.029,0,.299,.058,.929,i?ash:palette.grout);
+ part(g,cyl,.06,.158,-.065,.36,.2,.36,palette.brick);
  const dome=new T.SphereGeometry(1,16,7,0,Math.PI*2,0,Math.PI/2);
- part(g,dome,.06,.248,-.065,.36,.423,.36,0xb46c4c);
- for(const [y,r] of [[.263,.369],[.427,.334],[.558,.25]])part(g,cyl,.06,y,-.065,r,.034,r,0x985338);
+ part(g,dome,.06,.248,-.065,.36,.423,.36,palette.adobe);
+ for(const [y,r] of [[.263,.369],[.427,.334],[.558,.25]])part(g,cyl,.06,y,-.065,r,.034,r,palette.brick);
  clampVents(g,false);
  for(let i=0;i<3;i++)for(const d of [-.079,.079]){
   const cross=i===1;
   slab(g,.06+(cross?d:0),.65+i*.05,-.065+(cross?0:d),cross?.05:.224,.05,cross?.224:.05,timber);
  }
- part(g,cyl,.06,.684,-.065,.068,.044,.068,0x2b2422);
+ part(g,cyl,.06,.684,-.065,.068,.044,.068,palette.dark);
  for(let row=0;row<2;row++)for(let j=0;j<3;j++){
   const lump=part(g,rock,-.375+j*.124,.109,.236+row*.124,.076,.068,.079,0x2b2d30);
   lump.rotation.set(j*.46,row+j,.26);
@@ -210,9 +245,8 @@ function mirrorHead(g:T.Group){
  const head=new T.Group();head.position.y=.61;head.rotation.x=.67;g.add(head);return head;
 }
 function solarMirror(g:T.Group){
- const bronze=0x86532b,brass=0xe4ab50;
- slab(g,0,.056,0,.62,.112,.6,palette.clay);
- slab(g,0,.143,0,.49,.068,.48,palette.cream);
+ plinth(g,.62,.6);
+ slab(g,0,.138,0,.49,.076,.48,palette.cream);
  part(g,cyl,0,.292,0,.158,.25,.158,palette.roof);
  part(g,cyl,0,.418,0,.19,.074,.19,bronze);
  for(const x of [-.235,.235]){
@@ -227,11 +261,9 @@ function solarMirror(g:T.Group){
   facet.rotation.set(-facet.position.z*.52,0,facet.position.x*.52);head.add(facet);
   part(facet,hex,0,-.025,0,.153,.054,.153,bronze);
   part(facet,hex,0,.006,0,.149,.021,.149,brass);
-  const face=part(facet,hex,0,.021,0,.132,.012,.132,[0xc0d9dc,0xeaf3e7,0x95b8c9][i%3]);
-  face.material.roughness=.22;face.material.metalness=.32;
+  part(facet,hex,0,.021,0,.132,.012,.132,{color:[0xb8cacc,0xe0e6d8,0x97b4bd][i%3],roughness:.22,metalness:.32});
  }
 }
-const timber=0x71432d,brass=0xdfa552,bronze=0x925733;
 // Bake moving parts about their own axle before placing them on the housing.
 function rotor(g:T.Group,parts:T.Group,x:number,y:number,z:number,speed:number){
  batch(parts);parts.position.set(x,y,z);parts.userData.spin=speed;g.add(parts);
@@ -248,11 +280,11 @@ function spur(g:T.Group,x:number,y:number,z:number,r:number,teeth:number){
  }
 }
 function windmill(g:T.Group){
- part(g,cyl,0,.072,0,.47,.144,.47,palette.brick);
- part(g,cyl,0,.163,0,.439,.052,.439,palette.cream);
+ part(g,cyl,0,.044,0,.47,.112,.47,palette.grout);
+ part(g,cyl,0,.14,0,.439,.08,.439,palette.roof);
  part(g,new T.CylinderGeometry(.26,.414,1.46,12),0,.91,0,1,1,1,palette.clay);
  const entry=new T.Group();entry.position.z=.058;entry.scale.z=.89;g.add(entry);
- arch(entry,palette.cream,0);
+ arch(entry);
  slab(g,0,.148,.46,.348,.148,.026,palette.dark);
  for(const [y,r] of [[.77,.371],[1.48,.292]])part(g,cyl,0,y,0,r,.056,r,palette.cream);
  for(let i=0;i<6;i++){
@@ -260,9 +292,9 @@ function windmill(g:T.Group){
   slab(wall,0,1.115,.321,.086,.244,.024,palette.dark).rotation.x=-.105;
   slab(wall,0,.991,.342,.133,.038,.043,palette.grout);
  }
- part(g,cyl,0,1.56,0,.306,.112,.306,0x30776e);
+ part(g,cyl,0,1.56,0,.306,.112,.306,palette.teal);
  part(g,cyl,0,1.647,0,.365,.073,.365,timber);
- part(g,new T.CylinderGeometry(.095,.371,.23,12),0,1.795,0,1,1,1,0xa35a39);
+ part(g,new T.CylinderGeometry(.095,.371,.23,12),0,1.795,0,1,1,1,palette.brick);
  part(g,cyl,0,1.93,0,.091,.04,.091,brass);
  part(g,cyl,0,1.34,.335,.065,.216,.065,timber).rotation.x=Math.PI/2;
  const sails=new T.Group();
@@ -271,7 +303,7 @@ function windmill(g:T.Group){
   slab(blade,0,.32,0,.036,.64,.038,timber);
   for(let j=0;j<4;j++){
    const width=.094+j*.03;
-   slab(blade,width/2,.222+j*.112,0,width,.108,.016,j===3?0xe6ac63:0xffe2ac);
+   slab(blade,width/2,.222+j*.112,0,width,.108,.016,j===3?palette.ochre:palette.cream);
    slab(blade,width/2,.275+j*.112,.009,width+.028,.014,.021,bronze);
   }
  }
@@ -284,7 +316,7 @@ function driveShaft(g:T.Group){
  part(axle,cyl,0,0,0,.065,.99,.065,timber).rotation.x=Math.PI/2;
  for(const side of [-1,1]){
   const z=side*.316;
-  slab(g,0,.052,z,.54,.104,.216,palette.clay);
+  plinth(g,.54,.216,0,z);
   slab(g,0,.161,z,.334,.154,.146,timber);
   part(g,cyl,0,.278,z,.124,.144,.124,bronze).rotation.x=Math.PI/2;
   part(g,cyl,0,.278,z,.091,.162,.091,brass).rotation.x=Math.PI/2;
@@ -293,7 +325,7 @@ function driveShaft(g:T.Group){
  rotor(g,axle,0,.278,0,1.35);
 }
 function brickPress(g:T.Group){
- slab(g,0,.064,0,.83,.128,.8,palette.brick);
+ plinth(g,.83,.8);
  for(const x of [-.255,.255]){
   slab(g,x,.37,-.084,.12,.53,.45,palette.clay);
   for(const y of [.206,.524])slab(g,x,y,-.084,.14,.047,.48,palette.roof);
@@ -303,13 +335,13 @@ function brickPress(g:T.Group){
  slab(g,0,.347,.108,.38,.068,.278,brass);
  // A clay-filled hopper above the ram and two molds on the delivery chute.
  part(g,new T.CylinderGeometry(.3,.18,.156,4),0,.741,-.1,1,1,1,palette.roof).rotation.y=Math.PI/4;
- slab(g,0,.819,-.1,.353,.004,.353,0x974a38);
+ slab(g,0,.819,-.1,.353,.004,.353,palette.brick);
  slab(g,0,.156,.259,.482,.062,.46,timber).rotation.x=.12;
  for(const x of [-.105,.105])slab(g,x,.206,.302,.17,.061,.281,loads.green).rotation.x=.12;
  for(const side of [-1,1]){
   const wheel=new T.Group();
   part(wheel,new T.TorusGeometry(.22,.036,6,24),0,0,0,1,1,1,timber);
-  for(let i=0;i<3;i++)slab(wheel,0,0,0,.422,.033,.041,0xb47b49).rotation.z=i*Math.PI/3;
+  for(let i=0;i<3;i++)slab(wheel,0,0,0,.422,.033,.041,timber).rotation.z=i*Math.PI/3;
   spur(wheel,0,0,0,.111,10);
   rotor(g,wheel,side*.39,.397,-.076,.92*side);wheel.rotation.y=side*Math.PI/2;
   const pinion=new T.Group();spur(pinion,0,0,0,.074,7);
@@ -317,8 +349,8 @@ function brickPress(g:T.Group){
  }
 }
 function waterPump(g:T.Group){
- const glaze=0x208582,lip=0x52bcb2;
- slab(g,0,.049,0,.91,.098,.84,palette.brick);
+ const glaze=palette.teal,lip=palette.turquoise;
+ plinth(g,.91,.84);
  slab(g,0,.122,0,.86,.059,.8,palette.roof);
  slab(g,-.085,.154,0,.644,.018,.39,glaze);
  // Paired masonry bearings carry the wheel between them on a local Z axle.
@@ -351,18 +383,18 @@ function waterPump(g:T.Group){
  oval(g,.323,.818,.218,.099,.099,.099,glaze);
  part(g,cyl,.323,.818,.348,.093,.258,.093,glaze).rotation.x=Math.PI/2;
  part(g,cyl,.323,.818,.462,.102,.058,.102,lip).rotation.x=Math.PI/2;
- part(g,cyl,.323,.818,.493,.067,.006,.067,0x174844).rotation.x=Math.PI/2;
+ part(g,cyl,.323,.818,.493,.067,.006,.067,palette.dark).rotation.x=Math.PI/2;
 }
 function courtyardHome(g:T.Group){
- const stone=palette.cream,glaze=0x347e78;
- slab(g,.5,.041,.5,1.94,.082,1.94,palette.brick);
+ const stone=palette.cream,glaze=palette.teal;
+ plinth(g,1.94,1.94,.5,.5);
  slab(g,.5,.45,.5,1.77,.782,1.77,palette.clay);
  // The doorway belongs to the anchor column, one bay farther forward.
- const entry=new T.Group();entry.position.z=.988;g.add(entry);arch(entry,stone,0);
+ const entry=new T.Group();entry.position.z=.988;g.add(entry);arch(entry);
  for(let i=0;i<4;i++){
   const wall=new T.Group();wall.position.set(.5,0,.5);wall.rotation.y=i*Math.PI/2;g.add(wall);
   for(const x of [-.86,0,.86]){
-   slab(wall,x,.465,.887,.112,.77,.105,0xda9869);
+   slab(wall,x,.465,.887,.112,.77,.105,palette.roof);
    slab(wall,x,.157,.887,.154,.153,.131,stone);
   }
   for(const x of [-.63,-.365,.365,.63]){
@@ -380,36 +412,36 @@ function courtyardHome(g:T.Group){
   slab(wall,-.045,.959,.937,1.87,.082,.086,stone);
   for(let j=0;j<4;j++)for(let k=0;k<2;k++){
    const x=-.7425+j*.3;
-   slab(wall,x,.991,.469+k*.286,.289,.018,.274,(j+k)%3?palette.roof:0xd69366);
+   slab(wall,x,.991,.469+k*.286,.289,.018,.274,(j+k)%3?palette.roof:palette.clay);
   }
  }
  // A flat glazed skylight keeps the basin visible below the walking plane.
  slab(g,.5,.852,.5,.64,.024,.64,0x764a3b);
  part(g,cyl,.5,.887,.5,.203,.059,.203,stone);
- part(g,cyl,.5,.919,.5,.168,.012,.168,0x22bac3,0x095358);
+ part(g,cyl,.5,.919,.5,.168,.012,.168,palette.water,0x072529);
  part(g,cyl,.5,.94,.5,.047,.042,.047,glaze);
- oval(g,.5,.967,.5,.031,.026,.031,0x95efdf);
+ oval(g,.5,.967,.5,.031,.026,.031,0x9fcbbb);
  for(const x of [.226,.774])slab(g,x,.976,.5,.032,.033,.646,timber);
  slab(g,.5,.9,.254,.424,.08,.111,palette.clay);
  for(const x of [.341,.5,.659])plant(g,x,.912,.252,.131);
- const glass=new T.Mesh(box,new T.MeshStandardMaterial({color:0xc1f3eb,transparent:true,opacity:.1,depthWrite:false}));
+ const glass=new T.Mesh(box,new T.MeshStandardMaterial({color:0xb5d5cb,roughness:.42,transparent:true,opacity:.1,depthWrite:false}));
  glass.position.set(.5,.997,.5);glass.scale.set(.64,.006,.64);g.add(glass);
 }
 function windcatcher(g:T.Group){
- const stone=palette.cream,glaze=0x237c79;
- slab(g,0,.063,0,.934,.126,.934,palette.brick);
- slab(g,0,.171,0,.849,.092,.849,stone);
- slab(g,0,.274,0,.706,.118,.706,0xd98a5d);
+ const stone=palette.cream,glaze=palette.jade;
+ plinth(g,.934);
+ slab(g,0,.158,0,.849,.116,.849,stone);
+ slab(g,0,.274,0,.706,.118,.706,palette.clay);
  slab(g,0,.783,0,.604,.951,.604,palette.clay);
  slab(g,0,1.238,0,.745,.103,.745,stone);
  slab(g,0,1.314,0,.691,.054,.691,glaze);
- slab(g,0,1.616,0,.538,.573,.538,0x392b2b);
+ slab(g,0,1.616,0,.538,.573,.538,palette.dark);
  for(let i=0;i<4;i++){
   const face=new T.Group();face.rotation.y=i*Math.PI/2;g.add(face);
-  for(const x of [-.256,.256])slab(face,x,.756,.305,.083,.861,.07,0xe4a576);
+  for(const x of [-.256,.256])slab(face,x,.756,.305,.083,.861,.07,palette.roof);
   for(const sign of [-1,1])slab(face,0,.763,.322,.042,.78,.041,timber).rotation.z=sign*.54;
   slab(face,-.29,1.612,.29,.094,.57,.094,stone);
-  for(const x of [-.085,.085])slab(face,x,1.61,.307,.047,.56,.07,0xda9362);
+  for(const x of [-.085,.085])slab(face,x,1.61,.307,.047,.56,.07,palette.roof);
   for(const y of [1.463,1.598,1.733])slab(face,0,y,.28,.506,.028,.055,timber).rotation.x=.32;
   slab(face,0,1.882,.33,.739,.052,.07,timber);
  }
@@ -417,31 +449,30 @@ function windcatcher(g:T.Group){
  // The sloped glazed hood opens toward local +Z, even in rotated previews.
  slab(g,0,1.992,.211,.572,.081,.128,palette.dark);
  for(const x of [-.311,.311])slab(g,x,1.975,.187,.063,.089,.32,stone).rotation.x=-.16;
- slab(g,0,2.009,.025,.776,.049,.807,0x449e91).rotation.x=-.16;
+ slab(g,0,2.009,.025,.776,.049,.807,palette.turquoise).rotation.x=-.16;
  slab(g,0,2.066,.417,.806,.068,.063,glaze);
 }
 function colonyCenter(g:T.Group){
- const stone=0xf0bb81,glaze=0x287674,ochre=0xe4a145,timber=0x744631;
+ const {cream:stone,jade:glaze,ochre}=palette;
  for(const x of [-.405,.405])for(const z of [-.405,.405]){
   slab(g,x,.46,z,.112,.78,.112,stone);
   slab(g,x,.137,z,.143,.11,.143,palette.roof);
   slab(g,x,.81,z,.143,.092,.143,palette.cream);
  }
- arch(g,palette.cream,0);
+ arch(g);
  // A flush sun mosaic keeps the roof and any path above it at exactly L1.
- slab(g,0,.87,0,.946,.092,.946,glaze);
- slab(g,0,.939,0,.968,.058,.968,stone);
+ coping(g,glaze);
  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
   const color=i===0&&j===0?ochre:i*j===0?glaze:palette.cream;
-  slab(g,i*.298,.984,j*.298,.288,.032,.288,color);
+  slab(g,i*.298,.989,j*.298,.288,.022,.288,color);
  }
  for(const x of [-.315,.315]){
   slab(g,x,.628,.478,.047,.22,.055,timber).rotation.x=.72;
   jar(g,x,.005,.548,.247,x<0?glaze:palette.brick);
   part(g,cyl,x,.15,.548,.089,.027,.089,palette.cream);
  }
- slab(g,0,.705,.527,.81,.053,.229,timber);
- slab(g,0,.758,.523,.84,.059,.26,glaze).rotation.x=.13;
+ slab(g,0,.705,.527,.81,.052,.229,timber);
+ slab(g,0,.758,.523,.84,.052,.26,glaze).rotation.x=.13;
  slab(g,0,.719,.654,.84,.034,.025,ochre);
  slab(g,0,.744,.676,.099,.099,.026,palette.cream).rotation.z=Math.PI/4;
  part(g,cyl,0,.744,.696,.039,.018,.039,ochre).rotation.x=Math.PI/2;
@@ -463,40 +494,40 @@ function model(kind:ModelKind){
   const run=1/TREADS;
   for(let i=0;i<TREADS;i++){
    const h=(i+1)/TREADS,z=.5-(i+.5)*run;
-   slab(g,0,h/2,z,.76,h,run+.003,i%2?0xb5704c:0xc18157);
-   slab(g,0,h-.014,z+.054,.8,.028,.024,0xffd19b);
+   slab(g,0,h/2,z,.76,h,run+.003,i%2?palette.adobe:palette.clay);
+   slab(g,0,h-.014,z+.054,.8,.028,.024,palette.cream);
   }
   // High and low sills deliberately use different finishes.
-  slab(g,0,.013,.471,.8,.026,.057,0xd1a375);
-  slab(g,0,.982,-.47,.85,.036,.059,0x698e7a);
+  slab(g,0,.013,.471,.8,.026,.057,palette.roof);
+  slab(g,0,.982,-.47,.85,.036,.059,palette.teal);
   for(const x of [-.405,.405]){
-   for(let i=0;i<4;i++)slab(g,x,.197+i*.25,.434-i*.25,.045,.245,.045,0x583d32);
-   const rail=slab(g,x,.657,-.003,.048,.051,1.32,0x774a37);rail.rotation.x=.79;
+   for(let i=0;i<4;i++)slab(g,x,.197+i*.25,.434-i*.25,.045,.245,.045,mesquite);
+   const rail=slab(g,x,.657,-.003,.048,.051,1.32,timber);rail.rotation.x=.79;
   }
   return g;
  }
  if(kind==='awning'){
-  struts(g,0x79503f);
-  for(let i=0;i<7;i++)slab(g,.12*(i-3),.735+Math.abs(i-3)*.011,0,.123,.035,.94,i%2?0xd8a66c:0xa3a67c);
+  struts(g,timber);
+  for(let i=0;i<7;i++)slab(g,.12*(i-3),.735+Math.abs(i-3)*.011,0,.123,.035,.94,i%2?palette.roof:0xa3a67c);
   for(const x of [-.431,.431])slab(g,x,.765,0,.024,.08,.965,palette.cream);
-  slab(g,0,.712,.471,.91,.094,.026,0x54796f);
-  for(let i=0;i<5;i++)slab(g,(i-2)*.163,.677,.487,.029,.038,.013,0xf1c48c);
+  slab(g,0,.712,.471,.91,.094,.026,palette.teal);
+  for(let i=0;i<5;i++)slab(g,(i-2)*.163,.677,.487,.029,.038,.013,palette.cream);
   return g;
  }
  if(kind==='rack'){
-  for(const x of [-.36,.36])for(const z of [-.36,.36])slab(g,x,.139,z,.07,.278,.07,0x775042);
-  slab(g,0,.27,0,.87,.064,.83,0xa67751);
+  for(const x of [-.36,.36])for(const z of [-.36,.36])slab(g,x,.139,z,.07,.278,.07,timber);
+  slab(g,0,.27,0,.87,.064,.83,palette.grout);
   return g;
  }
  if(kind==='cistern'){
-  slab(g,0,.045,0,.92,.11,.92,palette.brick);
+  plinth(g,.92);
   part(g,cyl,0,.13,0,.493,.09,.493,palette.grout);
   part(g,cyl,0,.175,0,.36,.02,.36,0x764939);
   // Twelve tangent masonry panels leave a hollow well matching the water disc.
   for(let i=0;i<12;i++){
    const panel=new T.Group();panel.rotation.y=(i+.5)*Math.PI/6;g.add(panel);
-   slab(panel,0,.435,.389,.236,.54,.09,i%2?palette.clay:0xbc704e);
-   slab(panel,0,.62,.435,.244,.088,.03,0x307976);
+   slab(panel,0,.435,.389,.236,.54,.09,i%2?palette.clay:palette.clay);
+   slab(panel,0,.62,.435,.244,.088,.03,palette.teal);
    slab(panel,0,.741,.399,.243,.078,.122,i%3?palette.cream:palette.roof);
    if(i%3===1){
     slab(panel,0,.239,.44,.16,.16,.08,palette.roof);
@@ -511,8 +542,8 @@ function model(kind:ModelKind){
  }
  if(kind==='intake'){
   // Recessed stone trough, with a lower landing on the west side for pots.
-  slab(g,0,.035,0,.94,.095,.94,0x99583f);
-  slab(g,.11,.091,0,.68,.04,.86,0x754838);
+  plinth(g,.94);
+  slab(g,.11,.091,0,.68,.04,.86,mesquite);
   for(const x of [-.185,.405]){
    slab(g,x,.18,0,.09,.20,.86,palette.clay);
    for(let i=-1;i<=1;i++)slab(g,x,.29,i*.28,.105,.055,.272,i?palette.cream:palette.grout);
@@ -524,14 +555,14 @@ function model(kind:ModelKind){
   for(let i=0;i<4;i++)slab(g,-.345,.115,(i-1.5)*.22,.226,.07,.214,i%2?palette.grout:palette.roof);
   // A counterweighted lift pivots over the south (+Z) lip.
   for(const x of [.305,.445]){
-   slab(g,x,.42,.36,.055,.61,.07,0x694432);
-   slab(g,x,.606,.36,.064,.042,.079,palette.teal);
+   slab(g,x,.42,.36,.052,.61,.07,mesquite);
+   slab(g,x,.606,.36,.064,.052,.079,palette.teal);
   }
   part(g,cyl,.375,.69,.36,.037,.25,.037,palette.cream).rotation.z=Math.PI/2;
-  slab(g,.375,.686,.34,.07,.072,1.1,0x895539).rotation.x=-.22;
-  part(g,rock,.375,.57,-.18,.098,.097,.118,0xbb8560);
+  slab(g,.375,.686,.34,.07,.072,1.1,timber).rotation.x=-.22;
+  part(g,rock,.375,.57,-.18,.098,.097,.118,palette.grout);
   // The dipper hangs 13 cm into live water, clear of the exposed bed in drought.
-  part(g,cyl,.375,.335,.85,.016,.93,.016,0xe1ba80);
+  part(g,cyl,.375,.335,.85,.016,.93,.016,palette.cream);
   part(g,cyl,.375,-.24,.85,.105,.22,.105,palette.brick);
   part(g,cyl,.375,-.137,.85,.117,.042,.117,palette.teal);
   part(g,cyl,.375,-.113,.85,.084,.009,.084,palette.dark);
@@ -541,19 +572,19 @@ function model(kind:ModelKind){
  if(kind==='farm')return farmPlot().group;
  if(kind==='orchard')return orchardPlot().group;
  if(kind==='pit'||kind==='brush'){
-  slab(g,0,.035,0,.88,.07,.88,kind==='pit'?0xb5725d:0xac925e);
+  slab(g,0,.035,0,.88,.07,.88,kind==='pit'?palette.adobe:0xac925e);
   for(let i=0;i<6;i++){
    const x=((i*3)%7-3)*.115,z=(i-2.5)*.133;
    if(kind==='pit'){const r=part(g,rock,x,.10,z,.115,.08,.1,i%2?0xbd765c:0xd89071);r.rotation.y=i*.7;}
-   else {const y=.16+(i%3)*.09;slab(g,x,y*.5,z,.036,y,.037,0x8e6743);oval(g,x,y+.11,z,.12,.154,.095,i%2?0x68774e:0x8d915a);}
+   else {const y=.16+(i%3)*.09;slab(g,x,y*.5,z,.036,y,.037,timber);oval(g,x,y+.11,z,.12,.154,.095,i%2?palette.leaf:palette.olive);}
   }
   return g;
  }
  if(kind==='aqueduct'){
   // Twin stepped cradles support the glazed run. Local +Z is downstream.
-  const glaze=0x246764;
+  const glaze=palette.jade;
   for(const z of [-.31,.27]){
-   slab(g,0,.04,z,.69,.08,.19,palette.brick);
+   plinth(g,.69,.19,0,z);
    slab(g,0,.147,z,.44,.15,.13,palette.roof);
    for(const side of [-1,1])slab(g,side*.235,.18,z,.114,.24,.126,palette.clay).rotation.z=-side*.65;
    slab(g,0,.286,z,.77,.068,.174,palette.cream);
@@ -572,7 +603,7 @@ function model(kind:ModelKind){
  if(kind==='pillar'){
   // Fluted sandstone shaft, with stepped shoes and a full-tile bearing plate.
   const course=(y:number,h:number,w:number,c:number)=>slab(g,0,y,0,w,h,w,c);
-  course(.045,.09,.66,palette.brick);
+  plinth(g,.66);
   course(.132,.084,.55,palette.roof);
   course(.204,.06,.45,palette.cream);
   course(.478,.5,.336,palette.clay);
@@ -588,49 +619,61 @@ function model(kind:ModelKind){
   // A shallow stepped arch on each side, clear of the street below.
   for(const side of [-1,1]){
    const x=side*.395;
-   slab(g,x,.906,0,.113,.067,1,0x734733);
+   slab(g,x,.906,0,.113,.067,1,mesquite);
    for(const end of [-1,1]){
     slab(g,x,.847,end*.348,.134,.058,.304,palette.roof);
     slab(g,x,.802,end*.424,.155,.044,.152,palette.clay);
    }
    for(let i=-1;i<=1;i++)slab(g,side*.461,.966,i/3,.078,.068,.326,palette.brick);
   }
-  slab(g,0,.938,0,.88,.064,1,0xa86d4b);
+  slab(g,0,.938,0,.88,.064,1,palette.grout);
   for(let i=0;i<4;i++)slab(g,0,.985,(i-1.5)*.25,.844,.03,.243,i%2?palette.cream:palette.roof);
   return g;
  }
  if(kind==='deck'){
-  for(const x of [-.32,.32])for(const z of [-.32,.32])slab(g,x,.47,z,.14,.94,.14,0xb67a58);
-  for(const z of [-.36,.36])slab(g,0,.84,z,.87,.13,.12,0x936345);
-  slab(g,0,.949,0,.96,.102,.95,0xc48e65);
-  for(let i=0;i<5;i++)slab(g,(i-2)*.184,.994,0,.168,.013,.935,i%2?0xe0ac7a:0xcda174);
+  for(const x of [-.32,.32])for(const z of [-.32,.32])slab(g,x,.47,z,.14,.94,.14,timber);
+  for(const z of [-.36,.36])slab(g,0,.84,z,.87,.13,.12,mesquite);
+  // Batch the canopy separately from the cedar posts for cutaway transparency.
+  slab(g,0,.939,0,.96,.082,.95,mesquite);
+  for(let i=0;i<5;i++)slab(g,(i-2)*.184,.99,0,.168,.02,.935,i%2?wood(0xc59968):wood(0xb48559));
   return g;
  }
  if(kind==='heat'){
-  slab(g,0,.452,0,.87,.90,.84,0xa9573d);
-  for(let y=0;y<5;y++)for(let i=0;i<4;i++)slab(g,(i-1.5)*.205,.105+y*.169,.417,.193,.131,.037,(i+y)%2?0xaa5b40:0xcf875b);
-  slab(g,0,.938,0,.95,.123,.93,0xd9a377);
-  for(const x of [-.26,0,.26])slab(g,x,.962,0,.15,.053,.57,0x9e5139);
+  plinth(g,.93,.91);
+  slab(g,0,.48,0,.87,.78,.84,palette.brick);
+  for(let y=0;y<5;y++)for(let i=0;i<4;i++)slab(g,(i-1.5)*.205,.105+y*.169,.417,.193,.131,.037,(i+y)%2?palette.adobe:palette.clay);
+  coping(g,palette.adobe);
+  slab(g,0,.989,0,.88,.022,.88,palette.roof);
+  for(const x of [-.26,0,.26])slab(g,x,.961,.482,.15,.03,.012,palette.brick);
   return g;
  }
- slab(g,0,.044,0,.92,.088,.92,0x9e644e);
- slab(g,0,.48,0,.779,.82,.779,kind==='nursery'?0xb97753:0xb56f50);bricks(g);
+ plinth(g,.92);
+ slab(g,0,.48,0,.779,.82,.779,palette.adobe);bricks(g);
  if(kind==='colonyCenter'){colonyCenter(g);return g;}
- for(const x of [-.42,.42])for(const z of [-.42,.42])slab(g,x,.503,z,.075,.82,.075,0xd18d63);
+ for(const x of [-.42,.42])for(const z of [-.42,.42])slab(g,x,.503,z,.075,.82,.075,palette.roof);
  if(kind==='study'){surveyStudy(g);return g;}
  if(kind==='glazer'){glazeKiln(g);return g;}
- arch(g,kind==='nursery'?0xf0c696:0xe0aa7f,kind==='kiln'?0x8f2e13:kind==='nursery'?0x27150d:0);
- slab(g,0,.895,0,.93,.084,.93,0xdfa67e);
- slab(g,0,.951,0,.96,.055,.96,kind==='nursery'?0x54746a:kind==='kiln'?0xb96e4d:0xc68d6a);
- for(let i=0;i<3;i++)for(let j=0;j<3;j++)slab(g,(i-1)*.279,.982,(j-1)*.279,.267,.01,.267,kind==='nursery'?[0x769487,0x67887d,0x809b8c][(i+j)%3]:[0xe2a981,0xd1a07f,0xd8a486][(i+j)%3]);
- if(kind==='depot'){
-  slab(g,0,.704,.466,.75,.061,.14,0x72937e);
-  for(const x of [-.27,.27]){slab(g,x,.528,.476,.039,.37,.049,0x6e4934);jar(g,x,.04,.55,.21);}
+ arch(g,kind==='kiln'?0x45190e:0);
+ const nursery=kind==='nursery';
+ coping(g,nursery?palette.teal:kind==='kiln'?palette.brick:palette.grout);
+ for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+  // Keep each workshop identifiable from above without adding roof obstacles.
+  const tone=nursery?((i+j)%2?palette.turquoise:palette.teal):
+   kind==='kiln'?(i===0&&j===0?palette.brick:i*j===0?palette.clay:palette.roof):
+   kind==='depot'&&i===0?palette.teal:(i+j)%2?0xcfaa81:palette.roof;
+  slab(g,i*.298,.989,j*.298,.288,.022,.288,tone);
+ }
+ if(kind==='room'){
+  // Exposed cedar joists echo the timber above the gallery windows.
+  for(const x of [-.31,0,.31])slab(g,x,.78,0,.052,.052,.952,mesquite);
+ } else if(kind==='depot'){
+  slab(g,0,.704,.466,.75,.052,.14,palette.turquoise);
+  for(const x of [-.27,.27]){slab(g,x,.528,.476,.052,.37,.052,mesquite);jar(g,x,.04,.55,.21);}
  } else if(kind==='nursery'){
-  for(let i=0;i<5;i++)slab(g,(i-2)*.13,.644,.463,.132,.082,.022,i%2?0xc5a87d:0x668e80);
-  slab(g,0,.698,.477,.69,.028,.098,0x466b60);jar(g,-.395,.014,.53,.18);plant(g,-.395,.17,.53,.16);
+  for(let i=0;i<5;i++)slab(g,(i-2)*.13,.644,.463,.132,.082,.022,i%2?palette.roof:palette.teal);
+  slab(g,0,.71,.477,.69,.052,.098,palette.jade);jar(g,-.395,.014,.53,.18);plant(g,-.395,.17,.53,.16);
  } else if(kind==='kiln'){
-  for(const x of [-.27,.27]){slab(g,x,.722,.41,.12,.06,.023,0x744437);slab(g,x,.742,.429,.088,.018,.014,0xefad67,0x803415);}
+  for(const x of [-.27,.27]){slab(g,x,.722,.41,.12,.06,.023,mesquite);slab(g,x,.742,.429,.088,.018,.014,0xefad67,0x803415);}
  }
  return g;
 }
@@ -660,9 +703,9 @@ function farmLayer(draw:(g:T.Group,x:number,z:number)=>void){
  batch(g);return g.children[0] as T.Mesh;
 }
 const beds=farmLayer((g,x,z)=>slab(g,x,.081,z,.224,.034,.217,0x59382c));
-const greens=farmLayer((g,x,z)=>oval(g,x,.063,z,.089,.078,.081,0x579044));
+const greens=farmLayer((g,x,z)=>oval(g,x,.063,z,.089,.078,.081,palette.sage));
 const shoots=farmLayer((g,x,z)=>{
- for(const d of [-1,1])oval(g,x+d*.048,.065,z+d*.033,.041,.076,.041,0xa0c95c).rotation.z=-d*.6;
+ for(const d of [-1,1])oval(g,x+d*.048,.065,z+d*.033,.041,.076,.041,palette.olive).rotation.z=-d*.6;
 });
 const dryPlot={soil:mat(0xdfb176),leaves:mat(0x9a7a44),tips:mat(0xc4a062)};
 function farmPlot(){
@@ -683,18 +726,18 @@ function farmPlot(){
 // Each tile gets its own transforms and materials, not its own geometry.
 function orchardLayers(){
  const border=new T.Group(),trees=new T.Group();
- slab(border,0,.035,0,.94,.07,.94,0x996044);
+ slab(border,0,.035,0,.94,.07,.94,palette.grout);
  for(const side of [-1,1])for(let i=-1;i<=1;i++){
-  const tone=i===0?0xe0b084:0xc68d68;
+  const tone=i===0?palette.cream:palette.roof;
   slab(border,i*.298,.093,side*.408,.289,.067,.085,tone);
   slab(border,side*.408,.11,i*.244,.085,.101,.235,tone);
  }
- const leaf=0x55713e,tip=0x91af5c,fig=0xffaf2e;
+ const leaf=palette.leaf,tip=palette.olive,fig=palette.ochre;
  for(const [x,z,size,turn] of [[-.194,-.171,.92,.48],[.193,-.123,1.06,-.38],[-.018,.193,.82,2.3]]){
   const tree=new T.Group();tree.position.set(x,0,z);tree.scale.setScalar(size);tree.rotation.y=turn;trees.add(tree);
-  part(tree,cyl,-.014,.093,0,.048,.201,.044,0x78442c).rotation.z=.18;
-  part(tree,cyl,.014,.242,0,.038,.197,.039,0x78442c).rotation.z=-.51;
-  part(tree,cyl,-.074,.256,-.012,.027,.198,.028,0x935637).rotation.z=.69;
+  part(tree,cyl,-.014,.093,0,.048,.201,.044,mesquite).rotation.z=.18;
+  part(tree,cyl,.014,.242,0,.038,.197,.039,mesquite).rotation.z=-.51;
+  part(tree,cyl,-.074,.256,-.012,.027,.198,.028,timber).rotation.z=.69;
   part(tree,rock,-.076,.365,-.018,.149,.123,.161,leaf);
   part(tree,rock,.084,.406,.022,.156,.135,.164,leaf);
   part(tree,rock,.017,.49,-.019,.165,.127,.151,tip);
@@ -763,13 +806,13 @@ export class Scene{
  selectedAgentId:number|null=null;
  private agentRing=new T.Mesh(new T.RingGeometry(.33,.394,48),new T.MeshBasicMaterial({color:0x42e3cc,transparent:true,opacity:.94,depthWrite:false,toneMapped:false}));
  scene=new T.Scene(); camera=new T.OrthographicCamera(-7,7,4,-4,.1,110); renderer:T.WebGLRenderer;
- sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffe7c9,0x644e61,2.12);
+ sun=new T.DirectionalLight(0xffd3a5,2.4); hemi=new T.HemisphereLight(0xffeed8,0x886353,2.04);
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX,0,CZ); viewWidth=1; viewHeight=1;
  private firstView=true;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:ReturnType<typeof gecko>[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
  overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof farmPlot>}>(); buildingCache=new Map<ModelKind,T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
-  this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.09;
+  this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.02;
   this.renderer.localClippingEnabled=true;
   this.renderer.domElement.setAttribute('aria-label','3D cliffside colony. Select a building tool and click a tile.');host.prepend(this.renderer.domElement);
   this.scene.add(this.terr,this.objects,this.routeOverlay,this.highlights,this.grid,this.zone,this.trailMesh,this.trailGhost,this.ghost,this.shell,this.hemi,this.sun,this.sun.target);
@@ -778,7 +821,7 @@ export class Scene{
   this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);
   Object.assign(this.sun.shadow.camera,{left:-18,right:18,top:18,bottom:-18,near:.1,far:48});
   this.sun.shadow.camera.updateProjectionMatrix();
-  this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
+  this.sun.shadow.radius=1.65;this.sun.shadow.normalBias=.018;this.sun.shadow.bias=-.00025;
   this.land();batch(this.terr);
   // Scenery shares the building palette until batched. Isolate its materials
   // before applying local clipping; keep the terrain's sediment shaders intact.
@@ -844,9 +887,11 @@ export class Scene{
   this.sun.target.position.set(CX,(MIN+MAX+1)/2,CZ);
   this.sun.position.set(s[0],s[1],s[2]).setLength(24).add(this.sun.target.position);
   // Start from the phase palette every time so switching previews never stacks tints.
-  this.sun.intensity=[2.25,2.55,2.7,.55][p];
-  this.sun.color.setHex([0xffc48e,0xffe9cb,0xffbf81,0xa7b7f9][p]);
-  this.hemi.color.setHex(p===3?0xabb6ee:0xffe3c3);this.hemi.intensity=p===3?1.6:2.08;
+  this.sun.intensity=[2.15,2.48,2.36,.62][p];
+  this.sun.color.setHex([0xffcf9f,0xffefd8,0xffbb83,0xa6b9ed][p]);
+  this.hemi.color.setHex(p===3?0xb4c4ee:0xffeed8);
+  this.hemi.groundColor.setHex(p===3?0x62566e:0x886353);
+  this.hemi.intensity=p===3?1.72:2.04;
   const fog=this.scene.fog;
   fog?.color.setHex([0xc69a80,0xd7af89,0xcf9677,0x6b6884][p]);
   if(fog instanceof T.Fog){
@@ -1045,7 +1090,7 @@ export class Scene{
     }
     const items:T.Object3D[]=[];
     if(b.kind==='charburner')items.push(...clampVents(m,true));
-    if(b.kind==='rack')for(let x=0;x<3;x++)for(let z=0;z<3;z++)items.push(slab(m,(x-1)*.26,.333,(z-1)*.235,.19,.072,.15,0xcd8d68));
+    if(b.kind==='rack')for(let x=0;x<3;x++)for(let z=0;z<3;z++)items.push(slab(m,(x-1)*.26,.333,(z-1)*.235,.19,.072,.15,loads.green));
     if(b.kind==='kiln'||b.kind==='glazer')for(let i=0;i<3;i++){
      const hot=b.kind==='glazer'&&i===1;
      items.push(oval(m,(i-1)*.05,.194,.454,.034,.072,.027,hot?0xffe490:0xffae55,hot?0xff8b2e:0xb74814));
@@ -1053,8 +1098,8 @@ export class Scene{
     if(b.kind==='depot')for(let i=0;i<4;i++){
      // Stack supplies beside the Center rather than through the threshold jars.
      const rise=Math.floor(i/2)*.058;
-     items.push(b.fixed?slab(m,.447,.116+rise,(i%2)*.165-.08,.103,.056,.155,0xc86245)
-                       :slab(m,.32+(i%2)*.115,.036+rise,.505,.103,.056,.155,0xc86245));
+     items.push(b.fixed?slab(m,.447,.116+rise,(i%2)*.165-.08,.103,.056,.155,loads.brick)
+                       :slab(m,.32+(i%2)*.115,.036+rise,.505,.103,.056,.155,loads.brick));
     }
     let basin:T.Group|undefined,outlets:Block[]|undefined;
     if(b.kind==='aqueduct'){
@@ -1062,19 +1107,19 @@ export class Scene{
      basin=new T.Group();basin.visible=false;m.add(basin);
      // Scale about the channel bed so the open end shows the full water depth.
      basin.position.y=.41;
-     slab(basin,0,.5,0,.414,1,1,0x2eb4c1,0x073a49).castShadow=false;
+     slab(basin,0,.5,0,.414,1,1,palette.water,0x06252b).castShadow=false;
      for(let i=0;i<3;i++){
-      const glint=slab(basin,(i-1)*.095,1.012,0,.022,.022,.112,0xbcefe2);
+      const glint=slab(basin,(i-1)*.095,1.012,0,.022,.022,.112,0xb4d9cd);
       glint.castShadow=false;items.push(glint);
      }
     }
     if(b.kind==='intake'||b.kind==='cistern'){
      const tank=b.kind==='cistern';
      basin=new T.Group();basin.position.x=tank?0:.11;m.add(basin);
-     part(basin,tank?cyl:box,0,0,0,tank?.359:.502,.012,tank?.359:.662,0x36a4ac,0x07333e).castShadow=false;
-     for(const z of [-.13,.12])slab(basin,0,.008,z,.13,.004,.022,0xa2e4d8).castShadow=false;
+     part(basin,tank?cyl:box,0,0,0,tank?.359:.502,.012,tank?.359:.662,palette.water,0x06252b).castShadow=false;
+     for(const z of [-.13,.12])slab(basin,0,.008,z,.13,.004,.022,0xa3d1c6).castShadow=false;
     }
-    if(b.kind==='cistern')items.push(slab(m,0,.19,.48,.066,1,.006,0x36a4ac,0x07333e));
+    if(b.kind==='cistern')items.push(slab(m,0,.19,.48,.066,1,.006,palette.water,0x06252b));
     if(b.kind==='intake'){
      for(let i=0;i<4;i++){
       const jug=new T.Group();jug.position.set(-.345,.15,(1.5-i)*.22);m.add(jug);
@@ -1467,7 +1512,7 @@ export class Scene{
    }
    const from=walkPoint(this.blocks,p),to=walkPoint(this.blocks,q);if(to.x!==from.x||to.z!==from.z)a.g.rotation.y=Math.atan2(to.x-from.x,to.z-from.z);
    for(let j=0;j<4;j++)a.feet[j].rotation.y=wiggle*(j%2?-.47:.47);
-   a.cargo.visible=!!worker.cargo;if(worker.cargo)a.cargo.material=mat(loads[worker.cargo.good],worker.cargo.good==='glazed'?0x10286c:0);
+   a.cargo.visible=!!worker.cargo;if(worker.cargo)a.cargo.material=mat(loads[worker.cargo.good]);
   }
   this.renderer.render(this.scene,this.camera);this.drawLabels();
  }

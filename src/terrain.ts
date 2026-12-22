@@ -41,12 +41,14 @@ export function groundHeight(x:number,z:number){
  const blend=Math.max(ease(0,2.4,margin),1-ease(.5,2,Math.abs(z-channel(x))));
  return mix(y-.10,scenic,blend);
 }
-const surfaceColor=[0xa88360,0xb58e68,0xc2976d,0xcb9d73,0xc88f63,0xbd8056,0xb2734c].map(n=>new T.Color(n));
+// Freshly cut coping, exposed terraces, and the deeper weathered strata.
+export const sandstone={pale:0xd8ba96,sand:0xc49e77,ochre:0xa8805a};
+const surfaceColor=[sandstone.ochre,0xb18c69,0xb99671,sandstone.sand,0xc09570,0xb98864,0xb47e5c].map(n=>new T.Color(n));
 const riverStone=new T.Color(0x827969);
 /** Each stepped edge has one owner. Wall and cap use the same half-tile corners. */
 export function terraceMesh(){
  const pts:number[]=[],rgb:number[]=[];
- const cap=new T.Color(),tone=new T.Color(),wall=new T.Color(0x9d634a);
+ const cap=new T.Color(),tone=new T.Color(),wall=new T.Color(0x975f49);
  type Vertex=[number,number,number];
  const quad=(a:Vertex,b:Vertex,c:Vertex,d:Vertex,color:T.Color)=>{
   pts.push(...a,...b,...c,...a,...c,...d);
@@ -77,8 +79,8 @@ export function terraceMesh(){
  return mesh;
 }
 
-const sand=new T.Color(0xc69167), rust=new T.Color(0xab6244), pale=new T.Color(0xd4a87b);
-const wash=new T.Color(0xa38b71), dark=new T.Color(0x794b3a);
+const sand=new T.Color(sandstone.sand), rust=new T.Color(0xa96348), pale=new T.Color(sandstone.pale);
+const wash=new T.Color(0x9f886f), dark=new T.Color(0x794b3a);
 
 export function canyonSurface(){
  const geometry=new T.PlaneGeometry(116,105,232,210);
@@ -114,7 +116,7 @@ export function canyonSurface(){
 }
 
 function earthMaterial(){
- const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.98});
+ const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.94});
  // Detail below mesh resolution: horizontal sediment seams on the canyon faces,
  // with subtler mottling on the work surface. Coordinates stay fixed as the camera moves.
  material.onBeforeCompile=shader=>{
@@ -144,7 +146,7 @@ function earthMaterial(){
 /** A narrow, shallow ribbon rather than a flat plane covering the valley. */
 export function canyonStream(){
  const p:number[]=[], rgb:number[]=[], uv:number[]=[], indices:number[]=[];
- const deep=new T.Color(0x347f88), shallow=new T.Color(0x81b7a2), c=new T.Color();
+ const deep=new T.Color(0x3a7981), shallow=new T.Color(0x82b2a1), c=new T.Color();
  const rows=228, across=6;
  for(let i=0;i<=rows;i++){
   const x=(MAP_W-1)/2-57+i*114/rows;
