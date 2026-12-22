@@ -5,6 +5,11 @@ export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
 export const blank=():Stock=>({clay:0,fuel:0,charcoal:0,green:0,brick:0,glazed:0,food:0,water:0});
 export const HOUR=4;
+export const DAY_SECONDS=24*HOUR;
+export const BASE_SIM_RATE=.4; // 1× calm default: 240 real seconds (4.0 min) per 24h game day
+export const SPEED_RATES:Record<number,number>={0:0,1:BASE_SIM_RATE,2:1,4:2.4};
+export const simRateForSpeed=(speed:number)=>SPEED_RATES[speed]??Math.max(0,speed*BASE_SIM_RATE);
+export const realSecondsPerDay=(speed:number)=>{const r=simRateForSpeed(speed);return r>0?DAY_SECONDS/r:Infinity;};
 export const BATCH=4, MAX_POP=18;
 export const INTAKE_CAPACITY=16, INTAKE_START_SUPPLY=12, INTAKE_DRAW=4, INTAKE_REFILL_RATE=.5;
 export const CISTERN_CAPACITY=24, WATER_PER_GECKO_DAY=1;
