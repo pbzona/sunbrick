@@ -4,7 +4,7 @@ import { MAX_POP,AQUEDUCT_CAPACITY,CISTERN_CAPACITY,INTAKE_CAPACITY,activeWeathe
 import { canyonStream, canyonSurface, channel, groundHeight, pebbleMesh, sandstone, terraceMesh } from './terrain';
 import { getMapDef,inBounds,isRiverTile,isStreamBank,landCells,MAX_TERRAIN,WATER_LEVEL } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, SUN_SENSITIVE_KINDS, solarSensorFor, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,GATHER_RANGE,gatherPostTargets,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, SUN_SENSITIVE_KINDS, solarSensorFor, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 // Cover the complete building envelope from every sun direction and orbit.
 const mapRadius=Math.hypot(W,H)/2,shadowRadius=Math.ceil(Math.hypot(mapRadius,(MAX+1-MIN)/2))+2;
@@ -17,7 +17,7 @@ const weatherLight={
  heatwave:{sun:[0xffe9a4,0xf9b496],sky:[0xffda98,0xd5a392],haze:[0xe6ac76,0xffda95,0xffb667,0x9e6259],direct:.48,ambient:-.10},
  sandstorm:{sun:[0xe4a963,0xc89778],sky:[0xe5b37b,0xb59279],haze:[0xbd895e,0xe0b47a,0xcf914f,0x895d47],direct:-.65,ambient:-.12},
 };
-export const height=(kind:Block['kind'])=>(({windcatcher:3.15,windmill:3.1,shaft:.48,mill:.92,pump:1.95,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,orchard:.95,pit:.27,brush:.71,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
+export const height=(kind:Block['kind'])=>(({windcatcher:3.15,windmill:3.1,shaft:.48,mill:.92,pump:1.95,charburner:.78,mirror:.87,intake:.82,aqueduct:.62,cistern:.78,rack:.35,farm:.25,orchard:.95,pit:.27,brush:.71,woodpost:.92,deck:1,awning:.8} as Partial<Record<Block['kind'],number>>)[kind]??blockSize(kind)[1]);
 // Matte earth is the default. Fired glaze, planed timber and worked metal
 // carry their own finish so the same swatch also works on cargo and trim.
 type Finish={color:number;roughness:number;metalness:number};
@@ -141,7 +141,9 @@ function brushGrove(p:Pos){
  // New twigs and leaves grow from the fork, not from the soil.
  const fork=new T.Group();fork.position.set(.017,.302,-.032);crown.position.copy(fork.position).negate();
  fork.add(crown);base.add(fork);group.add(base);
- return {group,update(_wet:boolean,growth:number){fork.scale.setScalar(.15+.85*growth);}};
+ return {group,update(_wet:boolean,growth:number,sway=0){
+  fork.scale.setScalar(.15+.85*growth);fork.rotation.z=sway;
+ }};
 }
 function tiedBrushwood(){
  const g=new T.Group();
@@ -154,6 +156,54 @@ function tiedBrushwood(){
  batch(g);g.position.set(.113,.078,.303);g.rotation.y=-.12;g.visible=false;return g;
 }
 const brushBundle=tiedBrushwood();
+function brushwoodPost(g:T.Group){
+ // A packed apron with a broken sandstone rim. Keep the front clear for stock.
+ part(g,cyl,0,.022,0,.474,.052,.46,0xb98259);
+ for(let i=0;i<11;i++){
+  const a=i*2.4;
+  part(g,rock,.425*Math.sin(a),.036,.419*Math.cos(a),.073,.039,.05,i%3?palette.grout:palette.roof).rotation.y=a;
+ }
+ part(g,twig,-.32,.47,.136,.049,.9,.049,timber);
+ for(const y of [.14,.64,.888])part(g,cyl,-.32,y,.136,.046,.033,.046,straw);
+ // A low, sloping woven shelter, with a dark selvedge at either end.
+ for(const x of [-.305,.304])for(const z of [-.33,.026]){
+  const h=.544-z*.28;
+  slab(g,x,h/2,z,.032,h,.032,mesquite);
+ }
+ for(let i=-4;i<=4;i++){
+  slab(g,i*.081,.51+.003*i*i,-.152,.083,.023,.47,Math.abs(i)===4?palette.jade:i%2?palette.roof:palette.cream).rotation.x=.28;
+ }
+ // Exposed end grain on the chopping block and crossed trestle legs.
+ part(g,cyl,-.164,.137,-.081,.103,.19,.103,timber);
+ part(g,cyl,-.164,.235,-.081,.092,.012,.092,straw);
+ for(const x of [.055,.244])for(const side of [-1,1])branch(g,[x,.04,-.119+side*.101],[x,.287,-.119-side*.04],.024,timber);
+ slab(g,.15,.25,-.119,.34,.049,.057,mesquite);
+ for(const x of [-.056,.247])slab(g,x,.068,.26,.054,.057,.315,timber);
+}
+function postPennant(){
+ const flag=new T.Group();flag.name='pennant';
+ // Give the notched fly a little thickness so it reads from either orbit.
+ const shape=new T.Shape();shape.moveTo(0,0);shape.lineTo(.474,-.02);shape.lineTo(.37,-.113);
+ shape.lineTo(.47,-.214);shape.lineTo(0,-.194);shape.closePath();
+ const cloth=new T.ExtrudeGeometry(shape,{depth:.012,bevelEnabled:false});
+ part(flag,cloth,0,0,-.006,1,1,1,0x218681);
+ slab(flag,.09,-.1,0,.049,.198,.018,palette.ochre);
+ slab(flag,.246,-.104,0,.079,.079,.019,straw).rotation.z=Math.PI/4;
+ batch(flag);cloth.dispose();flag.position.set(-.32,.867,.136);flag.rotation.y=.22;
+ return flag;
+}
+function postFrame(){
+ const g=new T.Group();
+ for(const side of [-1,1]){
+  for(const x of [-.4,.4])slab(g,x,.168,side*.4,.048,.336,.048,timber);
+  for(const sign of [-1,1]){
+   branch(g,[side*.4,.279,sign*.4],[side*.4,.22,0],.014,straw);
+   branch(g,[sign*.4,.279,side*.4],[0,.22,side*.4],.014,straw);
+  }
+ }
+ batch(g);return g;
+}
+const woodpostFrame=postFrame();
 function struts(g:T.Object3D,c:Swatch){for(const x of [-.39,.39])for(const z of [-.38,.38])slab(g,x,.43,z,.052,.86,.052,c);}
 function bricks(g:T.Group){
  for(const z of [-.392,.392])for(let j=0;j<4;j++)for(let i=0;i<4;i++){
@@ -769,6 +819,7 @@ function joinWalls(objects:T.Group,blocks:Block[],floor:number){
 type ModelKind=Exclude<Block['kind'],'farm'|'orchard'|'brush'|'pit'>|'colonyCenter';
 function model(kind:ModelKind){
  const g=new T.Group();
+ if(kind==='woodpost'){brushwoodPost(g);return g;}
  if(kind==='windmill'){windmill(g);return g;}
  if(kind==='shaft'){driveShaft(g);return g;}
  if(kind==='mill'){brickPress(g);return g;}
@@ -1120,6 +1171,12 @@ function orchardPlot(p:Pos){
 }
 const guides={teal:0x58b9a6,mint:0x96dfbc,ochre:0xf0ba61,coral:0xe7795d,stone:0xffe4b9,ink:0x513831};
 const coolingTint=0x559eb5,coolingRim=0x9cd3de;
+// Clones share geometry and materials; only the pulse transform changes.
+const workRing=new T.Group();workRing.visible=false;workRing.position.y=.078;
+for(const [inner,outer,color] of [[.413,.49,0x166967],[.43,.476,0xffda79]]){
+ const band=new T.Mesh(new T.RingGeometry(inner,outer,48),new T.MeshBasicMaterial({color,transparent:true,opacity:.94,depthWrite:false,toneMapped:false}));
+ band.rotation.x=-Math.PI/2;band.renderOrder=inner>.42?5:4;workRing.add(band);
+}
 const guideGeometry=(points:number[])=>new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(points,3));
 function guideLines(group:T.Group,points:number[],color:number,opacity:number){
  if(!points.length)return;
@@ -1386,7 +1443,7 @@ export class Scene{
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX,0,CZ); viewWidth=1; viewHeight=1;
  private firstView=true;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:Gecko[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof farmPlot>;vents?:T.MeshStandardMaterial}>(); buildingCache=new Map<ModelKind,T.Group>();
+ overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof brushGrove>;vents?:T.MeshStandardMaterial;ring?:T.Group;flag?:T.Object3D}>(); buildingCache=new Map<ModelKind,T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.02;
   this.renderer.localClippingEnabled=true;
@@ -1701,7 +1758,7 @@ export class Scene{
   if(this.firstView){this.firstView=false;this.home();}
   for(const b of bs){
    const {group:m,plot}=this.piece(b);
-   if(b.site){
+   if(b.site&&b.kind!=='woodpost'){
     // Build the frame in local coordinates; the parent rotates around the anchor.
     const [w,h,d]=blockSize(b.kind),cx=(w-1)/2,cz=(d-1)/2;
     for(const x of [-.44,w-.56])for(const z of [-.44,d-.56])slab(m,x,h/2,z,.049,h,.049,0x724d38);
@@ -1737,6 +1794,19 @@ export class Scene{
      mesh.material=vents=ventStone.clone();
     }
     const items:T.Object3D[]=[];
+    let ring:T.Group|undefined,flag:T.Object3D|undefined;
+    if(b.kind==='woodpost'||b.kind==='brush'||b.kind==='pit'){
+     ring=workRing.clone();m.add(ring);
+    }
+    if(b.kind==='woodpost'){
+     flag=m.getObjectByName('pennant');
+     for(let i=0;i<8;i++){
+      const bundle=brushBundle.clone();
+      bundle.position.set(.1,.137+.102*Math.floor(i/2),i%2?.338:.185);
+      bundle.scale.set(1.47,1.19,1.23);bundle.rotation.y=i%2?.026:-.032;
+      m.add(bundle);items.push(bundle);
+     }
+    }
     if(b.kind==='brush'){
      const bundle=brushBundle.clone();m.add(bundle);items.push(bundle);
     }
@@ -1787,7 +1857,7 @@ export class Scene{
       jar(jug,0,0,0,.24);part(jug,cyl,0,.155,0,.084,.034,.084,palette.teal);items.push(jug);
      }
     }
-    if(items.length||plot||vents)this.industry.set(key(b),{kind:b.kind,items,basin,outlets,plot,vents});
+    if(items.length||plot||vents||ring)this.industry.set(key(b),{kind:b.kind,items,basin,outlets,plot,vents,ring,flag});
    }
    if(!b.site&&b.y===floor&&(b.kind==='deck'||b.kind==='bridge'||b.kind==='awning')){
     // Leave the supports solid; ghost only the overhead pieces. The shared
@@ -1993,8 +2063,8 @@ export class Scene{
  // Use the same positioned, world-aligned patches for previews and completion.
  private piece(b:Block){
   const {kind,x,y,z}=b;
-  let group:T.Group,plot:ReturnType<typeof farmPlot>|undefined;
-  if(b.site)group=new T.Group();
+  let group:T.Group,plot:ReturnType<typeof brushGrove>|undefined;
+  if(b.site)group=kind==='woodpost'?woodpostFrame.clone():new T.Group();
   else if(kind==='pit')group=claySeam(this.blocks,b);
   else if(kind==='farm'||kind==='orchard'||kind==='brush'){
    plot=kind==='farm'?farmPlot(this.blocks,b):kind==='orchard'?orchardPlot(b):brushGrove(b);
@@ -2017,9 +2087,29 @@ export class Scene{
    for(const r of rotors)source.remove(r);
    batch(source);
    for(const r of rotors)source.add(r);
+   if(kind==='woodpost')source.add(postPennant());
    this.buildingCache.set(kind,source);
   }
   return source;
+ }
+ private gatherGuide(p:Pos){
+  // Exposed edges only, stepped to the terrain and clipped to the map.
+  const edges:number[]=[];
+  for(let x=p.x-GATHER_RANGE;x<=p.x+GATHER_RANGE;x++){
+   const span=GATHER_RANGE-Math.abs(x-p.x);
+   for(let z=p.z-span;z<=p.z+span;z++){
+    if(!inBounds(x,z))continue;
+    const y=elevation(x,z);if(!isVisibleAtCutaway(y,this.level))continue;
+    for(const {dx,dz} of FACINGS){
+     if(inBounds(x+dx,z+dz)&&Math.abs(x+dx-p.x)+Math.abs(z+dz-p.z)<=GATHER_RANGE)continue;
+     const a=x+dx*.49,b=z+dz*.49;
+     edges.push(a-dz*.5,y+.072,b-dx*.5,a+dz*.5,y+.072,b+dx*.5);
+    }
+   }
+  }
+  guideLines(this.ghost,edges,guides.mint,.88);
+  const targets=gatherPostTargets(this.blocks,p).filter(b=>isVisibleAtCutaway(b.y,this.level));
+  tileOverlay(this.ghost,targets,0x54cfac,0xb5ffdb,.34,.95);
  }
  private previewFlow(p:Pos,facing:Facing,valid:boolean){
   const flow=previewAqueductFlow(this.blocks,p,facing);
@@ -2069,6 +2159,7 @@ export class Scene{
    if(owner){
     const color=tool==='remove'?guides.coral:guides.teal;
     footprint(this.ghost,owner,color,true);
+    if(owner.kind==='woodpost')this.gatherGuide(owner);
     if(hasDirectionalEntrance(owner.kind))chevron(this.ghost,entranceTile(owner),orientation(owner),color);
    }
    return;
@@ -2076,6 +2167,7 @@ export class Scene{
   const probe={...p,kind:tool,facing},bounds=blockBounds(probe);
   footprint(this.ghost,probe,valid?guides.stone:guides.coral,!valid);
   if(sun)sunRay(this.ghost,bounds,sun);
+  if(tool==='woodpost')this.gatherGuide(p);
   if(tool==='aqueduct')this.previewFlow(p,facing,valid);
   if(tool==='windcatcher'||tool==='cistern'){
    const cooling=tool==='windcatcher',range=cooling?COOLING_RANGE:IRRIGATION_RANGE;
@@ -2159,9 +2251,24 @@ export class Scene{
    }
   }
   const workers=world.agents;
+  const collecting=new Set<string>();
+  for(const {job} of workers)if(job?.type==='work')collecting.add(job.at);
+  const pulse=.5+.5*Math.sin(this.animationTime*4.8);
   this.stream.visible=isVisibleAtCutaway(WATER_LEVEL,this.level)&&effectiveStreamFlow(world)>0;
   if(moving)this.stream.current.value=t;
   for(const [id,work] of this.industry){const f=world.facilities[id];if(!f)continue;
+   if(work.ring){
+    work.ring.visible=collecting.has(id);
+    if(work.ring.visible)work.ring.scale.setScalar(.9+.1*pulse);
+    if(work.kind==='pit')continue;
+   }
+   if(work.flag){
+    const wind=this.animationTime*3;
+    work.flag.rotation.y=.22+(work.ring?.visible ? .28 : .17)*Math.sin(wind);
+    work.flag.rotation.z=.04*Math.sin(wind*1.7);
+    for(let i=0;i<work.items.length;i++)work.items[i].visible=i<f.stock.fuel;
+    continue;
+   }
    if(work.vents){
     const charge=T.MathUtils.clamp(f.heat/130,0,1);
     // Fade through the final unit before homes start receiving stored heat.
@@ -2169,7 +2276,12 @@ export class Scene{
     work.vents.emissiveIntensity=(.48*radiating+1.65*charge)*(this.phase===3?1:this.phase===2?.48:.22);
     continue;
    }
-   if(work.kind==='brush'){work.items[0].visible=f.stock.fuel>0;work.plot?.update(true,T.MathUtils.clamp(f.growth??1,0,1));continue;}
+   if(work.kind==='brush'){
+    work.items[0].visible=f.stock.fuel>0;
+    const sway=work.ring?.visible ? .096*Math.sin(this.animationTime*9) : 0;
+    work.plot?.update(true,T.MathUtils.clamp(f.growth??1,0,1),sway);
+    continue;
+   }
    if(work.plot){
     work.plot.update((f.moisture??0)>0,T.MathUtils.clamp(f.growth??0,0,1));
     continue;
