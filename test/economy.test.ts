@@ -226,12 +226,12 @@ test('withdrawals only pull from reachable cisterns and ignore isolated tanks',(
  assert.match(cisternSummary(w,w.facilities[id]),/9 \/ 48 water/);
 });
 
-test('reclaiming a cistern with water inside salvages half its mudbricks and drains the water cleanly',()=>{
+test('reclaiming a cistern with water inside salvages half its clay and drains the water cleanly',()=>{
  const w=newWorld(),tank=building(w,'cistern'),id=key(tank),depot=building(w,'depot');
  w.facilities[id].stock.water=15;
- const greenBefore=w.facilities[key(depot)].stock.green;
+ const clayBefore=w.facilities[key(depot)].stock.clay;
  assert.equal(remove(w,tank),'');
- assert.equal(w.facilities[key(depot)].stock.green,greenBefore+2);
+ assert.equal(w.facilities[key(depot)].stock.clay,clayBefore+2);
  assert.equal(w.facilities[key(depot)].stock.water,0);
  assert.equal(waterStored(w),0);
  assert.equal(waterCapacity(w),0);
@@ -482,8 +482,8 @@ test('thirsty gecko interrupts work to drink, deducts exact ration, and resumes 
  // Give gecko 0 an active picked-up brick haul to the construction site, and gecko 1 an active work job at the clay pit.
  const hauler=w.agents[0],worker=w.agents[1],pitId=key(building(w,'pit'));
  hauler.pos={x:7,y:0,z:8};
- hauler.cargo={good:'green',amount:4};
- hauler.job={type:'haul',from:key(building(w,'depot')),to:key(sitePos),good:'green',amount:4,picked:true};
+ hauler.cargo={good:'clay',amount:4};
+ hauler.job={type:'haul',from:key(building(w,'depot')),to:key(sitePos),good:'clay',amount:4,picked:true};
  hauler.needs.thirst=40;
  worker.pos={x:8,y:0,z:8};
  worker.job={type:'work',at:pitId,left:3};
@@ -855,7 +855,7 @@ test('pausing a kiln frees labor for cistern construction without losing reserve
  const w=newWorld(),kiln=building(w,'kiln'),kilnId=key(kiln),depotId=key(building(w,'depot'));
  // Limit to 2 workers so labor is genuinely scarce between kiln work and building a new cistern.
  w.agents=w.agents.slice(0,2);
- w.facilities[depotId].stock.green=8;
+ w.facilities[depotId].stock.clay=8;
  const cisPos={x:12,y:0,z:6};
  assert.equal(addSite(w,cisPos,'cistern',2),'');
  // Give kiln ready materials, assign worker 0 to kiln work and worker 1 carrying 2 brushwood to kiln.
@@ -881,7 +881,7 @@ test('pausing a kiln frees labor for cistern construction without losing reserve
  assert.equal(addSite(w,sitePos,'room',2),'');
  setRoleCap(w,'builder',0);
  w.sites[key(sitePos)].delivered=4;
- w.sites[key(sitePos)].deliveredByGood={green:4};
+ w.sites[key(sitePos)].deliveredByGood={clay:4};
  assert.match(buildingStatus(w,w.blocks.find(b=>key(b)===key(sitePos))!),/idle: builders capped at 0/);
  // Staff cap 0 also explains idle site; operating priority draws scarce labor first.
  const pit=building(w,'pit'),brush=building(w,'brush');
@@ -1091,28 +1091,28 @@ test('staged construction: fresh settlement reaches first kiln with mudbricks, m
  fresh.facilities[depotId].stock.green=0;
  const kilnPos={x:6,y:0,z:3};
  assert.equal(addSite(fresh,kilnPos,'kiln',2),'');
- assert.match(buildingStatus(fresh,fresh.blocks.find(b=>key(b)===key(kilnPos))!),/0\/4 mudbrick/);
+ assert.match(buildingStatus(fresh,fresh.blocks.find(b=>key(b)===key(kilnPos))!),/0\/4 clay/);
  run(fresh,180);
  const builtKiln=fresh.blocks.find(b=>key(b)===key(kilnPos));
- assert.ok(builtKiln&&!builtKiln.site,'fresh settlement built its first kiln from sun-dried mudbricks with zero starting bricks');
+ assert.ok(builtKiln&&!builtKiln.site,'fresh settlement built its first kiln from raw clay with zero starting bricks');
 
  // 2) Multi-good partial delivery, cancellation returning exact per-good stock, and reclaim salvaging half of each material!
  const w=newWorld();
  w.knowledge=40;assert.equal(unlockTech(w,'masonry'),'');assert.equal(unlockTech(w,'ceramics'),'');
- const glzPos={x:12,y:0,z:4}; // Glaze kiln (2×2×2) requires 2 green + 4 brick
+ const glzPos={x:12,y:0,z:4}; // Glaze kiln (2×2×2) requires 2 clay + 4 sunbrick
  const dId=key(building(w,'depot'));
- w.facilities[dId].stock.green=2;
+ w.facilities[dId].stock.clay=2;
  w.facilities[dId].stock.brick=10;
  assert.equal(addSite(w,glzPos,'glazer',2),'');
  const site=w.sites[key(glzPos)];
- // Simulate partial delivery of 1 green + 2 brick, then cancel plan!
- w.facilities[dId].stock.green-=1;w.facilities[dId].stock.brick-=2;
- site.deliveredByGood={green:1,brick:2};site.delivered=3;
- assert.match(buildingStatus(w,w.blocks.find(b=>key(b)===key(glzPos))!),/1\/2 mudbrick · 2\/4 brick/);
- const greenBeforeCancel=stock(w).green,brickBeforeCancel=stock(w).brick;
+ // Simulate partial delivery of 1 clay + 2 sunbrick, then cancel plan!
+ w.facilities[dId].stock.clay-=1;w.facilities[dId].stock.brick-=2;
+ site.deliveredByGood={clay:1,brick:2};site.delivered=3;
+ assert.match(buildingStatus(w,w.blocks.find(b=>key(b)===key(glzPos))!),/1\/2 clay · 2\/4 sunbrick/);
+ const clayBeforeCancel=stock(w).clay,brickBeforeCancel=stock(w).brick;
  assert.equal(remove(w,glzPos),'');
- assert.equal(stock(w).green,greenBeforeCancel+1,'cancelling multi-good plan returns exact mudbricks');
- assert.equal(stock(w).brick,brickBeforeCancel+2,'cancelling multi-good plan returns exact fired bricks');
+ assert.equal(stock(w).clay,clayBeforeCancel+1,'cancelling multi-good plan returns exact clay');
+ assert.equal(stock(w).brick,brickBeforeCancel+2,'cancelling multi-good plan returns exact fired sunbricks');
 
  // 3) Researched Glaze kiln fires glazed ceramics, Nursery uses brick + glazed, and reclaim salvages half of each material!
  assert.equal(unlockTech(w,'nursery_craft'),'');
@@ -1137,18 +1137,18 @@ test('multi-tile hall can be constructed, provides 14 beds, and removes cleanly 
  const w=newWorld();
  const depotId=key(building(w,'depot'));
  w.facilities[depotId].stock.brick=12;
- w.facilities[depotId].stock.green=4;
+ w.facilities[depotId].stock.clay=4;
  // Place a 2x1x2 Terrace hall at (8, 0, 4) facing South (occupies (8,0,4), (9,0,4), (8,1,4), (9,1,4); doorway on paved (8,0,5)!).
  assert.equal(addSite(w,{x:8,y:0,z:4},'hall',2),'');
  run(w,90);
  const hall=w.blocks.find(b=>b.kind==='hall');
  assert.ok(hall&&!hall.site,'2x1x2 Terrace hall constructed cleanly');
- // Removing from its second upper cell (9, 1, 4) removes the entire owner and salvages half of each material (4 brick + 1 green)!
- const brBefore=stock(w).brick,grBefore=stock(w).green;
+ // Removing from its second upper cell (9, 1, 4) removes the entire owner and salvages half of each material (4 sunbrick + 1 clay)!
+ const brBefore=stock(w).brick,clBefore=stock(w).clay;
  assert.equal(remove(w,{x:9,y:1,z:4}),'');
  assert.equal(w.blocks.some(b=>b.kind==='hall'),false);
  assert.equal(stock(w).brick,brBefore+4);
- assert.equal(stock(w).green,grBefore+1);
+ assert.equal(stock(w).clay,clBefore+1);
 });
 
 test('bridge decks can be built outward from a cliff ledge, accept paths and stairs, and preserve access beneath',()=>{
@@ -1740,5 +1740,28 @@ test('economy cannot soft-lock: even at zero clay/mudbrick/brick stock, free dry
  for(let i=0;i<2400;i++)tick(w,.125);
  const kiln=w.blocks.find(b=>b.kind==='kiln');
  assert.ok(kiln&&!kiln.site,'sun kiln builds from sun-dried mudbricks alone');
- assert.ok(stock(w).brick>=1,'kiln fires sunbricks from mudbricks and desert scrub with zero starting materials');
+ assert.ok(stock(w).brick>=1,'kiln fires sunbricks from dry clay and desert scrub with zero starting materials');
+});
+
+test('Brushwood post is free to build, harvests scrub within 7 tiles, and Drying yard route overlays follow paved roads across all doors',()=>{
+ const w=newBlankWorld('canyon-terraces');
+ const scrub=w.blocks.find(b=>b.kind==='brush')!;
+ // 1) Place a FREE Brushwood post 2 tiles beside natural desert scrub and verify it builds and harvests +3 brushwood!
+ const postPos={x:scrub.x+2,y:scrub.y,z:scrub.z};
+ assert.equal(addSite(w,postPos,'woodpost',2),'');
+ setFacilityPriority(w,key(postPos),true);
+ run(w,60);
+ const post=w.blocks.find(b=>b.kind==='woodpost');
+ assert.ok(post&&!post.site,'free Brushwood post builds cleanly');
+ setFacilityPriority(w,key(post),true);
+ run(w,60);
+ assert.ok((w.facilities[key(post)]?.stock.fuel??0)>0||stock(w).fuel>0,'Brushwood post actively harvests nearby desert scrub');
+ // 2) Verify diagnoseWorkplace on a 2×1 Drying yard picks the best/paved perimeter door instead of hardcoding one arbitrary side!
+ const est=newWorld();
+ const rack=building(est,'rack'); // 2×1 at (2..3, 0, 4); paved road runs along South edge (2,0,5)-(3,0,5)
+ const diag=diagnoseWorkplace(est,rack);
+ const outRoute=diag.routes.find(r=>r.kind==='output')!;
+ assert.ok(outRoute&&outRoute.points.length>1);
+ // Output route leaves from the paved South edge (z=5) rather than cutting out of the unpaved West edge (x=1, z=4)!
+ assert.equal(outRoute.points[0].z,5,'Drying yard output route exits via the paved south street instead of an arbitrary side');
 });

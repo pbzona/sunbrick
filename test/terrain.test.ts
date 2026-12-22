@@ -47,7 +47,7 @@ test('a sandstone face blocks low sun on the bench below',()=>{
 test('a stair can be built from above, then mudbricks can reach a building below',()=>{
  const w=newWorld(),stair={x:5,y:-1,z:9},room={x:4,y:-1,z:9};
  const depot=w.blocks.find(b=>b.kind==='depot')!;
- w.facilities[key(depot)].stock.green=24;
+ w.facilities[key(depot)].stock.clay=24;
  assert.ok(!paths(w.blocks).has(key(stair)));
  assert.equal(addSite(w,stair,'stairs',0),'');
  assert.equal(addSite(w,room,'room',2),'');

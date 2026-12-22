@@ -1,7 +1,7 @@
 import { elevation, getMapDef, getMapId, inBounds, isRiverTile, isStreamBank, landCells, MAPS, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, setActiveMap, SURFACE, WATER_LEVEL, W, H, type MapDef, type MapId } from './land';
 export { elevation, getMapDef, getMapId, isRiverTile, isStreamBank, MAPS, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, setActiveMap, SURFACE, WATER_LEVEL, W, H, type MapDef, type MapId } from './land';
-export type Kind='room'|'hall'|'courtyard'|'windcatcher'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'orchard'|'pit'|'brush'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
-export type BuildMaterial='green'|'brick'|'glazed';
+export type Kind='room'|'hall'|'courtyard'|'windcatcher'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'orchard'|'pit'|'brush'|'woodpost'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
+export type BuildMaterial='clay'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
 export type Pos={x:number,y:number,z:number};
@@ -28,15 +28,15 @@ export function landings(p:Pos,facing:Facing=0){
 }
 type MetaEntry={name:string,cost:number,roof:boolean,size?:readonly [number,number],levels?:number,materials:Partial<Record<BuildMaterial,number>>};
 export const META:Record<Kind,MetaEntry>={
- room:{name:'Terrace room',cost:4,roof:true,materials:{green:4}},
- hall:{name:'Terrace hall',cost:10,roof:true,size:[2,1],levels:2,materials:{brick:8,green:2}},
+ room:{name:'Terrace room',cost:4,roof:true,materials:{clay:4}},
+ hall:{name:'Terrace hall',cost:10,roof:true,size:[2,1],levels:2,materials:{clay:2,brick:8}},
  courtyard:{name:'Courtyard villa',cost:12,roof:true,size:[3,3],levels:1,materials:{brick:8,glazed:4}},
  windcatcher:{name:'Windcatcher',cost:5,roof:false,levels:3,materials:{brick:3,glazed:2}},
- stairs:{name:'Stairs',cost:2,roof:false,materials:{green:2}},
- awning:{name:'Shade sail',cost:2,roof:false,materials:{green:2}},
- kiln:{name:'Sun kiln',cost:4,roof:true,size:[2,2],levels:2,materials:{green:4}},
- glazer:{name:'Glaze kiln',cost:6,roof:true,size:[2,2],levels:2,materials:{green:2,brick:4}},
- charburner:{name:'Charcoal clamp',cost:3,roof:false,size:[2,1],materials:{green:3}},
+ stairs:{name:'Stairs',cost:2,roof:false,materials:{clay:2}},
+ awning:{name:'Shade sail',cost:2,roof:false,materials:{clay:2}},
+ kiln:{name:'Sun kiln',cost:4,roof:true,size:[2,2],levels:2,materials:{clay:4}},
+ glazer:{name:'Glaze kiln',cost:6,roof:true,size:[2,2],levels:2,materials:{clay:2,brick:4}},
+ charburner:{name:'Charcoal clamp',cost:3,roof:false,size:[2,1],materials:{clay:3}},
  mirror:{name:'Solar concentrator',cost:6,roof:false,materials:{brick:4,glazed:2}},
  windmill:{name:'Windmill',cost:8,roof:false,size:[2,2],levels:3,materials:{brick:6,glazed:2}},
  shaft:{name:'Drive shaft',cost:1,roof:false,materials:{brick:1}},
@@ -44,19 +44,20 @@ export const META:Record<Kind,MetaEntry>={
  pump:{name:'Water pump',cost:6,roof:false,levels:2,materials:{brick:4,glazed:2}},
  nursery:{name:'Nursery',cost:6,roof:true,size:[2,1],materials:{brick:4,glazed:2}},
  rack:{name:'Drying yard',cost:0,roof:false,size:[2,1],materials:{}},
- depot:{name:'Storehouse',cost:4,roof:true,size:[2,2],materials:{green:4}},
- farm:{name:'Food plot',cost:2,roof:false,materials:{green:2}},
- orchard:{name:'Terraced orchard',cost:4,roof:false,size:[2,2],materials:{green:2,brick:2}},
+ depot:{name:'Storehouse',cost:4,roof:true,size:[2,2],materials:{clay:4}},
+ farm:{name:'Food plot',cost:2,roof:false,materials:{clay:2}},
+ orchard:{name:'Terraced orchard',cost:4,roof:false,size:[2,2],materials:{clay:2,brick:2}},
  pit:{name:'Clay bank',cost:0,roof:false,materials:{}},
  brush:{name:'Desert scrub',cost:0,roof:false,materials:{}},
+ woodpost:{name:'Brushwood post',cost:0,roof:false,materials:{}},
  heat:{name:'Sun wall',cost:3,roof:true,materials:{brick:3}},
- deck:{name:'Terrace deck',cost:2,roof:true,materials:{green:2}},
+ deck:{name:'Terrace deck',cost:2,roof:true,materials:{clay:2}},
  pillar:{name:'Stone pillar',cost:2,roof:true,materials:{brick:2}},
  bridge:{name:'Bridge deck',cost:2,roof:true,materials:{brick:2}},
- intake:{name:'Stream intake',cost:3,roof:false,size:[2,1],materials:{green:3}},
- cistern:{name:'Cistern',cost:4,roof:false,size:[2,2],materials:{green:4}},
+ intake:{name:'Stream intake',cost:3,roof:false,size:[2,1],materials:{clay:3}},
+ cistern:{name:'Cistern',cost:4,roof:false,size:[2,2],materials:{clay:4}},
  aqueduct:{name:'Aqueduct',cost:2,roof:false,materials:{brick:2}},
- study:{name:'Survey study',cost:4,roof:true,size:[2,2],levels:2,materials:{green:4}},
+ study:{name:'Survey study',cost:4,roof:true,size:[2,2],levels:2,materials:{clay:4}},
 };
 export const buildMaterials=(kind:Kind)=>(Object.entries(META[kind].materials) as [BuildMaterial,number][]).filter(([,n])=>n>0);
 export const blockSize=(kind:Kind):[number,number,number]=>{const [w,d]=META[kind].size??[1,1];return [w,META[kind].levels??1,d];};
@@ -117,7 +118,8 @@ export function isRiverFertile(p:Pos){
 }
 export const irrigationSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='cistern'&&baseCells(b).some(c=>Math.abs(c.y-p.y)<=1&&Math.abs(c.x-p.x)+Math.abs(c.z-p.z)<=IRRIGATION_RANGE));
 export const isIrrigatedTile=(bs:Block[],p:Pos,riverFlowing=true)=>(riverFlowing&&isRiverFertile(p))||irrigationSources(bs,p).length>0;
-export const COOLING_RANGE=4;
+export const COOLING_RANGE=4, GATHER_RANGE=7;
+export const gatherPostTargets=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='brush'&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=GATHER_RANGE&&Math.abs(b.y-p.y)<=2);
 export const coolingSources=(bs:Block[],p:Pos)=>bs.filter(b=>!b.site&&b.kind==='windcatcher'&&Math.abs(b.x-p.x)+Math.abs(b.z-p.z)<=COOLING_RANGE&&Math.abs(b.y-p.y)<=2);
 export const isCooledTile=(bs:Block[],p:Pos)=>coolingSources(bs,p).length>0;
 export function homeCoolingLevel(bs:Block[],home:Block):number{
@@ -376,7 +378,7 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
  if(terrainInShade(o,d))return false;
  const self=lookup(bs,p);
  return !bs.some(b=>{
-  if(b.site||(self===b&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','intake','aqueduct','shaft'].includes(b.kind))return false;
+  if(b.site||(self===b&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','woodpost','intake','aqueduct','shaft'].includes(b.kind))return false;
   const {minX,maxX,minY,maxY,minZ,maxZ}=blockBounds(b);
   const low=b.kind==='awning'?minY+.68:minY+.02, high=b.kind==='awning'?minY+.79:maxY, side=b.kind==='awning'?.49:.47;
   return hit(o,d,[minX-side,low,minZ-side],[maxX+side,high,maxZ+side]);
