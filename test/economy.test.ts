@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {homeCoolingLevel,isCooledTile,key,lit,isIrrigatedTile,type Block} from '../src/sim';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
@@ -1630,4 +1630,25 @@ test('builder QoL: drag-row skips invalid tiles cleanly and undo/redo conserves 
  const pathRec={kind:'paths' as const,cells:[{x:7,y:0,z:8},{x:8,y:0,z:8}],erase:false};
  assert.equal(applyRedo(w,pathRec),2);
  assert.equal(applyUndo(w,pathRec),2);
+});
+
+test('colonyWellBeing and blankCanvasMilestones track progression from blank canvas to thriving settlement',()=>{
+ const blankW=newBlankWorld();
+ const wbStart=colonyWellBeing(blankW);
+ assert.equal(wbStart.maxScore,6);
+ assert.equal(wbStart.factors.find(f=>f.id==='shelter')?.active,false);
+ assert.equal(wbStart.factors.find(f=>f.id==='shade')?.active,false);
+ const msStart=blankCanvasMilestones(blankW);
+ assert.equal(msStart.every(m=>!m.done),true,'all 5 first-settlement milestones start unchecked on blank canvas');
+ // On an established settlement with shade and fired bricks, well-being reaches Thriving (6/6) and all milestones complete!
+ const est=newWorld();
+ const awning:Block={x:5,y:0,z:6,kind:'awning'};
+ est.blocks=[...est.blocks,awning];
+ est.facilities[key(awning)]={stock:blank(),drying:0,firing:0,heat:50};
+ est.facilities[key(building(est,'cistern'))].stock.water=12;
+ est.produced=4;
+ const wbFull=colonyWellBeing(est);
+ assert.equal(wbFull.score,6);
+ assert.equal(wbFull.label,'Thriving');
+ assert.equal(blankCanvasMilestones(est).every(m=>m.done),true,'all 5 milestones check off once built');
 });

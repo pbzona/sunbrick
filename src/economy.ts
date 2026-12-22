@@ -1392,6 +1392,38 @@ export const cisternSummary=(w:World,f:Facility)=>{
  const vol=Math.max(0,f.stock.water),d=waterDemandPerDay(w),days=d>0?vol/d:0;
  return `${fmtQty(vol)} / ${CISTERN_CAPACITY} water · ${days.toFixed(1)} days at current demand`;
 };
+export type WellBeingFactor={id:string,label:string,active:boolean,detail:string};
+export function colonyWellBeing(w:World){
+ const n=w.agents.length;
+ const avg=(fn:(a:Agent)=>number)=>n?w.agents.reduce((s,a)=>s+fn(a),0)/n:0;
+ const bs=complete(w);
+ const beds=bs.filter(b=>isHousing(b.kind)&&reach(w,b)).reduce((s,b)=>s+bedsForBlock(b),0);
+ const hasShadeOrCooling=bs.some(b=>reach(w,b)&&(b.kind==='awning'||b.kind==='courtyard'||b.kind==='windcatcher'));
+ const factors:WellBeingFactor[]=[
+  {id:'hydration',label:'Hydration',active:n>0&&waterStored(w,true)>=n&&avg(a=>a.needs.thirst)>=65,detail:waterStored(w,true)>=n?'Drinking water stocked':'Need reachable water'},
+  {id:'food',label:'Food',active:n>0&&stored(w,'food')>=n&&avg(a=>a.needs.hunger)>=65,detail:stored(w,'food')>=n?'Meals available':'Need food production'},
+  {id:'shelter',label:'Shelter',active:n>0&&beds>=n,detail:`${beds} / ${n} beds`},
+  {id:'warmth',label:'Warmth',active:n>0&&avg(a=>a.needs.warmth)>=65,detail:`Avg ${Math.round(avg(a=>a.needs.warmth))}%`},
+  {id:'shade',label:'Shade & cooling',active:hasShadeOrCooling,detail:hasShadeOrCooling?'Shade or cooling built':'Add awning or windcatcher'},
+  {id:'rest',label:'Rest & morale',active:n>0&&avg(a=>a.needs.rest)>=65&&avg(a=>a.needs.happiness)>=70,detail:`Morale ${Math.round(avg(a=>a.needs.happiness))}%`},
+ ];
+ const score=factors.filter(f=>f.active).length,maxScore=factors.length;
+ const label=score>=6?'Thriving':score>=4?'Comfortable':score>=2?'Settling':'Struggling';
+ const avgWorkPct=n?Math.round(avg(a=>a.stage==='hatchling'?1:geckoWorkFactor(a))*100):0;
+ return {score,maxScore,label,avgWorkPct,factors};
+}
+export type Milestone={id:string,label:string,done:boolean};
+export function blankCanvasMilestones(w:World):Milestone[]{
+ const bs=complete(w);
+ const beds=bs.filter(b=>isHousing(b.kind)&&reach(w,b)).reduce((s,b)=>s+bedsForBlock(b),0);
+ return [
+  {id:'water',label:'Connect a river intake & cistern',done:bs.some(b=>b.kind==='intake'&&reach(w,b))&&cisterns(w,true).length>0},
+  {id:'food',label:'Grow irrigated food',done:bs.some(b=>isCrop(b.kind)&&reach(w,b))},
+  {id:'shelter',label:'Build shelter for all settlers',done:w.agents.length>0&&beds>=w.agents.length},
+  {id:'kiln',label:'Fire bricks at a kiln',done:bs.some(b=>b.kind==='kiln'&&reach(w,b))&&w.produced>0},
+  {id:'shade',label:'Add shade or passive cooling',done:bs.some(b=>reach(w,b)&&(b.kind==='awning'||b.kind==='courtyard'||b.kind==='windcatcher'))},
+ ];
+}
 export const buildingStatus=(w:World,b:Block)=>{
  const id=key(b),s=w.sites[id],f=w.facilities[id],n=nav(w),doors=n.door.get(id)??[];
  if(!doors.length){

@@ -3,7 +3,7 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { traceCells,trailCheck } from './trails';
 import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
-import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
+import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
@@ -64,6 +64,7 @@ $('app').innerHTML=`
   <section class="stockbar plate" aria-label="Colony inventory">${(['brick','glazed','food','water','clay','fuel'] as const).map(g=>`<div class="stock ${g}" title="${nameGood[g]} across the colony, excluding goods in transit">${icon(goodIcons[g])}<b id="stock-${g}">0</b><span class="stock-name">${nameGood[g]}</span></div>`).join('')}<div class="stock people" title="Settlers">${icon('people')}<b id="settler-count">6</b><span class="stock-name">Geckos</span></div></section>
   <div class="top-tools plate" role="group" aria-label="Colony tools"><button id="research-toggle" class="square" title="Research and technologies" aria-label="Research and technologies" aria-controls="research-panel" aria-expanded="false">${icon('research')}</button><button id="ledger-toggle" class="square" title="Colony ledger" aria-label="Colony ledger" aria-controls="ledger-panel" aria-expanded="false">${icon('ledger')}</button><button id="menu-toggle" class="square" title="Camera and controls" aria-label="Camera and controls" aria-controls="menu-panel" aria-expanded="false">${icon('menu')}</button></div>
   <div id="build-alert" class="build-alert" role="status" hidden></div>
+  <section id="milestone-card" class="milestone-card plate" aria-label="First settlement milestones" hidden><div class="milestone-head"><span class="kicker">FIRST SETTLEMENT</span><button id="milestone-dismiss" class="square small" type="button" title="Hide checklist" aria-label="Hide checklist">${icon('close')}</button></div><ul id="milestone-list" class="milestone-list"></ul></section>
   <section id="research-panel" class="popover plate research-panel" aria-label="Research and technologies" hidden>
    <div class="popover-head"><div><span class="kicker">RESEARCH</span><h2>Technologies</h2></div><button class="square small" data-close="research" aria-label="Close research panel">${icon('close')}</button></div>
    <p class="research-summary">Staff a <strong>Survey study</strong> to earn knowledge. Survival basics stay unlocked without research.</p>
@@ -73,6 +74,7 @@ $('app').innerHTML=`
   <section id="ledger-panel" class="popover plate ledger-panel" aria-label="Colony ledger" hidden>
    <div class="popover-head"><div><span class="kicker">SETTLEMENT</span><h2>Colony ledger</h2></div><button class="square small" data-close="ledger" aria-label="Close colony ledger">${icon('close')}</button></div><p id="notice"></p>
    <div class="ledger-label">Brickworks <span id="lifetime"></span></div><div id="chain" class="chain"></div>
+   <div class="ledger-label">Well-Being <span id="wellbeing-score"></span></div><ul id="wellbeing-factors" class="wellbeing-factors"></ul>
    <div class="ledger-label">Settlement <span id="housing"></span></div><dl class="metrics"><div><dt>Food in store</dt><dd id="food-days"></dd></div><div><dt>Water in store</dt><dd id="water-store"></dd></div><div><dt><label for="water-reserve">Drinking reserve</label></dt><dd><select id="water-reserve" class="reserve-select" aria-label="Drinking water reserve"><option value="0">None (0)</option><option value="6">6 water</option><option value="12">12 water</option><option value="18">18 water</option><option value="24">24 water</option></select></dd></div><div><dt><label for="shift-hours">Work shift</label></dt><dd><select id="shift-hours" class="reserve-select" aria-label="Daily work shift length"><option value="10">10h · Light</option><option value="14">14h · Standard</option><option value="18">18h · Overtime</option><option value="20">20h · Heavy</option></select></dd></div><div><dt>Backup hearth fuel</dt><dd><button id="cold-fuel-toggle" class="soft-button fuel-toggle" type="button" aria-pressed="false">Off</button></dd></div><div><dt>Warm beds last night</dt><dd id="warmth"></dd></div><div><dt>Construction plans</dt><dd id="plans"></dd></div></dl>
    <div class="ledger-label">Workforce caps <span>Active / Cap</span></div><div id="role-controls" class="role-list"></div>
    <div class="ledger-label">Settlers <span id="morale-avg"></span></div><ul id="gecko-list" class="gecko-list"></ul>
@@ -106,9 +108,9 @@ $('app').innerHTML=`
   </section>
  </div>
 </main>`;
-const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v18',TEMP_UNIT_STORE='sunbrick-temp-unit';
-let tempUnit:TempUnit='C';
-try{if(!test&&localStorage.getItem(TEMP_UNIT_STORE)==='F')tempUnit='F';}catch{/* optional storage */}
+const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v18',TEMP_UNIT_STORE='sunbrick-temp-unit',MILESTONE_STORE='sunbrick-milestones-hidden';
+let tempUnit:TempUnit='C',milestonesDismissed=test;
+try{if(!test&&localStorage.getItem(TEMP_UNIT_STORE)==='F')tempUnit='F';if(!test&&localStorage.getItem(MILESTONE_STORE)==='1')milestonesDismissed=true;}catch{/* optional storage */}
 function toggleTempUnit(){
  tempUnit=tempUnit==='C'?'F':'C';
  if(!test)try{localStorage.setItem(TEMP_UNIT_STORE,tempUnit);}catch{/* optional storage */}
@@ -290,6 +292,17 @@ function updateHUD(){
  fuelBtn.setAttribute('aria-pressed',String(world.coldFuelBackup));
  fuelBtn.textContent=world.coldFuelBackup?'On · burns brushwood':'Off';
  $('warmth').textContent=`${world.warm} of ${world.agents.length} (last night)`;$('plans').textContent=String(Object.keys(world.sites).length);
+ const wb=colonyWellBeing(world);
+ $('wellbeing-score').textContent=`${wb.score} / ${wb.maxScore} · ${wb.label} (${wb.avgWorkPct}% pace)`;
+ const wbRows=wb.factors.map(f=>`<li class="wb-item" data-active="${f.active}"><strong>${f.label}</strong><span>${f.detail}</span></li>`).join('');
+ const wbEl=$('wellbeing-factors');if(wbEl.dataset.content!==wbRows){wbEl.innerHTML=wbRows;wbEl.dataset.content=wbRows;}
+ const ms=blankCanvasMilestones(world),allDone=ms.every(m=>m.done);
+ const msCard=$('milestone-card');
+ msCard.hidden=milestonesDismissed||allDone||isColonyLost(world);
+ if(!msCard.hidden){
+  const msRows=ms.map(m=>`<li data-done="${m.done}"><i></i><span>${m.label}</span></li>`).join('');
+  const msEl=$('milestone-list');if(msEl.dataset.content!==msRows){msEl.innerHTML=msRows;msEl.dataset.content=msRows;}
+ }
  const beds=world.blocks.filter(b=>isHousing(b.kind)&&!b.site&&reach(world,b)).reduce((n,b)=>n+bedsForBlock(b),0);$('housing').textContent=`${world.agents.length} / ${beds} beds`;
  const roleLabels:Record<Role,string>={farmer:'Farmers',gatherer:'Gatherers',kiln:'Kiln & racks',builder:'Builders',hauler:'Haulers'};
  const activeRoles=roleCounts(world);
@@ -553,6 +566,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-close]').forEach(el=>el.oncl
 $('inspect-close').onclick=()=>{selected=null;selectedAgentId=null;followAgent=false;scene?.setSelectedAgent(null);hover=null;placement();updateHUD();};
 $('temp-readout').onclick=toggleTempUnit;
 $('temp-unit-toggle').onclick=toggleTempUnit;
+$('milestone-dismiss').onclick=()=>{milestonesDismissed=true;if(!test)try{localStorage.setItem(MILESTONE_STORE,'1');}catch{/* optional storage */}$('milestone-card').hidden=true;};
 $('labels-toggle').onclick=()=>{showLabels=!showLabels;$('labels-toggle').setAttribute('aria-pressed',String(showLabels));$('labels-toggle').textContent=showLabels?'Hide facility labels':'Show facility labels';rebuildPins();};
 document.querySelectorAll<HTMLButtonElement>('[data-category]').forEach(el=>el.onclick=()=>{
  const next=el.dataset.category as Category;
