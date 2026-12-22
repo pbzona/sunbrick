@@ -4,7 +4,7 @@ import { MAX_POP,AQUEDUCT_CAPACITY,CISTERN_CAPACITY,INTAKE_CAPACITY,activeWeathe
 import { canyonStream, canyonSurface, channel, groundHeight, pebbleMesh, sandstone, terraceMesh } from './terrain';
 import { getMapDef,inBounds,isRiverTile,isStreamBank,landCells,MAX_TERRAIN,WATER_LEVEL } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductDownstream,previewAqueductFlow,GATHER_RANGE,gatherPostTargets,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, SUN_SENSITIVE_KINDS, solarSensorFor, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductConnections,AQUEDUCT_IRRIGATION_RANGE,aqueductDownstream,previewAqueductFlow,GATHER_RANGE,gatherPostTargets,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, SUN_SENSITIVE_KINDS, solarSensorFor, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 // Cover the complete building envelope from every sun direction and orbit.
 const mapRadius=Math.hypot(W,H)/2,shadowRadius=Math.ceil(Math.hypot(mapRadius,(MAX+1-MIN)/2))+2;
@@ -204,6 +204,52 @@ function postFrame(){
  batch(g);return g;
 }
 const woodpostFrame=postFrame();
+// Bake once per kind and doorway state. Clones share geometry and materials,
+// just like completed buildings; only the parent turns around the build anchor.
+const planFrames=new Map<string,T.Group>();
+function planFrame(bs:Block[],b:Block){
+ if(b.kind==='woodpost')return woodpostFrame.clone();
+ const door=hasDirectionalEntrance(b.kind)?entranceTile(b):null;
+ const blocked=door&&!walkable(bs,door),id=`${b.kind}/${blocked}`;
+ const cached=planFrames.get(id);if(cached)return cached.clone();
+ const g=new T.Group(),[w,h,d]=blockSize(b.kind),cx=(w-1)/2,cz=(d-1)/2;
+ const left=-.44,right=w-.56,front=d-.56,rope=0xefbd80;
+ const accent=blocked?0xd96350:0x238c83;
+ function inlay(x:number,z:number,sign=1){
+  slab(g,x,.036,z,.68,.068,.51,palette.cream).castShadow=false;
+  for(const side of [-1,1]){
+   const arm=slab(g,x+side*.124,.079,z,.351,.024,.119,accent,blocked?0x491712:0x073731);
+   arm.rotation.y=sign*side*.65;arm.castShadow=false;
+  }
+ }
+ for(const x of [left,right])for(const z of [left,front])slab(g,x,h/2,z,.049,h,.049,0x724d38);
+ for(let level=1;level<=h;level++){
+  for(const x of [left,right])slab(g,x,level-.07,cz,.03,.03,d-.12,rope);
+  slab(g,cx,level-.07,left,w-.12,.03,.03,rope);
+  if(!door)slab(g,cx,level-.07,front,w-.12,.03,.03,rope);
+ }
+ if(door){
+  // Project the exact approach tile into scaffold space, not the middle
+  // of the facade: even-width buildings have an off-center doorway.
+  const {minX,maxX,minZ,maxZ}=blockBounds(b),{dx,dz}=FACINGS[orientation(b)];
+  const u=door.x-(minX+maxX)/2,v=door.z-(minZ+maxZ)/2;
+  const x=cx+u*dz-v*dx,z=cz+u*dx+v*dz;
+  for(const side of [-1,1]){
+   const post=x+side*.317,end=side<0?left:right;
+   slab(g,post,(h+.13)/2,front,.097,h+.13,.106,timber);
+   for(let level=1;level<=h;level++)slab(g,(post+end)/2,level-.07,front,Math.abs(post-end),.03,.03,rope);
+  }
+  slab(g,x,h+.056,front,.847,.112,.143,timber);
+  slab(g,x,h+.12,front,.41,.024,.145,accent);
+  slab(g,x,.032,front+.082,.56,.064,.413,accent);
+  inlay(x,z-.22);
+ }
+ if(b.kind==='stairs'||b.kind==='aqueduct'||b.kind==='pump'||b.kind==='intake'){
+  // The stair model (and thus its parent rotation) climbs toward local -Z.
+  inlay(cx,b.kind==='intake'?front-.216:cz,b.kind==='stairs'?-1:1);
+ }else for(let i=0;i<3;i++)slab(g,cx-.15+i*.15,.026,cz,.128,.05,.33,0xb78661);
+ batch(g);planFrames.set(id,g);return g.clone();
+}
 function struts(g:T.Object3D,c:Swatch){for(const x of [-.39,.39])for(const z of [-.38,.38])slab(g,x,.43,z,.052,.86,.052,c);}
 function bricks(g:T.Group){
  for(const z of [-.392,.392])for(let j=0;j<4;j++)for(let i=0;i<4;i++){
@@ -916,26 +962,6 @@ function model(kind:ModelKind){
   }
   return g;
  }
- if(kind==='aqueduct'){
-  // Twin stepped cradles support the glazed run. Local +Z is downstream.
-  const glaze=palette.jade;
-  for(const z of [-.31,.27]){
-   plinth(g,.69,.19,0,z);
-   slab(g,0,.147,z,.44,.15,.13,palette.roof);
-   for(const side of [-1,1])slab(g,side*.235,.18,z,.114,.24,.126,palette.clay).rotation.z=-side*.65;
-   slab(g,0,.286,z,.77,.068,.174,palette.cream);
-  }
-  slab(g,0,.352,-.03,.7,.08,.94,palette.brick);
-  slab(g,0,.397,0,.46,.025,1,glaze);
-  for(const side of [-1,1]){
-   slab(g,side*.281,.477,-.03,.131,.195,.94,palette.clay);
-   slab(g,side*.217,.488,-.03,.022,.167,.94,glaze);
-   for(let i=0;i<3;i++)slab(g,side*.285,.591,-.345+i*.314,.152,.058,.304,i===1?palette.roof:palette.cream);
-   slab(g,side*.244,.466,.466,.076,.174,.068,glaze);
-  }
-  slab(g,0,.362,.464,.563,.048,.072,palette.cream);
-  return g;
- }
  if(kind==='pillar'){
   // Fluted sandstone shaft, with stepped shoes and a full-tile bearing plate.
   const course=(y:number,h:number,w:number,c:number)=>slab(g,0,y,0,w,h,w,c);
@@ -1019,6 +1045,73 @@ function batch(root:T.Group){
   if(!geo)continue;
   const o=new T.Mesh(geo,m);o.castShadow=cast;o.receiveShadow=true;root.add(o);
  }
+}
+// World-aligned channels have just 15 possible opening masks. Bake the dry
+// masonry and the independently scaled water once per mask, not per rebuild.
+const channels=new Map<number,{stone:T.Group,water:T.Group}>();
+function channelModel(open:boolean[]){
+ const mask=open.reduce((bits,on,i)=>on?bits|1<<i:bits,0);
+ const cached=channels.get(mask);if(cached)return cached;
+ const g=new T.Group(),water=new T.Group();
+ for(const z of [-.31,.27]){
+  plinth(g,.69,.19,0,z);
+  slab(g,0,.147,z,.44,.15,.13,palette.roof);
+  for(const side of [-1,1])slab(g,side*.235,.18,z,.114,.24,.126,palette.clay).rotation.z=-side*.65;
+  slab(g,0,.286,z,.77,.068,.174,palette.cream);
+ }
+ slab(g,0,.352,0,.7,.08,.7,palette.brick);
+ slab(g,0,.398,0,.42,.024,.42,palette.jade);
+ slab(water,0,.5,0,.42,1,.42,palette.water,0x06252b).castShadow=false;
+ for(const [f,{dx,dz}] of FACINGS.entries()){
+  const edge=pivot(g,0,0,0);edge.rotation.y=Math.atan2(dx,dz);
+  // A square corner post joins the coping of either neighboring wall.
+  slab(edge,.28,.475,.28,.14,.19,.14,palette.clay);
+  slab(edge,.28,.595,.28,.14,.05,.14,palette.cream);
+  if(!open[f]){
+   slab(edge,0,.475,.28,.42,.19,.14,palette.clay);
+   slab(edge,0,.595,.28,.42,.05,.14,palette.roof);
+   continue;
+  }
+  slab(edge,0,.352,.425,.7,.08,.15,palette.brick);
+  slab(edge,0,.398,.355,.42,.024,.29,palette.jade);
+  for(const side of [-1,1]){
+   slab(edge,side*.28,.475,.425,.14,.19,.15,palette.clay);
+   slab(edge,side*.28,.595,.425,.14,.05,.15,palette.cream);
+  }
+  slab(water,dx*.355,.5,dz*.355,dx?.29:.42,1,dz?.29:.42,palette.water,0x06252b).castShadow=false;
+ }
+ batch(g);batch(water);
+ const model={stone:g,water};channels.set(mask,model);return model;
+}
+// The cistern is round and spans two cells: reach over its curved parapet,
+// rather than stopping at the square tile boundary. Local +Z faces the tank.
+function sluiceModel(){
+ const g=new T.Group();
+ slab(g,0,.774,.708,.31,.085,.744,palette.cream);
+ for(const x of [-.134,.134]){
+  slab(g,x,.842,.708,.05,.077,.744,bronze);
+  slab(g,x,.646,.451,.068,.21,.108,palette.roof);
+ }
+ slab(g,0,.778,.339,.355,.097,.056,bronze);
+ batch(g);return g;
+}
+const sluice=sluiceModel();
+type Sluice={ribbon:T.Group,tank:string};
+function aqueductPiece(bs:Block[],b:Block,level:number){
+ const {open,cisternSides}=aqueductConnections(bs,b),model=channelModel(open);
+ const group=model.stone.clone(),sluices:Sluice[]=[];
+ for(const [f,{dx,dz}] of FACINGS.entries())if(cisternSides[f]){
+  const near={x:b.x+dx,y:b.y,z:b.z+dz};
+  const same=lookup(bs,near),tank=same?.kind==='cistern'&&!same.site?same:lookup(bs,{...near,y:b.y+1});
+  if(!tank||!isVisibleAtCutaway(tank.y,level))continue;
+  const rise=tank.y-b.y,edge=pivot(group,0,rise,0);edge.rotation.y=Math.atan2(dx,dz);
+  edge.add(sluice.clone());
+  const ribbon=pivot(edge,0,0,0);
+  slab(ribbon,0,.836,.693,.213,.025,.76,palette.water,0x06252b).castShadow=false;
+  slab(ribbon,0,.626-rise/2,.304,.196,.434+rise,.035,palette.water,0x06252b).castShadow=false;
+  ribbon.visible=false;sluices.push({ribbon,tank:key(tank)});
+ }
+ return {group,water:model.water,open,sluices};
 }
 // Shape the soil in tile space. A shared edge keeps its full cross-section;
 // exposed edges roll down into the sand. Only 16 edge masks per soil type.
@@ -1360,7 +1453,16 @@ function gecko(index:number){
  for(const x of [-.045,.045])slab(pack,x,.044,0,.012,.081,.121,cream);
  return {g,body,spine,head,eyes,lids,scarf,band,cloth,pack,cargo,tail,links,legs:[frontL,frontR,backL,backR],stride:0,walk:0};
 }
-type Gecko=ReturnType<typeof gecko>;
+type Gecko=ReturnType<typeof gecko>&{workerId?:number,prevX?:number,prevZ?:number,from?:Pos,previous?:Pos};
+// Round only level, perpendicular corners. The two halves share a quadratic
+// tangent at the waypoint, including when the simulation advances its route.
+function roundCorner(pt:Pos,before:Pos,corner:Pos,after:Pos,t:number){
+ if(before.y!==corner.y||after.y!==corner.y)return;
+ const dx=before.x-corner.x,dz=before.z-corner.z,ex=after.x-corner.x,ez=after.z-corner.z;
+ if(dx*ex+dz*ez!==0||Math.abs(dx)+Math.abs(dz)!==1||Math.abs(ex)+Math.abs(ez)!==1)return;
+ const inset=(.2-t)**2/.8;
+ pt.x+=(dx+ex)*inset;pt.z+=(dz+ez)*inset;
+}
 // Rigs stay off-scene. Collect matching parts into one draw per shared shape,
 // regardless of population. Capacity includes hidden packs and scarves.
 function geckoBatches(scene:T.Scene,prototype:Gecko){
@@ -1394,7 +1496,16 @@ function poseGecko(a:Gecko,worker:Agent,time:number,dt:number){
  const sleeping=!active&&worker.job?.type==='sleep',working=!active&&worker.job?.type==='work';
  const clock=time+worker.id*1.73,breath=Math.sin(clock*(sleeping?1.7:2.6));
  a.walk=T.MathUtils.damp(a.walk,active?1:0,15,dt);
- a.stride+=dt*a.walk*10;
+ const {x,z}=a.g.position;
+ if(dt>0&&a.prevX!==undefined&&a.prevZ!==undefined){
+  const dx=x-a.prevX,dz=z-a.prevZ;
+  a.stride+=Math.hypot(dx,dz)*9.5;
+  if(dx||dz){
+   const yaw=a.g.rotation.y,diff=Math.atan2(dx,dz)-yaw;
+   a.g.rotation.y=T.MathUtils.damp(yaw,yaw+Math.atan2(Math.sin(diff),Math.cos(diff)),14,dt);
+  }
+ }
+ a.prevX=x;a.prevZ=z;
  const wave=Math.sin(a.stride)*a.walk,bob=Math.sin(a.stride*2)*a.walk;
  const nod=working?.5-.5*Math.cos(clock*5):0;
  a.g.scale.setScalar(young?.65:1);
@@ -1443,7 +1554,7 @@ export class Scene{
  az=-.58; elevation=.66; zoom=.89; target=new T.Vector3(CX,0,CZ); viewWidth=1; viewHeight=1;
  private firstView=true;
  objects=new T.Group(); highlights=new T.Group(); grid=new T.Group(); zone=new T.Group(); trailMesh=new T.Group(); trailGhost=new T.Group(); ghost=new T.Group(); shell=new T.Group(); agents:Gecko[]=[]; settlers=6; blocks:Block[]=[]; terr=new T.Group(); ray=new T.Raycaster();
- overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];plot?:ReturnType<typeof brushGrove>;vents?:T.MeshStandardMaterial;ring?:T.Group;flag?:T.Object3D}>(); buildingCache=new Map<ModelKind,T.Group>();
+ overlay=true; level=SURFACE; phase=2; previewId?:string; zoneId=''; trailId=''; lastTrails?:TrailMap; trailBlocks?:Block[]; trailLevel=-99; industry=new Map<string,{kind:Block['kind'];items:T.Object3D[];basin?:T.Group;outlets?:Block[];sluices?:Sluice[];plot?:ReturnType<typeof brushGrove>;vents?:T.MeshStandardMaterial;ring?:T.Group;flag?:T.Object3D}>(); buildingCache=new Map<ModelKind,T.Group>();
  constructor(public host:HTMLElement,public drawLabels:()=>void){
   this.renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.02;
   this.renderer.localClippingEnabled=true;
@@ -1757,17 +1868,7 @@ export class Scene{
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   if(this.firstView){this.firstView=false;this.home();}
   for(const b of bs){
-   const {group:m,plot}=this.piece(b);
-   if(b.site&&b.kind!=='woodpost'){
-    // Build the frame in local coordinates; the parent rotates around the anchor.
-    const [w,h,d]=blockSize(b.kind),cx=(w-1)/2,cz=(d-1)/2;
-    for(const x of [-.44,w-.56])for(const z of [-.44,d-.56])slab(m,x,h/2,z,.049,h,.049,0x724d38);
-    for(let level=1;level<=h;level++){
-     for(const x of [-.44,w-.56])slab(m,x,level-.07,cz,.03,.03,d-.12,0xefbd80);
-     for(const z of [-.44,d-.56])slab(m,cx,level-.07,z,w-.12,.03,.03,0xefbd80);
-    }
-    for(let i=0;i<3;i++)slab(m,cx-.15+i*.15,.026,cz,.128,.05,.33,0xb78661);
-   }
+   const {group:m,plot,channel}=this.piece(b);
    if(!b.site){
     if(isPowerNode(b.kind)){
      const id=key(b),old=previous.get(id),rotors=m.children.filter(o=>o.userData.spin);
@@ -1831,15 +1932,14 @@ export class Scene{
      items.push(slab(m,(b.fixed?.724:.913)+(i%2)*.169,(b.fixed?.381:.135)+rise,1.288,.16,.066,.183,loads.brick));
     }
     let basin:T.Group|undefined,outlets:Block[]|undefined;
-    if(b.kind==='aqueduct'){
+    if(channel){
      outlets=aqueductDownstream(bs,b);
-     basin=new T.Group();basin.visible=false;m.add(basin);
-     // Scale about the channel bed so the open end shows the full water depth.
+     basin=channel.water.clone();basin.visible=false;m.add(basin);
      basin.position.y=.41;
-     slab(basin,0,.5,0,.414,1,1,palette.water,0x06252b).castShadow=false;
-     for(let i=0;i<3;i++){
-      const glint=slab(basin,(i-1)*.095,1.012,0,.022,.022,.112,0xb4d9cd);
-      glint.castShadow=false;items.push(glint);
+     for(const [f,{dx,dz}] of FACINGS.entries())if(channel.open[f]){
+      const arm=pivot(basin,0,0,0);arm.rotation.y=Math.atan2(dx,dz);
+      const glint=slab(arm,0,1.012,0,.028,.022,.112,0xb4d9cd);
+      glint.userData.out=f===orientation(b);glint.castShadow=false;items.push(glint);
      }
     }
     if(b.kind==='intake'||b.kind==='cistern'){
@@ -1857,7 +1957,7 @@ export class Scene{
       jar(jug,0,0,0,.24);part(jug,cyl,0,.155,0,.084,.034,.084,palette.teal);items.push(jug);
      }
     }
-    if(items.length||plot||vents||ring)this.industry.set(key(b),{kind:b.kind,items,basin,outlets,plot,vents,ring,flag});
+    if(items.length||plot||vents||ring)this.industry.set(key(b),{kind:b.kind,items,basin,outlets,sluices:channel?.sluices,plot,vents,ring,flag});
    }
    if(!b.site&&b.y===floor&&(b.kind==='deck'||b.kind==='bridge'||b.kind==='awning')){
     // Leave the supports solid; ghost only the overhead pieces. The shared
@@ -2064,7 +2164,9 @@ export class Scene{
  private piece(b:Block){
   const {kind,x,y,z}=b;
   let group:T.Group,plot:ReturnType<typeof brushGrove>|undefined;
-  if(b.site)group=kind==='woodpost'?woodpostFrame.clone():new T.Group();
+  const channel=!b.site&&kind==='aqueduct'?aqueductPiece(this.blocks,b,this.level):undefined;
+  if(channel)group=channel.group;
+  else if(b.site)group=planFrame(this.blocks,b);
   else if(kind==='pit')group=claySeam(this.blocks,b);
   else if(kind==='farm'||kind==='orchard'||kind==='brush'){
    plot=kind==='farm'?farmPlot(this.blocks,b):kind==='orchard'?orchardPlot(b):brushGrove(b);
@@ -2074,8 +2176,8 @@ export class Scene{
    if(walled(kind))plaster(group,b);
   }
   group.position.set(x,y,z);
-  if((!plot||kind==='orchard')&&kind!=='pit')group.rotation.y=this.angle(kind,orientation(b));
-  return {group,plot};
+  if(!channel&&(!plot||kind==='orchard')&&kind!=='pit')group.rotation.y=this.angle(kind,orientation(b));
+  return {group,plot,channel};
  }
  private building(kind:ModelKind){
   let source=this.buildingCache.get(kind);
@@ -2145,6 +2247,31 @@ export class Scene{
   const line=new T.LineSegments(new T.BufferGeometry().setFromPoints(lines),new T.LineBasicMaterial({color,transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));
   line.renderOrder=5;this.ghost.add(line);
  }
+ private coverage(probe:Block){
+  const bounds=blockBounds(probe),cooling=probe.kind==='windcatcher';
+  const range=cooling?COOLING_RANGE:probe.kind==='aqueduct'?AQUEDUCT_IRRIGATION_RANGE:IRRIGATION_RANGE;
+  const source:Block[]=[{...probe,site:false}],reach:Pos[]=[];
+  const {tops}=this.surfaces(this.blocks);
+  // Measure reach from the nearest cell of the rotated source, not its anchor.
+  for(let x=bounds.minX-range;x<=bounds.maxX+range;x++){
+   const span=range-Math.max(0,bounds.minX-x,x-bounds.maxX);
+   for(let z=bounds.minZ-span;z<=bounds.maxZ+span;z++){
+    if(!inBounds(x,z)||x>=bounds.minX&&x<=bounds.maxX&&z>=bounds.minZ&&z<=bounds.maxZ)continue;
+    // Evaluate existing homes and crops at their foundations and draw the
+    // wash on top. Unoccupied tiles follow the actual terrace or roof level.
+    const top=tops[z*W+x],y=this.level===SURFACE?top:Math.min(top,this.level+1);
+    const below=lookup(this.blocks,{x,y:y-1,z});
+    const receiver=below&&!below.site&&(cooling?isHousing(below.kind):isCrop(below.kind));
+    const tile={x,y:receiver?below.y:y,z};
+    if(!receiver&&(!isVisibleAtCutaway(y,this.level)||!ground(this.blocks,tile)||isRiverTile(x,z)&&y===elevation(x,z)))continue;
+    if(cooling?isCooledTile(source,tile):isIrrigatedTile(source,tile,false)){
+     reach.push(receiver?{x,y:below.y+height(below.kind),z}:tile);
+    }
+   }
+  }
+  if(cooling)tileOverlay(this.ghost,reach,coolingTint,coolingRim,.28);
+  else tileOverlay(this.ghost,reach);
+ }
  preview(p:Pos|null,tool:Tool,valid:boolean,facing:Facing,status?:{low:boolean,high:boolean}){
   const door=p&&isBuild(tool)&&hasDirectionalEntrance(tool)?entranceTile({...p,kind:tool,facing}):null;
   const doorColor=!door||!walkable(this.blocks,door)?guides.coral:this.lastTrails?.[key(door)]?guides.mint:guides.ochre;
@@ -2160,6 +2287,7 @@ export class Scene{
     const color=tool==='remove'?guides.coral:guides.teal;
     footprint(this.ghost,owner,color,true);
     if(owner.kind==='woodpost')this.gatherGuide(owner);
+    if(owner.kind==='cistern'||owner.kind==='aqueduct')this.coverage(owner);
     if(hasDirectionalEntrance(owner.kind))chevron(this.ghost,entranceTile(owner),orientation(owner),color);
    }
    return;
@@ -2169,30 +2297,7 @@ export class Scene{
   if(sun)sunRay(this.ghost,bounds,sun);
   if(tool==='woodpost')this.gatherGuide(p);
   if(tool==='aqueduct')this.previewFlow(p,facing,valid);
-  if(tool==='windcatcher'||tool==='cistern'){
-   const cooling=tool==='windcatcher',range=cooling?COOLING_RANGE:IRRIGATION_RANGE;
-   const source:Block[]=[probe],reach:Pos[]=[];
-   const {tops}=this.surfaces(this.blocks);
-   // Measure reach from the nearest cell of the rotated source, not its anchor.
-   for(let x=bounds.minX-range;x<=bounds.maxX+range;x++){
-    const span=range-Math.max(0,bounds.minX-x,x-bounds.maxX);
-    for(let z=bounds.minZ-span;z<=bounds.maxZ+span;z++){
-     if(!inBounds(x,z))continue;
-     // Evaluate existing homes and crops at their foundations and draw the
-     // wash on top. Unoccupied tiles follow the actual terrace or roof level.
-     const top=tops[z*W+x],y=this.level===SURFACE?top:Math.min(top,this.level+1);
-     const below=lookup(this.blocks,{x,y:y-1,z});
-     const receiver=below&&!below.site&&(cooling?isHousing(below.kind):isCrop(below.kind));
-     const tile={x,y:receiver?below.y:y,z};
-     if(!receiver&&(!isVisibleAtCutaway(y,this.level)||!ground(this.blocks,tile)||isRiverTile(x,z)&&y===elevation(x,z)))continue;
-     if(cooling?isCooledTile(source,tile):isIrrigatedTile(source,tile,false)){
-      reach.push(receiver?{x,y:below.y+height(below.kind),z}:tile);
-     }
-    }
-   }
-   if(cooling)tileOverlay(this.ghost,reach,coolingTint,coolingRim,.28);
-   else tileOverlay(this.ghost,reach);
-  }
+  if(tool==='windcatcher'||tool==='cistern'||tool==='aqueduct')this.coverage(probe);
   // Clone materials only: the model cache owns geometry, including moving parts.
   const solar=sun&&tool!=='awning';
   const wash=new T.Color(!valid?0xb85443:solar?solarTints[solarTint(this.blocks,probe,this.phase)].fill:0xdac6a5);
@@ -2288,9 +2393,10 @@ export class Scene{
    }
    if(work.basin&&work.outlets){
     const volume=f.stock.water;
-    work.basin.visible=volume>=.08;
+    work.basin.visible=volume>0;
+    for(const {ribbon,tank} of work.sluices??[])ribbon.visible=volume>0||(world.facilities[tank]?.stock.water??0)>0;
     if(!work.basin.visible)continue;
-    work.basin.scale.y=.145*Math.min(1,volume/AQUEDUCT_CAPACITY);
+    work.basin.scale.y=.035+.11*Math.min(1,volume/AQUEDUCT_CAPACITY);
     const flowing=work.outlets.some(dst=>{
      const target=world.facilities[key(dst)];
      if(!target)return false;
@@ -2298,8 +2404,8 @@ export class Scene{
      return target.stock.water<(dst.kind==='cistern'?CISTERN_CAPACITY:AQUEDUCT_CAPACITY);
     });
     work.items.forEach((glint,i)=>{
-     const phase=((flowing?this.stream.current.value*.65:0)+(i+.5)/3)%1;
-     glint.position.z=(phase-.5)*.88;
+     const phase=((flowing?this.animationTime*1.3:0)+(i+.5)/work.items.length)%1;
+     glint.position.z=.04+(glint.userData.out?phase:1-phase)*.42;
      glint.scale.z=.112*Math.sin(phase*Math.PI);
     });
     continue;
@@ -2344,9 +2450,23 @@ export class Scene{
   this.agentRing.visible=false;
   const lift=(cell:Pos)=>this.lastTrails?.[key(cell)] ? .049 : cell.y===elevation(cell.x,cell.z) ? -.012 : 0;
   for(let i=0;i<this.settlers;i++){
-   const worker=workers[i];if(!worker)continue;const a=this.agents[i],p=worker.pos,q=worker.route[0]??p;
-   const active=worker.route.length>0, step=active?Math.min(.999,worker.step+this.walkFraction*1.25):0;
+   const worker=workers[i];if(!worker)continue;
+   const a=this.agents[i],route=worker.route;
+   const rawStep=worker.step+this.walkFraction*(worker.stepRate??2.45);
+   const crossed=rawStep>=1&&!!route[1];
+   const p=crossed?route[0]:worker.pos,q=crossed?route[1]:route[0]??p;
+   const step=route.length?Math.min(.999,crossed?rawStep-1:rawStep):0;
    const pt=sampleWalk(this.blocks,p,q,step);
+   if(a.workerId!==worker.id){
+    a.workerId=worker.id;a.prevX=a.prevZ=undefined;
+    a.from=worker.pos;a.previous=undefined;a.stride=a.walk=0;
+    if(route.length)a.g.rotation.y=Math.atan2(q.x-p.x,q.z-p.z);
+   }
+   if(a.from!==p){a.previous=a.from;a.from=p;}
+   if(!route.length)a.previous=undefined;
+   const next=route[crossed?2:1];
+   if(step>.8&&next)roundCorner(pt,walkPoint(this.blocks,p),walkPoint(this.blocks,q),walkPoint(this.blocks,next),1-step);
+   if(step<.2&&a.previous)roundCorner(pt,walkPoint(this.blocks,a.previous),walkPoint(this.blocks,p),walkPoint(this.blocks,q),step);
    a.g.visible=this.level===SURFACE||pt.y<=this.level+.05;
    a.g.position.set(pt.x,pt.y,pt.z);
    poseGecko(a,worker,this.animationTime,moving?dt:0);
@@ -2361,7 +2481,6 @@ export class Scene{
     const scale=T.MathUtils.clamp(24*(this.camera.top-this.camera.bottom)/this.viewHeight,1,1.8);
     this.agentRing.scale.setScalar(scale*(1+.04*a.walk*Math.sin(this.animationTime*4)));
    }
-   const from=walkPoint(this.blocks,p),to=walkPoint(this.blocks,q);if(to.x!==from.x||to.z!==from.z)a.g.rotation.y=Math.atan2(to.x-from.x,to.z-from.z);
   }
   this.drawGeckos?.(this.agents);
   this.renderer.render(this.scene,this.camera);this.drawLabels();
