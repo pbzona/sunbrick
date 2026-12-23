@@ -565,7 +565,7 @@ export function setDedicatedHaulers(w:World,count:number){
 export const isDedicatedHauler=(w:World,a:Agent)=>w.agents.indexOf(a)>=0&&w.agents.indexOf(a)<w.dedicatedHaulers;
 const primaryDepot=(w:World)=>w.blocks.find(b=>b.kind==='depot'&&b.fixed)!;
 function storeAtCamp(w:World,c:Stock){const s=w.facilities[key(primaryDepot(w))].stock;for(const good of GOODS)s[good]+=c[good];}
-export const DRAGGABLE_BUILD_KINDS=new Set<Kind>(['deck','pillar','bridge','aqueduct','farm','orchard','brush','shaft','awning']);
+export const DRAGGABLE_BUILD_KINDS=new Set<Kind>(['deck','pillar','bridge','aqueduct','farm','brush','shaft','awning']);
 export function traceRow(from:Pos,to:Pos):Pos[]{
  const dx=to.x-from.x,dz=to.z-from.z;
  const useX=Math.abs(dx)>=Math.abs(dz);

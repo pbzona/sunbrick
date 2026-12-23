@@ -61,6 +61,14 @@ export const META:Record<Kind,MetaEntry>={
 };
 export const buildMaterials=(kind:Kind)=>(Object.entries(META[kind].materials) as [BuildMaterial,number][]).filter(([,n])=>n>0);
 export const blockSize=(kind:Kind):[number,number,number]=>{const [w,d]=META[kind].size??[1,1];return [w,META[kind].levels??1,d];};
+export function centeredAnchor(cursor:Pos,kind:Kind,facing:Facing):Pos{
+ const [w,,d]=blockSize(kind);
+ if(w===1&&d===1)return cursor;
+ const [rx,rz]=rotateOffset(w-1,d-1,facing);
+ const spanX=Math.abs(rx),spanZ=Math.abs(rz);
+ const minX=cursor.x-Math.floor(spanX/2),minZ=cursor.z-Math.floor(spanZ/2);
+ return {x:rx<0?minX+spanX:minX,y:cursor.y,z:rz<0?minZ+spanZ:minZ};
+}
 export function baseCells(b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>):Pos[]{
  const [w,,d]=blockSize(b.kind),f=orientation(b),out:Pos[]=[];
  for(let lx=0;lx<w;lx++)for(let lz=0;lz<d;lz++){
@@ -424,8 +432,8 @@ export function solarProfile(bs:Block[],p:Pos,sensor=.82){
 }
 export function autoOrientTool(bs:Block[],p:Pos,tool:Kind,current:Facing):Facing{
  if(tool==='intake'){
-  if(!validation(bs,p,'intake',Infinity,current))return current;
-  for(const f of [0,1,2,3] as Facing[])if(!validation(bs,p,'intake',Infinity,f))return f;
+  if(!validation(bs,centeredAnchor(p,'intake',current),'intake',Infinity,current))return current;
+  for(const f of [0,1,2,3] as Facing[])if(!validation(bs,centeredAnchor(p,'intake',f),'intake',Infinity,f))return f;
   return current;
  }
  if(tool==='stairs'){

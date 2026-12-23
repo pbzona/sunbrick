@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {accessible,allBridgesSupported,aqueductDownstream,autoOrientTool,baseCells,blockBounds,bridgeSpanSupport,entranceTile,ground,lit,lookup,MAX_CANTILEVER,occupiedCells,paths,previewAqueductFlow,report,roofCells,solarProfile,start,validation,links,landings,sampleWalk,turn,orientation,colony,walkable,type Block,type Facing} from '../src/sim';
+import {accessible,allBridgesSupported,aqueductDownstream,autoOrientTool,baseCells,blockBounds,bridgeSpanSupport,centeredAnchor,entranceTile,ground,lit,lookup,MAX_CANTILEVER,occupiedCells,paths,previewAqueductFlow,report,roofCells,solarProfile,start,validation,links,landings,sampleWalk,turn,orientation,colony,walkable,type Block,type Facing} from '../src/sim';
 const west:Block={x:2,y:1,z:3,kind:'room'};
 const stairs:Block={x:2,y:0,z:4,kind:'stairs'};
 const initial=start();
@@ -203,6 +203,31 @@ test('solarProfile reports all three daytime sun phases and autoOrientTool snaps
  assert.equal(autoOrientTool([],{x:6,y:-2,z:12},'intake',0),2);
  // Stairs at eastern cliff foot (40,0,5) auto-snap from South (2) to East (1) climbing onto +1 cliff (41,1,5)!
  assert.equal(autoOrientTool([],{x:40,y:0,z:5},'stairs',2),1);
+});
+
+test('centeredAnchor rotates 2x2, 3x3, and 2x1 buildings about their center instead of swinging around a corner tile',()=>{
+ const cursor={x:14,y:0,z:12};
+ // 2×2 Cistern & Kiln keep the EXACT same 4 footprint tiles and center (14.5, 12.5) across all 4 rotations!
+ for(const kind of ['cistern','kiln','depot','windmill','study','orchard'] as const){
+  for(const f of [0,1,2,3] as Facing[]){
+   const a=centeredAnchor(cursor,kind,f);
+   const bb=blockBounds({...a,kind,facing:f});
+   assert.deepEqual([bb.minX,bb.maxX,bb.minZ,bb.maxZ],[14,15,12,13],`${kind} facing ${f} stays on exact same 2×2 tiles`);
+  }
+ }
+ // 3×3 Courtyard villa stays centered DEAD ON cursor (14,12) -> exact same 9 tiles (13..15 × 11..13) across all 4 rotations!
+ for(const f of [0,1,2,3] as Facing[]){
+  const a=centeredAnchor(cursor,'courtyard',f);
+  const bb=blockBounds({...a,kind:'courtyard',facing:f});
+  assert.deepEqual([bb.minX,bb.maxX,bb.minZ,bb.maxZ],[13,15,11,13],`courtyard facing ${f} rotates dead-center around cursor`);
+ }
+ // 2×1 Terrace hall keeps exact same 2 tiles when flipping N↔S and E↔W, pivoting cleanly on cursor!
+ const hallS=blockBounds({...centeredAnchor(cursor,'hall',2),kind:'hall',facing:2});
+ const hallN=blockBounds({...centeredAnchor(cursor,'hall',0),kind:'hall',facing:0});
+ assert.deepEqual([hallS.minX,hallS.maxX,hallS.minZ,hallS.maxZ],[hallN.minX,hallN.maxX,hallN.minZ,hallN.maxZ]);
+ const hallE=blockBounds({...centeredAnchor(cursor,'hall',1),kind:'hall',facing:1});
+ const hallW=blockBounds({...centeredAnchor(cursor,'hall',3),kind:'hall',facing:3});
+ assert.deepEqual([hallE.minX,hallE.maxX,hallE.minZ,hallE.maxZ],[hallW.minX,hallW.maxX,hallW.minZ,hallW.maxZ]);
 });
 
 test('aqueducts require support, reject uphill flow, and preview gravity flow paths',()=>{
