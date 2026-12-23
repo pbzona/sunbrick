@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,aqueductFacingsForPath,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,visibleTools,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
+import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,aqueductFacingsForPath,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,isSleepingIndoors,sleepingOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,visibleTools,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
 import {homeCoolingLevel,isCooledTile,isNaturalPatch,isRiverFertile,key,lit,isIrrigatedTile,walkable,type Block} from '../src/sim';
 import {DesertAudio} from '../src/audio';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
@@ -62,9 +62,17 @@ test('forecast and cold spell follow the colony clock; a warm wall buffers a hom
  assert.ok(b.facilities[key(home)].heat>a.facilities[key(home)].heat);
 });
 
-test('a pitched roof level plan without stairs is reported as unreachable',()=>{
- const w=newWorld(),home=building(w,'room'),p={...home,y:1};assert.equal(addSite(w,p,'farm',2),'');
- const site=w.blocks.find(b=>key(b)===key(p))!;assert.equal(reach(w,site),false);assert.match(buildingStatus(w,site),/No walking route/);
+test('builders reach 1 level up or down without stairs, while a 2-level-high plan without stairs is reported as unreachable',()=>{
+ const w=newWorld(),home=building(w,'room');
+ // 1 level up (y=1) is reachable to build from y=0 ground (Timberborn ±1 builder reach)!
+ const p1={...home,y:1};assert.equal(addSite(w,p1,'room',2),'');
+ assert.equal(reach(w,w.blocks.find(b=>key(b)===key(p1))!),true,'builders can reach 1 level up from ground');
+ // Complete y=1 room and queue a y=2 site on top of it: 2 levels above ground without stairs IS unreachable!
+ w.blocks=w.blocks.map(b=>key(b)===key(p1)?{...b,site:false}:b);
+ delete w.sites[key(p1)];
+ w.facilities[key(p1)]={stock:blank(),drying:0,firing:0,heat:50};
+ const p2={...home,y:2};assert.equal(addSite(w,p2,'farm',2),'');
+ const site=w.blocks.find(b=>key(b)===key(p2))!;assert.equal(reach(w,site),false);assert.match(buildingStatus(w,site),/No walking route/);
 });
 
 test('cancelling a supplied plan returns its bricks without increasing lifetime production',()=>{
@@ -930,36 +938,36 @@ test('staffed survey study earns knowledge, enforces costs/prerequisites/one-tim
  assert.equal(isToolUnlocked(w,'nursery'),false);
  assert.match(addSite(w,{x:5,y:0,z:6},'nursery',2),/Hatchery Craft/);
  // Insufficient knowledge rejects purchase without spending.
- assert.match(unlockTech(w,'masonry'),/Need 10 knowledge/);
+ assert.match(unlockTech(w,'masonry'),/Need 25 knowledge/);
  assert.equal(w.knowledge,0);
  assert.equal(hasTech(w,'masonry'),false);
- // Add a completed staffed Survey Study and verify workers earn knowledge.
+ // Add a completed staffed Survey Study and verify workers earn knowledge at the slower balanced rate (1 per 9s cycle).
  const study:Block={x:4,y:0,z:5,kind:'study',facing:2};
  w.blocks=[...w.blocks,study];
  w.facilities[key(study)]={stock:blank(),drying:0,firing:0,heat:50,priority:true};
- run(w,25);
- assert.ok(w.knowledge>=5,'staffed study generates knowledge');
+ run(w,30);
+ assert.ok(w.knowledge>=1&&w.knowledge<=5,'staffed study generates knowledge at a balanced pace');
  assert.match(buildingStatus(w,study),/Staffed research/);
  // Prerequisites prevent skipping straight to Hatchery Craft even with enough knowledge.
- w.knowledge=30;
+ w.knowledge=90;
  assert.match(canUnlockTech(w,'nursery_craft'),/Requires Kiln Masonry/);
  assert.match(unlockTech(w,'nursery_craft'),/Requires Kiln Masonry/);
- assert.equal(w.knowledge,30);
- // One-time purchase of Kiln Masonry succeeds and rejects duplicate purchase.
+ assert.equal(w.knowledge,90);
+ // One-time purchase of Kiln Masonry (25) succeeds and rejects duplicate purchase.
  assert.equal(unlockTech(w,'masonry'),'');
- assert.equal(w.knowledge,20);
+ assert.equal(w.knowledge,65);
  assert.equal(hasTech(w,'masonry'),true);
  assert.match(unlockTech(w,'masonry'),/Already unlocked/);
- assert.equal(w.knowledge,20);
- // Now Hatchery Craft can be unlocked, enabling Nursery placement.
+ assert.equal(w.knowledge,65);
+ // Now Hatchery Craft (55) can be unlocked, enabling Nursery placement.
  assert.equal(unlockTech(w,'nursery_craft'),'');
- assert.equal(w.knowledge,5);
+ assert.equal(w.knowledge,10);
  assert.equal(isToolUnlocked(w,'nursery'),true);
  assert.equal(addSite(w,{x:12,y:0,z:4},'nursery',2),'');
  // Save and reload preserves knowledge and unlocked technologies cleanly.
  const reloaded=deserializeWorld(serializeWorld(w));
  assert.ok(reloaded);
- assert.equal(reloaded.knowledge,5);
+ assert.equal(reloaded.knowledge,10);
  assert.equal(hasTech(reloaded,'masonry'),true);
  assert.equal(hasTech(reloaded,'nursery_craft'),true);
  assert.equal(isToolUnlocked(reloaded,'nursery'),true);
@@ -1098,7 +1106,7 @@ test('staged construction: fresh settlement reaches first kiln with mudbricks, m
 
  // 2) Multi-good partial delivery, cancellation returning exact per-good stock, and reclaim salvaging half of each material!
  const w=newWorld();
- w.knowledge=40;assert.equal(unlockTech(w,'masonry'),'');assert.equal(unlockTech(w,'ceramics'),'');
+ w.knowledge=200;assert.equal(unlockTech(w,'masonry'),'');assert.equal(unlockTech(w,'ceramics'),'');
  const glzPos={x:12,y:0,z:4}; // Glaze kiln (2×2×2) requires 2 clay + 4 sunbrick
  const dId=key(building(w,'depot'));
  w.facilities[dId].stock.clay=2;
@@ -1214,18 +1222,23 @@ test('aqueduct gravity flow conserves water across a split, blocked outlet, and 
  assert.ok(w.facilities[key(aqF)].stock.water<2,'exact water deducted from aqueduct channel to irrigate farm');
 });
 
-test('nursery hatching replaces instant newcomers: hatchlings consume supplies, cannot work, mature, age out with stable IDs, and persist on reload',()=>{
+test('colonies hatch naturally into open beds and shaded nurseries accelerate hatching, maturation, and lifecycle persistence',()=>{
  const w=newWorld();
- // Without a shaded nursery (even with spare beds), dawn does NOT spawn instant newcomers.
- const extraRoom:Block={x:4,y:0,z:5,kind:'room',facing:2};
- w.blocks=[...w.blocks,extraRoom];
- w.facilities[key(extraRoom)]={stock:blank(),drying:0,firing:0,heat:60};
+ // Without open beds (6 geckos / 6 beds), dawn does NOT grow population.
  w.facilities[key(building(w,'cistern'))].stock.water=20;
  w.facilities[key(building(w,'depot'))].stock.food=24;
  w.time=6.9*HOUR;
  run(w,2); // cross 07:00 dawn
- assert.equal(w.agents.length,6,'no instant newcomers without a shaded nursery');
- // Add a shaded reachable nursery at (7, 0, 4) facing South (doorway on paved (7,0,5)) shaded by an upper room on kiln (6,1,4)!
+ assert.equal(w.agents.length,6,'no growth when all beds are full');
+ // Add open housing beds: happy, fed, hydrated, warm colony naturally hatches 1 hatchling at Dawn!
+ const extraRoom:Block={x:4,y:0,z:5,kind:'room',facing:2};
+ w.blocks=[...w.blocks,extraRoom];
+ w.facilities[key(extraRoom)]={stock:blank(),drying:0,firing:0,heat:60};
+ w.time=(24+6.9)*HOUR;
+ for(const a of w.agents)a.needs={hunger:90,thirst:90,rest:90,warmth:90,happiness:90};
+ run(w,2);
+ assert.equal(w.agents.length,7,'colony naturally hatches 1 hatchling into open beds when fed, hydrated, warm, and happy');
+ // Add a shaded reachable nursery at (7, 0, 4): next dawn hatches 2 hatchlings (1 natural + 1 shaded nursery bonus)!
  const nur:Block={x:7,y:0,z:4,kind:'nursery',facing:2};
  const shadeTop:Block={x:6,y:1,z:4,kind:'room',facing:2};
  w.blocks=[...w.blocks,nur,shadeTop];
@@ -1233,11 +1246,10 @@ test('nursery hatching replaces instant newcomers: hatchlings consume supplies, 
  w.facilities[key(shadeTop)]={stock:blank(),drying:0,firing:0,heat:50};
  assert.equal(reach(w,nur),true);
  assert.equal(lit(w.blocks,nur,2),false,'nursery is shaded in afternoon');
- // Cross next dawn: 1 hatchling hatches!
- w.time=(24+6.9)*HOUR;
+ w.time=(48+6.9)*HOUR;
  for(const a of w.agents)a.needs={hunger:90,thirst:90,rest:90,warmth:90,happiness:90};
  run(w,2);
- assert.equal(w.agents.length,7,'shaded nursery hatches 1 hatchling when housing, food, water, warmth, and well-being are met');
+ assert.equal(w.agents.length,9,'shaded nursery accelerates dawn hatching (+1 bonus hatchling)');
  const child=w.agents[6];
  assert.equal(child.stage,'hatchling');
  assert.equal(geckoWorkFactor(child),0);
@@ -1270,7 +1282,7 @@ test('charcoal conversion and researched solar concentrator advance kiln fuel wi
  const w=newWorld();
  // Solar concentrator is locked until Solar Optics (requires Kiln Masonry -> Glazed Ceramics -> Solar Optics).
  assert.equal(isToolUnlocked(w,'mirror'),false);
- w.knowledge=50;
+ w.knowledge=200;
  assert.equal(unlockTech(w,'masonry'),'');
  assert.equal(unlockTech(w,'ceramics'),'');
  assert.equal(unlockTech(w,'solar_heat'),'');
@@ -1336,7 +1348,7 @@ test('windmills and connected drive shafts power machinery, detect disconnected 
  // Locked until Wind Mechanics (requires Kiln Masonry + Canal Hydrology).
  assert.equal(isToolUnlocked(w,'windmill'),false);
  assert.equal(isToolUnlocked(w,'mill'),false);
- w.knowledge=60;
+ w.knowledge=200;
  assert.equal(unlockTech(w,'masonry'),'');
  assert.equal(unlockTech(w,'hydrology'),'');
  assert.equal(unlockTech(w,'mechanics'),'');
@@ -1389,7 +1401,7 @@ test('powered pump lifts finite water into a higher aqueduct, stops on dry intak
  w.time=20*HOUR; // dusk: zero evaporation for exact water conservation checks
  // Pump locked until Wind Mechanics.
  assert.equal(isToolUnlocked(w,'pump'),false);
- w.knowledge=60;
+ w.knowledge=200;
  assert.equal(unlockTech(w,'masonry'),'');
  assert.equal(unlockTech(w,'hydrology'),'');
  assert.equal(unlockTech(w,'mechanics'),'');
@@ -1476,7 +1488,7 @@ test('rooftop gardens harvest with stair access, fail when roof access is blocke
  assert.equal(reach(w,roofPlot),false,'removing stairs blocks rooftop garden access');
  // 2) Terraced orchard: locked until Terrace Arboriculture, rejected on roofs, accepted on terrace soil, slower growth & double yield (8 food)!
  assert.equal(isToolUnlocked(w,'orchard'),false);
- w.knowledge=40;
+ w.knowledge=100;
  assert.equal(unlockTech(w,'hydrology'),'');
  assert.equal(unlockTech(w,'orchards'),'');
  assert.equal(isToolUnlocked(w,'orchard'),true);
@@ -1507,7 +1519,7 @@ test('courtyard homes and windcatchers unlock passive cooling, improve heatwave 
  // Locked until Courtyard Architecture (requires Kiln Masonry -> Glazed Ceramics -> Courtyard Architecture).
  assert.equal(isToolUnlocked(w,'courtyard'),false);
  assert.equal(isToolUnlocked(w,'windcatcher'),false);
- w.knowledge=60;
+ w.knowledge=200;
  assert.equal(unlockTech(w,'masonry'),'');
  assert.equal(unlockTech(w,'ceramics'),'');
  assert.equal(unlockTech(w,'passive_cooling'),'');
@@ -1709,7 +1721,7 @@ test('natural resources are walkable soil patches, fertile riverbanks irrigate c
  const fresh=newBlankWorld();
  const works=['rack','kiln','glazer','charburner','mirror','windmill','shaft','mill','depot','study'] as const;
  assert.deepEqual(visibleTools(fresh,works),['rack','kiln','charburner','depot','study']);
- fresh.knowledge=30;
+ fresh.knowledge=100;
  assert.equal(unlockTech(fresh,'masonry'),'');
  assert.equal(unlockTech(fresh,'ceramics'),'');
  assert.ok(visibleTools(fresh,works).includes('glazer'),'unlocking ceramics reveals Glaze kiln in build dock');
@@ -1830,4 +1842,20 @@ test('cisternEvapRate averages sunlight across all 4 cells of a 2x2 cistern and 
  }
  const fullShadedNoon=cisternEvapRate(w,cis,1);
  assert.ok(fullShadedNoon<halfShadedNoon,'covering all 4 cistern cells cuts Noon evaporation further to minimum shaded rate');
+});
+
+test('geckos walk home and enter houses indoors to sleep at night, then emerge at dawn',()=>{
+ const w=newWorld();
+ const home=building(w,'room');
+ w.time=23.5*HOUR; // sleep shift (23:00-07:00)
+ for(const a of w.agents){a.job=undefined;a.cargo=undefined;a.route=[];a.step=0;a.needs={hunger:90,thirst:90,rest:50,warmth:90,happiness:90};}
+ run(w,20);
+ assert.ok(sleepingOccupants(w,key(home))>=1,'housed geckos enter their home indoors to sleep at night');
+ const sleeper=w.agents.find(a=>isSleepingIndoors(w,a))!;
+ assert.ok(sleeper,'isSleepingIndoors identifies geckos inside houses');
+ assert.match(inspectGecko(w,sleeper.id)!.jobLabel,/Sleeping indoors/);
+ // Morning work shift starts at 07:00 -> geckos emerge back outside!
+ w.time=(24+7.5)*HOUR;
+ tick(w,.125);
+ assert.equal(sleepingOccupants(w,key(home)),0,'geckos emerge back outside when morning work begins');
 });

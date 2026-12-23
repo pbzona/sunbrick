@@ -33,18 +33,18 @@ export type Role=typeof ROLES[number];
 export type RoleCaps=Record<Role,number>;
 const defaultRoleCaps=():RoleCaps=>({farmer:MAX_POP,gatherer:MAX_POP,kiln:MAX_POP,builder:MAX_POP,hauler:MAX_POP});
 export type TechId='masonry'|'hydrology'|'orchards'|'ceramics'|'passive_cooling'|'solar_heat'|'nursery_craft'|'mechanics';
-export type TechDef={id:TechId,name:string,cost:number,requires:readonly TechId[],summary:string,unlocks?:readonly Kind[]};
+export type TechDef={id:TechId,name:string,tier:1|2|3,cost:number,requires:readonly TechId[],summary:string,unlocks?:readonly Kind[]};
 export const TECHS:readonly TechDef[]=[
- {id:'masonry',name:'Kiln Masonry',cost:10,requires:[],summary:'Fires kiln batches 20% faster and opens advanced crafts.'},
- {id:'hydrology',name:'Canal Hydrology',cost:10,requires:[],summary:'Cuts daytime cistern evaporation by 25%.'},
- {id:'orchards',name:'Terrace Arboriculture',cost:14,requires:['hydrology'],summary:'Unlocks Terraced orchards on canyon soil: slower growing, double food yield (8 food).',unlocks:['orchard']},
- {id:'ceramics',name:'Glazed Ceramics',cost:12,requires:['masonry'],summary:'Unlocks the Glaze kiln to fire glazed ceramics from bricks and clay.',unlocks:['glazer']},
- {id:'passive_cooling',name:'Courtyard Architecture',cost:16,requires:['ceramics'],summary:'Unlocks 10-bed Courtyard homes and Windcatcher cooling towers for heatwave comfort.',unlocks:['courtyard','windcatcher']},
- {id:'solar_heat',name:'Solar Optics',cost:14,requires:['ceramics'],summary:'Unlocks the Solar concentrator for zero-fuel daytime kiln firing.',unlocks:['mirror']},
- {id:'nursery_craft',name:'Hatchery Craft',cost:15,requires:['masonry'],summary:'Unlocks the Nursery (built with fired brick and glazed ceramic).',unlocks:['nursery']},
- {id:'mechanics',name:'Wind Mechanics',cost:20,requires:['masonry','hydrology'],summary:'Unlocks Windmills, Drive shafts, Brick presses, and powered Water pumps (+12% walking speed).',unlocks:['windmill','shaft','mill','pump']},
+ {id:'masonry',name:'Kiln Masonry',tier:1,cost:25,requires:[],summary:'Fires kiln batches 20% faster and opens advanced masonry crafts.'},
+ {id:'hydrology',name:'Canal Hydrology',tier:1,cost:30,requires:[],summary:'Cuts daytime cistern evaporation by 25% and opens terrace waterworks.'},
+ {id:'ceramics',name:'Glazed Ceramics',tier:2,cost:50,requires:['masonry'],summary:'Unlocks the Glaze kiln to fire glazed tiles from Sunbricks and clay.',unlocks:['glazer']},
+ {id:'nursery_craft',name:'Hatchery Craft',tier:2,cost:55,requires:['masonry'],summary:'Unlocks the shaded Nursery to hatch bonus geckos and double maturation speed.',unlocks:['nursery']},
+ {id:'mechanics',name:'Wind Mechanics',tier:2,cost:70,requires:['masonry','hydrology'],summary:'Unlocks Windmills, Drive shafts, Brick presses, and Water pumps (+12% walking speed).',unlocks:['windmill','shaft','mill','pump']},
+ {id:'orchards',name:'Terrace Arboriculture',tier:2,cost:45,requires:['hydrology'],summary:'Unlocks 2×2 Terraced orchards on canyon soil: slower growing, 12-food yield.',unlocks:['orchard']},
+ {id:'solar_heat',name:'Solar Optics',tier:3,cost:85,requires:['ceramics'],summary:'Unlocks the Solar concentrator for zero-fuel daytime kiln firing.',unlocks:['mirror']},
+ {id:'passive_cooling',name:'Courtyard Architecture',tier:3,cost:90,requires:['ceramics'],summary:'Unlocks 3×3 Courtyard villas (18 beds) and 3-story Windcatchers for heatwave comfort.',unlocks:['courtyard','windcatcher']},
 ] as const;
-export const STUDY_KNOWLEDGE=5;
+export const STUDY_KNOWLEDGE=1;
 export const OFF_PATH_GATHER_RANGE=3, OFF_PATH_CONSTRUCTION_RANGE=4;
 export type Job={type:'haul',from:string,to:string,good:Good,amount:number,picked:boolean}|{type:'work',at:string,left:number}|{type:'drink',at:string}|{type:'eat',at:string}|{type:'socialize',at:string,left:number}|{type:'sleep',at:string};
 export type RoutinePhase='work'|'evening'|'sleep';
@@ -464,18 +464,19 @@ function nav(w:World){
    if(!stair)return true;
    const land=stairEnds(stair);return ownBase.has(key(stair===upper?land.high:land.low));
   });
-  // A descending stair can be supplied and built from the reachable upper
-  // landing without allowing traffic through the unfinished flight.
-  if(b.kind==='stairs'&&b.site){
-   const {high}=stairEnds(b),port=reachable.get(key(high));
-   if(port&&!candidates.some(p=>key(p)===key(port)))candidates.push(port);
-  }
-  // A bridge site can also be supplied and built from an adjacent upper ledge/bridge tile.
-  if(b.kind==='bridge'&&b.site){
-   for(const s of sides(up(b,1))){
-    const port=reachable.get(key(s));
-    if(port&&!candidates.some(p=>key(p)===key(port)))candidates.push(port);
+  // Timberborn-style ±1 level construction reach: builders can deliver materials and build
+  // any site 1 level up or 1 level down from where they stand without needing scaffolding stairs.
+  if(b.site){
+   const seen=new Set(candidates.map(key));
+   const addPort=(p:Pos)=>{
+    const k=key(p),port=reachable.get(k);
+    if(port&&!seen.has(k)){seen.add(k);candidates.push(port);}
+   };
+   for(const p of [...adjacentPerimeter(b),...baseCells(b)]){
+    addPort(up(p,-1)); // build 1 level UP from ground/roof below
+    addPort(up(p,1));  // build 1 level DOWN from cliff ledge/roof above
    }
+   if(b.kind==='stairs')addPort(stairEnds(b).high);
   }
   door.set(key(b),candidates);
  }
@@ -768,7 +769,7 @@ function releaseFacilityWorkers(w:World,id:string){
   if(a.job?.type==='work'&&a.job.at===id){a.job=undefined;a.route=[];a.step=0;}
  }
 }
-const jobTime=(b:Block)=>b.site?2.6:b.kind==='study'?4.5:b.kind==='woodpost'?2.8:b.kind==='brush'?3.6:b.kind==='farm'?5:b.kind==='pit'?3.4:b.kind==='intake'?3.2:2.2;
+const jobTime=(b:Block)=>b.site?2.6:b.kind==='study'?9:b.kind==='woodpost'?2.8:b.kind==='brush'?3.6:b.kind==='farm'?5:b.kind==='pit'?3.4:b.kind==='intake'?3.2:2.2;
 const MAX_CARRY:Stock={clay:4,green:4,fuel:2,charcoal:2,brick:4,glazed:2,food:4,water:4};
 const sourceFor:Record<Good,Block['kind'][]>= {clay:['pit'],fuel:['woodpost','brush'],charcoal:['charburner'],green:['rack','mill'],brick:['kiln'],glazed:['glazer'],food:['farm','orchard'],water:['intake']};
 function assignRoutine(w:World,a:Agent,n:Nav,mode:'evening'|'sleep'){
@@ -1111,10 +1112,11 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel
  let warmCount=0,hungryCount=0;
  const survivors:Agent[]=[];
  const fallen:{name:string,cause:ShortageCause}[]=[];
+ const hasShadedNursery=bs.some(b=>b.kind==='nursery'&&reach(w,b)&&!lit(w.blocks,b,2));
  for(const a of w.agents){
-  // Age progression: hatchlings mature into working adults, adults age into elders and eventually pass of old age.
+  // Age progression: hatchlings mature into working adults (2× faster with a shaded nursery), adults age into elders and eventually pass of old age.
   const wasStage=a.stage;
-  a.ageDays+=dt/(24*HOUR);
+  a.ageDays+=(a.stage==='hatchling'&&hasShadedNursery?2:1)*dt/(24*HOUR);
   a.stage=lifeStageForAge(a.ageDays);
   if(wasStage==='hatchling'&&a.stage==='adult'){
    a.job=undefined;
@@ -1197,6 +1199,16 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel
  if(!sun)w.warm=Math.min(w.agents.length,warmCount);
  w.cold=Math.max(0,w.agents.length-warmCount);
 }
+export function isSleepingIndoors(w:World,a:Agent):boolean{
+ if(a.job?.type!=='sleep'||a.route.length>0||!a.homeKey)return false;
+ const home=nav(w).byKey.get(a.homeKey);
+ return !!home&&!home.site&&isHousing(home.kind)&&a.job.at===a.homeKey;
+}
+export function sleepingOccupants(w:World,homeKey:string):number{
+ let n=0;
+ for(const a of w.agents)if(a.homeKey===homeKey&&isSleepingIndoors(w,a))n++;
+ return n;
+}
 function dawn(w:World){
  const hungryCount=w.agents.filter(a=>a.needs.hunger<40).length;
  const thirstyCount=w.agents.filter(a=>a.needs.thirst<40).length;
@@ -1204,20 +1216,27 @@ function dawn(w:World){
  const avgHappy=w.agents.length?w.agents.reduce((n,a)=>n+a.needs.happiness,0)/w.agents.length:0;
  w.hungry=hungryCount>0;
  w.cold=coldCount;
- const beds=complete(w).filter(b=>isHousing(b.kind)&&reach(w,b)).reduce((n,b)=>n+bedsForBlock(b),0);
+ const homes=complete(w).filter(b=>isHousing(b.kind)&&reach(w,b));
+ const beds=homes.reduce((n,b)=>n+bedsForBlock(b),0);
  const nurseries=complete(w).filter(b=>b.kind==='nursery'&&reach(w,b)&&!lit(w.blocks,b,2));
- if(!w.hungry&&thirstyCount===0&&w.cold===0&&avgHappy>=70&&nurseries.length>0&&beds>w.agents.length&&w.agents.length<MAX_POP&&stored(w,'food')>=w.agents.length&&waterStored(w,true)>=w.agents.length){
-  const count=Math.min(nurseries.length,beds-w.agents.length,MAX_POP-w.agents.length);
+ const adults=w.agents.filter(a=>a.stage!=='hatchling').length;
+ // Natural home hatching (1/dawn) when housed, fed, hydrated, warm & happy; shaded nurseries add +1 bonus hatchling each!
+ if(!w.hungry&&thirstyCount===0&&w.cold===0&&avgHappy>=62&&adults>=2&&beds>w.agents.length&&w.agents.length<MAX_POP&&stored(w,'food')>=w.agents.length&&waterStored(w,true)>=w.agents.length){
+  const cap=1+nurseries.length;
+  const count=Math.min(cap,beds-w.agents.length,MAX_POP-w.agents.length);
   const hatched:string[]=[];
+  const spawnSites=nurseries.length?[...nurseries,...homes]:homes;
   for(let i=0;i<count;i++){
-   const nursery=nurseries[i%nurseries.length];
-   const spawn=nav(w).door.get(key(nursery))?.[0]??camp;
+   const site=spawnSites[i%spawnSites.length];
+   const spawn=nav(w).door.get(key(site))?.[0]??hubTile(w.blocks);
    const child=createAgent(w.nextAgentId++,spawn,0);
    w.agents.push(child);
    hatched.push(child.name);
   }
   assignHomes(w);
-  w.notice=`${hatched.length===1?`${hatched[0]} hatched`:`${hatched.join(' and ')} hatched`} in the shaded nursery!`;
+  w.notice=nurseries.length
+   ?`${hatched.length===1?`${hatched[0]} hatched`:`${hatched.join(' and ')} hatched`} (${nurseries.length} shaded ${nurseries.length===1?'nursery':'nurseries'} boosting growth)!`
+   :`${hatched[0]} hatched in your growing settlement!`;
  }
  else if(drinkingWaterWarning(w))w.notice=drinkingWaterWarning(w);
  else if(w.hungry)w.notice=`${hungryCount===1?'A gecko is':`${hungryCount} geckos are`} hungry. Add food plots or connect storehouse routes.`;
@@ -1634,7 +1653,7 @@ export function inspectGecko(w:World,agentId:number):GeckoInspection|null{
   }else if(j.type==='drink'){destKey=j.at;jobLabel='Seeking drinking water';}
   else if(j.type==='eat'){destKey=j.at;jobLabel='Going to eat';}
   else if(j.type==='socialize'){destKey=j.at;jobLabel='Socializing';}
-  else if(j.type==='sleep'){destKey=j.at;jobLabel='Sleeping at home';}
+  else if(j.type==='sleep'){destKey=j.at;jobLabel=isSleepingIndoors(w,a)?'Sleeping indoors':'Heading home to sleep';}
  }
  const destBlock=destKey?n.byKey.get(destKey):undefined;
  const destinationPos=destBlock?{x:destBlock.x,y:destBlock.y,z:destBlock.z}:null;

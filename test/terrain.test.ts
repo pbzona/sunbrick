@@ -52,7 +52,7 @@ test('a stair can be built from above, then mudbricks can reach a building below
  assert.equal(addSite(w,stair,'stairs',0),'');
  assert.equal(addSite(w,room,'room',2),'');
  assert.equal(reach(w,w.blocks.find(b=>key(b)===key(stair))!),true);
- assert.equal(reach(w,w.blocks.find(b=>key(b)===key(room))!),false);
+ assert.equal(reach(w,w.blocks.find(b=>key(b)===key(room))!),true,'builders can also reach 1 level down from the upper ledge without stairs first');
  for(let i=0;i<1350;i++)tick(w,.125);
  const completed=(p:typeof stair)=>w.blocks.some(b=>key(b)===key(p)&&!b.site);
  assert.ok(completed(stair));assert.ok(completed(room));
