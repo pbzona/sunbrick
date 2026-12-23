@@ -230,6 +230,20 @@ test('centeredAnchor rotates 2x2, 3x3, and 2x1 buildings about their center inst
  assert.deepEqual([hallE.minX,hallE.maxX,hallE.minZ,hallE.maxZ],[hallW.minX,hallW.maxX,hallW.minZ,hallW.maxZ]);
 });
 
+test('shade sail acts strictly as vertical overhead cover and does not cast sideways wall shadows onto adjacent tiles',()=>{
+ const sail:Block={x:20,y:0,z:12,kind:'awning',facing:2};
+ // Directly beneath the shade sail is shaded across all daytime phases (path & gecko heatwave cover).
+ for(const ph of [0,1,2]){
+  assert.equal(lit([sail],{x:20,y:0,z:12},ph,.35),false,`tile directly under shade sail is shaded at phase ${ph}`);
+ }
+ // Adjacent tiles to the East, West, North, and South are NOT shaded sideways by the canopy (unlike solid walls).
+ for(const adj of [{x:21,y:0,z:12},{x:19,y:0,z:12},{x:20,y:0,z:11},{x:20,y:0,z:13}]){
+  for(const ph of [0,1,2]){
+   assert.equal(lit([sail],adj,ph,.28),true,`adjacent tile (${adj.x},${adj.z}) stays sunlit at phase ${ph}`);
+  }
+ }
+});
+
 test('aqueducts require support, reject uphill flow, and preview gravity flow paths',()=>{
  // Unsupported floating aqueduct rejected.
  assert.match(validation([],{x:5,y:1,z:5},'aqueduct',10,1),/solid ground|flat roof/);

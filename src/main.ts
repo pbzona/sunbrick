@@ -441,7 +441,7 @@ function solarHintFor(kind:Kind,p:Pos){
  if(kind==='farm'||kind==='orchard')return ` · ${strip} · ${prof.sunlitPhases>=2?'Sunny growth (100%)':'Shaded (55% growth)'}`;
  if(kind==='heat')return ` · ${strip} · ${prof.sunlitPhases>=2?'Charges strong overnight warmth':'Shaded — weak thermal charge'}`;
  if(kind==='mirror')return ` · ${strip} · ${prof.sunlitPhases>=2?'Strong solar kiln heat (0 fuel)':'Blocked — needs open sky'}`;
- if(kind==='awning')return ` · Casts cool shade over tile (4× less cistern evap & heatwave relief)`;
+ if(kind==='awning')return ` · Overhead canopy for paths & geckos beneath (use walls/buildings for sideways shade)`;
  return '';
 }
 function solarStripHtml(b:Block){
@@ -452,13 +452,13 @@ function solarStripHtml(b:Block){
   const good=wantShade?!isSun:isSun;
   return `<span class="solar-pill ${good?'good':'warn'}${focus?' focus':''}">${isSun?'☀':'◐'} ${label}</span>`;
  };
- const note=b.kind==='nursery'?(prof.afternoon?'Afternoon sun overheats eggs — add a wall or Shade sail to the West.':'Afternoon shade protects eggs for hatching.')
-  :b.kind==='cistern'?(prof.sunlitPhases===0?'Full shade cuts evaporation by 4×.':'Exposed cisterns lose 4× more water in sun — shade with walls or a Shade sail.')
+ const note=b.kind==='nursery'?(prof.afternoon?'Afternoon sun overheats eggs — shade from the West with a wall or taller building.':'Afternoon shade protects eggs for hatching.')
+  :b.kind==='cistern'?(prof.sunlitPhases===0?'Full shade cuts evaporation by 4×.':'Exposed cisterns lose 4× more water in sun — shade from East/West with walls or taller buildings.')
   :b.kind==='rack'?'Direct sun dries raw clay into kiln-ready dry clay 2.2× faster than shade.'
   :b.kind==='farm'||b.kind==='orchard'?'Direct sun grows crops at 100% vs 55% in shade.'
   :b.kind==='heat'?'Direct sun charges thermal stone for overnight warmth within 2 tiles.'
   :b.kind==='mirror'?'Direct sun fires kilns within 2 tiles using zero fuel.'
-  :'Shields geckos and cisterns below from harsh sun.';
+  :'Overhead shade cover for paths and geckos directly beneath during heatwaves (does not cast sideways wall shadows).';
  return `<div class="solar-strip"><div class="solar-pills">${pill('Dawn',prof.dawn)}${pill('Noon',prof.noon)}${pill('Afternoon',prof.afternoon,b.kind==='nursery')}</div><small>${note}</small></div>`;
 }
 function placement(){

@@ -416,10 +416,14 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
  if(terrainInShade(o,d))return false;
  const self=lookup(bs,p);
  return !bs.some(b=>{
-  if(b.site||(self===b&&b.kind!=='awning'&&sensor>.1)||['stairs','rack','farm','pit','brush','woodpost','intake','aqueduct','shaft'].includes(b.kind))return false;
+  if(b.site||['stairs','rack','farm','pit','brush','woodpost','intake','aqueduct','shaft'].includes(b.kind))return false;
+  if(b.kind==='awning'){
+   // Vertical overhead cover only: shades paths and geckos directly beneath, never casts sideways wall shadows onto adjacent tiles.
+   return b.x===p.x&&b.z===p.z&&p.y<=b.y&&b.y-p.y<=1&&o[1]<=b.y+.79;
+  }
+  if(self===b&&sensor>.1)return false;
   const {minX,maxX,minY,maxY,minZ,maxZ}=blockBounds(b);
-  const low=b.kind==='awning'?minY+.68:minY+.02, high=b.kind==='awning'?minY+.79:maxY, side=b.kind==='awning'?.49:.47;
-  return hit(o,d,[minX-side,low,minZ-side],[maxX+side,high,maxZ+side]);
+  return hit(o,d,[minX-.47,minY+.02,minZ-.47],[maxX+.47,maxY,maxZ+.47]);
  });
 }
 export const SUN_SENSITIVE_KINDS=new Set<Kind>(['rack','farm','orchard','cistern','nursery','heat','mirror','awning']);
