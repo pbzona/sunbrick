@@ -1800,3 +1800,34 @@ test('aqueducts turn 90-degree bends around corners, draw from any side of a 2x2
  assert.equal(w.facilities[key(sidePlot)].moisture,1);
  assert.match(buildingStatus(w,w.blocks.find(b=>b.x===16&&b.z===11)!),/Connected to Cistern/);
 });
+
+test('cisternEvapRate averages sunlight across all 4 cells of a 2x2 cistern and allows bridge deck canopies above it',()=>{
+ const w=newBlankWorld('canyon-terraces');
+ const cis:Block={x:18,y:0,z:10,kind:'cistern',facing:2}; // occupies (18..19, 0, 10..11)
+ w.blocks=[...w.blocks,cis];
+ w.facilities[key(cis)]={stock:{...blank(),water:24},drying:0,firing:0,heat:50};
+ const fullSunNoon=cisternEvapRate(w,cis,1);
+ // Build a 2-story wall beside the cistern at (17,0,10..11) & (17,1,10..11), then cantilever bridge decks at y=1 over the western 2 cells (18,1,10..11)!
+ const wall:Block[]=[{x:17,y:0,z:10,kind:'room',facing:2},{x:17,y:1,z:10,kind:'room',facing:2},{x:17,y:0,z:11,kind:'room',facing:2},{x:17,y:1,z:11,kind:'room',facing:2}];
+ w.blocks=[...w.blocks,...wall];
+ assert.equal(addSite(w,{x:18,y:1,z:10},'bridge',2),'','bridge deck is valid at y=1 directly over a cistern beside a 2-story wall');
+ assert.equal(addSite(w,{x:18,y:1,z:11},'bridge',2),'');
+ // Complete the western half canopy (2 of 4 cells shaded at Noon -> strictly between full sun and full shade!).
+ for(const p of [{x:18,y:1,z:10},{x:18,y:1,z:11}]){
+  w.blocks=w.blocks.map(b=>key(b)===key(p)?{...b,site:false}:b);
+  delete w.sites[key(p)];
+  w.facilities[key(p)]={stock:blank(),drying:0,firing:0,heat:50};
+ }
+ const halfShadedNoon=cisternEvapRate(w,cis,1);
+ assert.ok(halfShadedNoon<fullSunNoon,'covering 2 of 4 cistern cells reduces Noon evaporation proportionally');
+ // Cantilever 2nd tile out over the eastern 2 cells (19,1,10..11) -> all 4 cells shaded at Noon!
+ assert.equal(addSite(w,{x:19,y:1,z:10},'bridge',2),'','2nd cantilever span crosses the full 2x2 cistern');
+ assert.equal(addSite(w,{x:19,y:1,z:11},'bridge',2),'');
+ for(const p of [{x:19,y:1,z:10},{x:19,y:1,z:11}]){
+  w.blocks=w.blocks.map(b=>key(b)===key(p)?{...b,site:false}:b);
+  delete w.sites[key(p)];
+  w.facilities[key(p)]={stock:blank(),drying:0,firing:0,heat:50};
+ }
+ const fullShadedNoon=cisternEvapRate(w,cis,1);
+ assert.ok(fullShadedNoon<halfShadedNoon,'covering all 4 cistern cells cuts Noon evaporation further to minimum shaded rate');
+});

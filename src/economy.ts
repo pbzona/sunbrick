@@ -1,5 +1,5 @@
 import { fastestRoute,trailCheck,travelCost,type TrailMap } from './trails';
-import { type Block,type BuildMaterial,type Kind,type MapId,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductConnections,aqueductDownstream,AQUEDUCT_IRRIGATION_RANGE,baseCells,blockSize,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,GATHER_RANGE,gatherPostTargets,getMapDef,homeCoolingLevel,hubTile,isBuild,isNaturalPatch,isRiverFertile,isRiverTile,key,lookup,MAPS,occupiedCells,setActiveMap,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
+import { type Block,type BuildMaterial,type Kind,type MapId,type Pos,type Tool,type Facing, address,adjacentPerimeter,aqueductConnections,aqueductDownstream,AQUEDUCT_IRRIGATION_RANGE,baseCells,blockSize,blockSunFraction,buildMaterials,COOLING_RANGE,coolingSources,elevation,FACINGS,GATHER_RANGE,gatherPostTargets,getMapDef,homeCoolingLevel,hubTile,isBuild,isNaturalPatch,isRiverFertile,isRiverTile,key,lookup,MAPS,occupiedCells,setActiveMap,sides,up,links,paths,validation,lit,META, orientation,hasDirectionalEntrance,entranceTile,walkable,camp,IRRIGATION_RANGE,irrigationSources } from './sim';
 export const GOODS=['clay','fuel','charcoal','green','brick','glazed','food','water'] as const;
 export type Good=typeof GOODS[number];
 export type Stock=Record<Good,number>;
@@ -1250,11 +1250,12 @@ export function irrigatePlot(w:World,plot:Block){
 }
 export function cisternEvapRate(w:World,b:Block,phaseIndex=phase(w)){
  if(phaseIndex===3)return 0;
- const bs=complete(w),exposed=lit(bs,b,phaseIndex,CISTERN_SUN_SENSOR);
+ const bs=complete(w),sunFrac=blockSunFraction(bs,b,phaseIndex,CISTERN_SUN_SENSOR);
  const weather=activeWeather(w);
  const weatherScale=weather?.kind==='heatwave'?1.35:weather?.kind==='drought'?1.25:weather?.kind==='cold'?.5:1;
  const techScale=hasTech(w,'hydrology')?.75:1;
- return (exposed?CISTERN_EVAP_SUN:CISTERN_EVAP_SHADE)*weatherScale*techScale;
+ const base=CISTERN_EVAP_SHADE+(CISTERN_EVAP_SUN-CISTERN_EVAP_SHADE)*sunFrac;
+ return base*weatherScale*techScale;
 }
 export function cisternDailyEvap(w:World,b:Block){
  // Daytime spans Dawn (3h), Noon (4h), Afternoon (5h) = 12h total (48s).

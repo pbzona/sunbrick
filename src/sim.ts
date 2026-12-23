@@ -195,7 +195,7 @@ export function bridgeSupportDistances(bs:Block[]){
  return dist;
 }
 export function bridgeSpanSupport(bs:Block[],p:Pos){
- const probe:Block={...p,kind:'bridge',facing:2};
+ const probe:Block={...p,kind:'bridge',facing:2,site:true};
  const next=[...bs.filter(b=>key(b)!==key(p)),probe];
  const d=bridgeSupportDistances(next).get(key(p));
  return d!==undefined&&d<=MAX_CANTILEVER?{ok:true,span:d}:{ok:false,span:Infinity};
@@ -429,6 +429,17 @@ export function lit(bs:Block[],p:Pos,phase:number,sensor=.82){
 export const SUN_SENSITIVE_KINDS=new Set<Kind>(['rack','farm','orchard','cistern','nursery','heat','mirror','awning']);
 export function solarSensorFor(kind:Kind){
  return kind==='rack'||kind==='cistern'?.28:kind==='farm'||kind==='orchard'?.19:kind==='mirror'?.6:.82;
+}
+export function blockSunFraction(bs:Block[],b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>,phase:number,sensor=solarSensorFor(b.kind)){
+ const cells=baseCells(b);
+ let exposed=0;
+ for(const c of cells)if(lit(bs,c,phase,sensor))exposed++;
+ return exposed/cells.length;
+}
+export function blockSolarProfile(bs:Block[],b:Pick<Block,'x'|'y'|'z'|'kind'|'facing'>,sensor=solarSensorFor(b.kind)){
+ const dawnFrac=blockSunFraction(bs,b,0,sensor),noonFrac=blockSunFraction(bs,b,1,sensor),afternoonFrac=blockSunFraction(bs,b,2,sensor);
+ const dawn=dawnFrac>0,noon=noonFrac>0,afternoon=afternoonFrac>0;
+ return {dawn,noon,afternoon,dawnFrac,noonFrac,afternoonFrac,avgSun:(dawnFrac+noonFrac+afternoonFrac)/3,sunlitPhases:Number(dawn)+Number(noon)+Number(afternoon)};
 }
 export function solarProfile(bs:Block[],p:Pos,sensor=.82){
  const dawn=lit(bs,p,0,sensor),noon=lit(bs,p,1,sensor),afternoon=lit(bs,p,2,sensor);
