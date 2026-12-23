@@ -1230,15 +1230,21 @@ test('colonies hatch naturally into open beds and shaded nurseries accelerate ha
  w.time=6.9*HOUR;
  run(w,2); // cross 07:00 dawn
  assert.equal(w.agents.length,6,'no growth when all beds are full');
- // Add open housing beds: happy, fed, hydrated, warm colony naturally hatches 1 hatchling at Dawn!
+ // Add open housing beds: steady growth advances +25% per healthy Dawn (1 hatchling every 4 healthy days, NOT 1 every day!).
  const extraRoom:Block={x:4,y:0,z:5,kind:'room',facing:2};
  w.blocks=[...w.blocks,extraRoom];
  w.facilities[key(extraRoom)]={stock:blank(),drying:0,firing:0,heat:60};
- w.time=(24+6.9)*HOUR;
+ for(let d=1;d<=3;d++){
+  w.time=(d*24+6.9)*HOUR;
+  for(const a of w.agents)a.needs={hunger:90,thirst:90,rest:90,warmth:90,happiness:90};
+  run(w,2);
+  assert.equal(w.agents.length,6,`day ${d}: gradual hatch progress (${Math.round((w.hatchProgress??0)*100)}%) avoids flooding 1 gecko/day`);
+ }
+ w.time=(4*24+6.9)*HOUR;
  for(const a of w.agents)a.needs={hunger:90,thirst:90,rest:90,warmth:90,happiness:90};
  run(w,2);
- assert.equal(w.agents.length,7,'colony naturally hatches 1 hatchling into open beds when fed, hydrated, warm, and happy');
- // Add a shaded reachable nursery at (7, 0, 4): next dawn hatches 2 hatchlings (1 natural + 1 shaded nursery bonus)!
+ assert.equal(w.agents.length,7,'4 healthy dawns with open beds naturally hatch 1 hatchling');
+ // Add a shaded reachable nursery at (7, 0, 4): +0.35/day bonus reaches next hatchling in just 2 healthy dawns!
  const nur:Block={x:7,y:0,z:4,kind:'nursery',facing:2};
  const shadeTop:Block={x:6,y:1,z:4,kind:'room',facing:2};
  w.blocks=[...w.blocks,nur,shadeTop];
@@ -1246,10 +1252,12 @@ test('colonies hatch naturally into open beds and shaded nurseries accelerate ha
  w.facilities[key(shadeTop)]={stock:blank(),drying:0,firing:0,heat:50};
  assert.equal(reach(w,nur),true);
  assert.equal(lit(w.blocks,nur,2),false,'nursery is shaded in afternoon');
- w.time=(48+6.9)*HOUR;
- for(const a of w.agents)a.needs={hunger:90,thirst:90,rest:90,warmth:90,happiness:90};
- run(w,2);
- assert.equal(w.agents.length,9,'shaded nursery accelerates dawn hatching (+1 bonus hatchling)');
+ for(let d=5;d<=6;d++){
+  w.time=(d*24+6.9)*HOUR;
+  for(const a of w.agents)a.needs={hunger:90,thirst:90,rest:90,warmth:90,happiness:90};
+  run(w,2);
+ }
+ assert.equal(w.agents.length,8,'shaded nursery accelerates hatching (~2 days instead of 4)');
  const child=w.agents[6];
  assert.equal(child.stage,'hatchling');
  assert.equal(geckoWorkFactor(child),0);

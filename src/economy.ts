@@ -58,7 +58,7 @@ export type LifeStage='hatchling'|'adult'|'elder';
 export const HATCHLING_MATURE_DAYS=3, ELDER_AGE_DAYS=32, MAX_LIFESPAN_DAYS=45;
 export const lifeStageForAge=(ageDays:number):LifeStage=>ageDays<HATCHLING_MATURE_DAYS?'hatchling':ageDays<ELDER_AGE_DAYS?'adult':'elder';
 export type Agent={id:number,name:string,pos:Pos,route:Pos[],step:number,stepRate?:number,trailVersion?:number,homeKey?:string,ageDays:number,stage:LifeStage,job?:Job,resumeJob?:Job,cargo?:{good:Good,amount:number},needs:GeckoNeeds,crisis:GeckoCrisis};
-export type World={mapId:MapId,blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,deaths:DeathRecord[],time:number,shiftHours:number,roleCaps:RoleCaps,dedicatedHaulers:number,knowledge:number,unlockedTechs:TechId[],streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
+export type World={mapId:MapId,blocks:Block[],trails?:TrailMap,trailVersion?:number,facilities:Record<string,Facility>,sites:Record<string,Site>,agents:Agent[],nextAgentId:number,hatchProgress?:number,deaths:DeathRecord[],time:number,shiftHours:number,roleCaps:RoleCaps,dedicatedHaulers:number,knowledge:number,unlockedTechs:TechId[],streamFlow:number,waterReserve:number,waterDrunk:number,waterEvaporated:number,coldFuelBackup:boolean,fuelBurnedForHeat:number,hungry:boolean,warm:number,cold:number,notice:string,produced:number,delivered:number};
 const GECKO_NAMES=['Taro','Sora','Bram','Kipa','Nori','Pebble','Milo','Tessa','Roko','Luma','Cinder','Oren','Kestrel','Piko','Sable','Bina','Dune','Kova','Yarrow','Mica','Tala','Flint'] as const;
 export const geckoNameForId=(id:number)=>{
  const base=GECKO_NAMES[id%GECKO_NAMES.length],cycle=Math.floor(id/GECKO_NAMES.length);
@@ -1209,6 +1209,7 @@ export function sleepingOccupants(w:World,homeKey:string):number{
  for(const a of w.agents)if(a.homeKey===homeKey&&isSleepingIndoors(w,a))n++;
  return n;
 }
+export const HOME_HATCH_PER_DAY=.25, NURSERY_HATCH_PER_DAY=.35;
 function dawn(w:World){
  const hungryCount=w.agents.filter(a=>a.needs.hunger<40).length;
  const thirstyCount=w.agents.filter(a=>a.needs.thirst<40).length;
@@ -1220,23 +1221,27 @@ function dawn(w:World){
  const beds=homes.reduce((n,b)=>n+bedsForBlock(b),0);
  const nurseries=complete(w).filter(b=>b.kind==='nursery'&&reach(w,b)&&!lit(w.blocks,b,2));
  const adults=w.agents.filter(a=>a.stage!=='hatchling').length;
- // Natural home hatching (1/dawn) when housed, fed, hydrated, warm & happy; shaded nurseries add +1 bonus hatchling each!
+ // Steady population growth: ~1 hatchling every 4 healthy days naturally, accelerated by shaded nurseries (+0.35/day each).
  if(!w.hungry&&thirstyCount===0&&w.cold===0&&avgHappy>=62&&adults>=2&&beds>w.agents.length&&w.agents.length<MAX_POP&&stored(w,'food')>=w.agents.length&&waterStored(w,true)>=w.agents.length){
-  const cap=1+nurseries.length;
-  const count=Math.min(cap,beds-w.agents.length,MAX_POP-w.agents.length);
-  const hatched:string[]=[];
-  const spawnSites=nurseries.length?[...nurseries,...homes]:homes;
-  for(let i=0;i<count;i++){
-   const site=spawnSites[i%spawnSites.length];
-   const spawn=nav(w).door.get(key(site))?.[0]??hubTile(w.blocks);
-   const child=createAgent(w.nextAgentId++,spawn,0);
-   w.agents.push(child);
-   hatched.push(child.name);
-  }
-  assignHomes(w);
-  w.notice=nurseries.length
-   ?`${hatched.length===1?`${hatched[0]} hatched`:`${hatched.join(' and ')} hatched`} (${nurseries.length} shaded ${nurseries.length===1?'nursery':'nurseries'} boosting growth)!`
-   :`${hatched[0]} hatched in your growing settlement!`;
+  w.hatchProgress=(w.hatchProgress??0)+HOME_HATCH_PER_DAY+nurseries.length*NURSERY_HATCH_PER_DAY;
+  if(w.hatchProgress>=1-1e-9){
+   const due=Math.floor(w.hatchProgress+1e-9);
+   const count=Math.min(due,beds-w.agents.length,MAX_POP-w.agents.length);
+   w.hatchProgress=Math.max(0,w.hatchProgress-count);
+   const hatched:string[]=[];
+   const spawnSites=nurseries.length?[...nurseries,...homes]:homes;
+   for(let i=0;i<count;i++){
+    const site=spawnSites[i%spawnSites.length];
+    const spawn=nav(w).door.get(key(site))?.[0]??hubTile(w.blocks);
+    const child=createAgent(w.nextAgentId++,spawn,0);
+    w.agents.push(child);
+    hatched.push(child.name);
+   }
+   assignHomes(w);
+   w.notice=nurseries.length
+    ?`${hatched.length===1?`${hatched[0]} hatched`:`${hatched.join(' and ')} hatched`} in the shaded nursery!`
+    :`${hatched[0]} hatched in your growing settlement!`;
+  }else w.notice='The colony is fed, hydrated, and warm.';
  }
  else if(drinkingWaterWarning(w))w.notice=drinkingWaterWarning(w);
  else if(w.hungry)w.notice=`${hungryCount===1?'A gecko is':`${hungryCount} geckos are`} hungry. Add food plots or connect storehouse routes.`;
