@@ -102,7 +102,7 @@ $('app').innerHTML=`
    <div class="inspect-meta"><span id="inspected-tile"></span><button id="inspect-close" class="square small" title="Clear selection" aria-label="Close inspector">${icon('close')}</button></div>
    <div id="inspector"></div><div id="inspect-actions" class="inspect-actions"><button id="priority" class="soft-button priority" hidden></button><button id="facility-pause" class="soft-button" type="button" hidden></button><button id="facility-priority" class="soft-button" type="button" hidden></button><button id="copy-building" class="soft-button" type="button" hidden>Copy</button><button id="gecko-follow" class="soft-button" type="button" hidden></button><button id="gecko-home" class="soft-button" type="button" hidden>Locate home</button><button id="gecko-dest" class="soft-button" type="button" hidden>Locate target</button></div>
   </section>
-  <div class="build-wrap" aria-label="Construction"><div id="tool-advice" class="tool-advice" hidden><span id="active-key" class="key-chip"></span><p id="hint" aria-live="polite"></p><div class="work-actions"><div id="path-mode" class="path-mode" role="group" aria-label="Path brush" hidden><button data-brush="lay">Lay</button><button data-brush="erase">Erase</button></div><button id="facing" class="soft-button facing" title="Rotate placement preview (R / Shift+R)" hidden>${icon('rotate')} <span></span><kbd>R</kbd></button></div></div>
+  <div class="build-wrap" aria-label="Construction"><div id="tool-advice" class="tool-advice" hidden><span id="active-key" class="key-chip"></span><p id="hint" aria-live="polite"></p><div class="work-actions"><button id="facing" class="soft-button facing" title="Rotate placement preview (R / Shift+R)" hidden>${icon('rotate')} <span></span><kbd>R</kbd></button></div></div>
    <div id="build-tray" class="build-tray plate" aria-label="Building choices" hidden>${categories.map(c=>`<div data-tray="${c.id}" class="tray-group" hidden>${c.tools.map(toolButton).join('')}</div>`).join('')}</div>
    <nav class="build-dock plate" aria-label="Build categories">${categories.map(c=>`<button class="dock-tab" data-category="${c.id}" type="button" aria-controls="build-tray" aria-expanded="false">${icon(c.icon)}<span>${c.name}</span></button>`).join('')}<span class="dock-rule"></span><button class="dock-tab utility" data-tool="inspect" type="button" title="Inspect (V)">${icon('inspect')}<span>Inspect</span></button><button class="dock-tab utility" data-tool="remove" type="button" title="Reclaim (X)">${icon('remove')}<span>Reclaim</span></button></nav>
   </div>
@@ -140,7 +140,7 @@ const orientations:Partial<Record<Kind,Facing>>={stairs:0};
 let hover:Pos|null=null,selected:Pos|null=null,selectedAgentId:number|null=null,followAgent=false,scene:Scene|undefined,cursor:{x:number,y:number}|undefined,shownPhase=-2,shownBlocks:Block[]|null=null,lastSave=0,refreshAt=0;
 let timer:number|undefined;
 const stage=$('stage');
-let erasePath=false,pathStart:Pos|null=null,pathEnd:Pos|null=null,pathAxis:'x'|'z'|null=null,pathCells:Pos[]=[],rowStart:Pos|null=null,rowEnd:Pos|null=null,rowAxis:'x'|'z'|null=null,rowCells:Pos[]=[];
+let pathStart:Pos|null=null,pathEnd:Pos|null=null,pathAxis:'x'|'z'|null=null,pathCells:Pos[]=[],rowStart:Pos|null=null,rowEnd:Pos|null=null,rowAxis:'x'|'z'|null=null,rowCells:Pos[]=[];
 const undoStack:EditRecord[]=[],redoStack:EditRecord[]=[];
 function recordEdit(rec:EditRecord){
  undoStack.push(rec);if(undoStack.length>40)undoStack.shift();
@@ -461,7 +461,7 @@ function placement(){
  const trailMap=trailsOf(world);
  const bHover=hover&&lookup(world.blocks,hover);
  const removePathHover=tool==='remove'&&!!hover&&!bHover&&!!trailMap[key(hover)];
- const why=hover?(tool==='path'?(erasePath?(trailMap[key(hover)]?'':'No path on this tile.'):trailCheck(world.blocks,hover)):removePathHover?'':unsupported(world,hover,tool,facing)):'';
+ const why=hover?(tool==='path'?trailCheck(world.blocks,hover):removePathHover?'':unsupported(world,hover,tool,facing)):'';
  let target=hover;if(tool==='inspect')target=hover??selected;
  const stair=tool==='stairs'&&hover?landings(hover,facing):null;
  const ends=stair?{low:walkable(world.blocks,stair.low),high:walkable(world.blocks,stair.high)||!!lookup(world.blocks,stair.high)}:undefined;
@@ -469,12 +469,12 @@ function placement(){
  const showInspectHover=tool==='inspect'&&!!hover&&!selected&&(!!b||!!trailMap[key(hover)]);
  $('tool-advice').hidden=tool==='inspect'&&!showInspectHover;$('active-key').textContent=keys[tool]??'';
  const pin=$('target-pin');pin.hidden=!hover||(!isBuild(tool)&&tool!=='path'&&!removePathHover)||!!pathStart;
- if(!pin.hidden&&hover){pin.textContent=`${address(hover)} · L${hover.y} · ${why?'Blocked':removePathHover?'Erase path':tool==='path'?(erasePath?'Erase':'Path'):'Plan'}`;pin.dataset.invalid=String(!!why);labels();}
+ if(!pin.hidden&&hover){pin.textContent=`${address(hover)} · L${hover.y} · ${why?'Blocked':removePathHover?'Remove path':tool==='path'?'Path':'Plan'}`;pin.dataset.invalid=String(!!why);labels();}
  $('tile-legend').hidden=!isBuild(tool);
  if(why&&tool!=='inspect')$('hint').textContent=why;
- else if(tool==='path')$('hint').textContent=pathStart?`${erasePath?'Erasing':'Laying'} ${pathCells.length} ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`:erasePath?'Click or drag a straight line or 90° bend to erase paths.':'Click or drag a straight line or 90° bend (R flips corner, Esc cancels).';
- else if(tool==='remove'&&pathStart)$('hint').textContent=`Erasing ${pathCells.length} path ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`;
- else if(removePathHover)$('hint').textContent='Remove path tile (click or drag a straight line / 90° bend to erase paths).';
+ else if(tool==='path')$('hint').textContent=pathStart?`Laying ${pathCells.length} ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`:'Click or drag a straight line or 90° bend (R flips corner, Reclaim X removes paths).';
+ else if(tool==='remove'&&pathStart)$('hint').textContent=`Removing ${pathCells.length} path ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`;
+ else if(removePathHover)$('hint').textContent='Remove path tile (click or drag a straight line / 90° bend).';
  else if(tool==='remove'&&target&&b)$('hint').textContent=`Reclaim ${b.site?`${META[b.kind].name} plan (full refund)`:META[b.kind].name}.`;
  else if(tool==='inspect'&&target&&trailMap[key(target)]&&!b)$('hint').textContent='Settlement path · 1.5× faster hauling and walking.';
  else if(tool==='inspect'&&b){const nm=b.site?`${META[b.kind].name} plan`:b.fixed&&b.kind==='depot'?'Colony Center':META[b.kind].name;$('hint').textContent=`${nm} · ${buildingStatus(world,b)}`;}
@@ -486,14 +486,12 @@ function placement(){
   const costLabel=tool==='brush'?'Free to plant':tool==='rack'||tool==='woodpost'?'Free to set up':tool==='farm'&&hover.y===elevation(hover.x,hover.z)?'Free on soil':`${formatMaterialCost(tool)} to deliver`;
   $('hint').textContent=`${names[tool]} · ${costLabel}${shade}${irrig}${doorway}${spanInfo}${ends?` · ${ends.high?'Upper end lines up':'No upper landing yet'}`:''}`;
  }else $('hint').textContent=isBuild(tool)?`${names[tool]} · ${trayCost(tool)} · ${tip[tool]}`:tip[tool]??'';
- $('path-mode').hidden=tool!=='path';
- document.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach(el=>el.setAttribute('aria-pressed',String((el.dataset.brush==='erase')===erasePath)));
  const turnBtn=$('facing');turnBtn.hidden=!isBuild(tool);
  turnBtn.querySelector('span')!.textContent=`${tool==='stairs'?'Uphill':'Face'} ${FACINGS[facing].mark}`;
  scene?.placementGrid(world.blocks,tool,Infinity,floor,facing);
  scene?.preview(tool==='path'||!isBuild(tool)&&!b?null:target,tool,!why,facing,ends);
  const previewTrailCells=tool==='path'?(pathStart?pathCells:hover?[hover]:[]):tool==='remove'?(pathStart?pathCells:removePathHover&&hover?[hover]:[]):rowCells.length>1?rowCells:[];
- scene?.previewTrail(previewTrailCells,(erasePath&&tool==='path')||tool==='remove',trailMap);
+ scene?.previewTrail(previewTrailCells,tool==='remove',trailMap);
 }
 function clearPathDrag(){pathStart=null;pathEnd=null;pathAxis=null;pathCells=[];}
 function choose(t:Tool,revealCategory=true){
@@ -513,7 +511,7 @@ function changeFacing(delta=1){
  if(!isBuild(tool))return;
  facing=turn(facing,delta);orientations[tool]=facing;placement();
 }
-function applyPath(tiles:Pos[],erasing=erasePath){
+function applyPath(tiles:Pos[],erasing=false){
  const before=trailsOf(world);
  const changed=tiles.filter(p=>erasing?!!before[key(p)]:!before[key(p)]&&!trailCheck(world.blocks,p));
  const result=paintTrail(world,tiles,erasing);
@@ -629,7 +627,6 @@ $('map-cards').onclick=e=>{
  if(world.blocks.some(b=>!b.fixed)&&!isColonyLost(world)&&!window.confirm(`Start a new colony on ${getMapDef(next).name}? This replaces the current settlement.`))return;
  startFreshColony(next);
 };
-document.querySelectorAll<HTMLButtonElement>('[data-brush]').forEach(el=>el.onclick=()=>{erasePath=el.dataset.brush==='erase';placement();});
 $('facing').onclick=()=>changeFacing();$('left').onclick=()=>orbit(-Math.PI/4);$('right').onclick=()=>orbit(Math.PI/4);$('zoom-in').onclick=()=>zoom(1.23);$('zoom-out').onclick=()=>zoom(1/1.23);$('home').onclick=()=>{scene?.home();hover=null;placement();};
 function toggleSunTint(){if(previewPhase>=0){previewPhase=-1;overlay=false;}else overlay=!overlay;redraw(true);updateHUD();placement();}
 $('sun-tint').onclick=toggleSunTint;
@@ -737,7 +734,7 @@ if(scene){
   if(paint){
    if(!cancel&&pathStart){const p=scene!.pick(e.clientX,e.clientY,world.blocks,tool==='remove'?'remove':'path',floor);if(p)updatePathDrag(p);}
    const tiles=pathStart?[...pathCells]:[];clearPathDrag();
-   if(!cancel&&tiles.length)applyPath(tiles,tool==='remove'?true:erasePath);else placement();return;
+   if(!cancel&&tiles.length)applyPath(tiles,tool==='remove');else placement();return;
   }
   if(row){
    const cells=[...rowCells];rowStart=null;rowEnd=null;rowAxis=null;rowCells=[];

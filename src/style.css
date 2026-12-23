@@ -50,7 +50,7 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 .plate {border:1px solid var(--rim);background:var(--face);border-radius:6px;box-shadow:var(--lift)}
 .square,.soft-button {display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:4px;pointer-events:auto}
 .square {width:38px;height:36px;padding:0}
-.square:hover,.soft-button:hover,.phases button:hover,.speeds button:hover,.path-mode button:hover {background:var(--hover)}
+.square:hover,.soft-button:hover,.phases button:hover,.speeds button:hover {background:var(--hover)}
 .square[aria-expanded="true"],.soft-button[aria-pressed="true"] {background:var(--active);color:var(--face)}
 .square.small {height:25px;width:25px;border-color:transparent}
 .square.small svg {width:17px;height:17px}
@@ -212,16 +212,13 @@ button svg,.stock svg,.sunseal svg,.tool-icon svg,.layer svg,.chain-icon svg,.in
 .tool-icon {grid-row:span 2}
 .tool[data-tool="intake"]:not([aria-pressed="true"]) svg {color:var(--water)}
 .tool-icon svg {width:18px;height:18px}
-.tool-advice {max-width:min(90vw,590px);min-height:30px;display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:4px;color:var(--face);background:var(--ink);box-shadow:var(--lift)}
+.tool-advice {max-width:min(90vw,590px);min-height:30px;display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:4px;color:var(--face);background:var(--ink);box-shadow:var(--lift);pointer-events:auto}
 .key-chip,kbd {border:1px solid #ffffff63;border-radius:3px;padding:1px 4px;color:#fbd28e;font:600 11px var(--mono)}
 .tool-advice p {margin:0;font-size:12px;line-height:1.3}
 .work-actions {display:flex;align-items:center;margin-left:auto;flex:none}
 .work-actions .soft-button {min-height:22px;padding:2px 5px;font-size:11px;white-space:nowrap;color:inherit;border-color:#ffffff45}
 .work-actions .soft-button:hover {background:#42534b}
 .work-actions .soft-button svg {height:13px;width:13px}
-.path-mode {display:flex;align-items:center;gap:2px;padding:1px;border:1px solid var(--line);background:var(--face);border-radius:4px;pointer-events:auto}
-.path-mode button {border:1px solid transparent;border-radius:3px;background:none;padding:3px 5px;color:var(--ink);font-size:11px}
-.path-mode button[aria-pressed="true"] {background:var(--active);color:var(--face)}
 .popover {position:absolute;z-index:9;pointer-events:auto;right:var(--right);padding:12px;width:min(292px,calc(100% - var(--left) - var(--right)));max-height:calc(100% - 135px);overflow:auto;scrollbar-color:var(--line) transparent;touch-action:pan-y}
 .research-panel,.ledger-panel,.menu-panel {top:calc(var(--top) + 53px)}
 .sun-panel {bottom:calc(var(--bottom) + 68px);max-height:calc(100% - var(--top) - var(--bottom) - 120px);width:min(326px,calc(100% - var(--left) - var(--right)))}
