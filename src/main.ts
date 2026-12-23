@@ -74,11 +74,16 @@ $('app').innerHTML=`
   <div class="top-tools plate" role="group" aria-label="Colony tools"><button id="audio-toggle" class="square" title="Toggle desert audio" aria-label="Toggle desert audio" aria-pressed="false">${icon('soundOn')}</button><button id="research-toggle" class="square research-pill" title="Research and spendable knowledge" aria-label="Research and technologies" aria-controls="research-panel" aria-expanded="false">${icon('research')}<span id="hud-knowledge" class="hud-knowledge">0</span></button><button id="ledger-toggle" class="square" title="Colony ledger" aria-label="Colony ledger" aria-controls="ledger-panel" aria-expanded="false">${icon('ledger')}</button><button id="menu-toggle" class="square" title="Camera and controls" aria-label="Camera and controls" aria-controls="menu-panel" aria-expanded="false">${icon('menu')}</button></div>
   <div id="build-alert" class="build-alert" role="status" hidden></div>
   <section id="milestone-card" class="milestone-card plate" aria-label="First settlement milestones" hidden><div class="milestone-head"><span class="kicker">FIRST SETTLEMENT</span><button id="milestone-dismiss" class="square small" type="button" title="Hide checklist" aria-label="Hide checklist">${icon('close')}</button></div><ul id="milestone-list" class="milestone-list"></ul></section>
-  <section id="research-panel" class="popover plate research-panel" aria-label="Research and technologies" hidden>
-   <div class="popover-head"><div><span class="kicker">RESEARCH</span><h2>Technologies</h2></div><button class="square small" data-close="research" aria-label="Close research panel">${icon('close')}</button></div>
-   <p class="research-summary">Staff a <strong>Survey study</strong> to earn knowledge. Survival basics stay unlocked without research.</p>
-   <div class="ledger-label">Available knowledge <span id="research-knowledge">0</span></div>
-   <ul id="tech-list" class="tech-list"></ul>
+  <section id="research-panel" class="tech-tree-modal plate" role="dialog" aria-modal="true" aria-labelledby="research-title" hidden>
+   <div class="popover-head">
+    <div><span class="kicker">RESEARCH TREE</span><h2 id="research-title">Desert Technologies</h2></div>
+    <div class="tech-head-right"><span id="research-knowledge" class="tech-bank">0 knowledge</span><button class="square small" data-close="research" aria-label="Close research tree">${icon('close')}</button></div>
+   </div>
+   <p class="research-summary">Staff <strong>Survey studies</strong> to accumulate knowledge slowly over time (1 knowledge per study cycle). Unlock foundational tiers to branch into advanced desert engineering.</p>
+   <div id="tech-tree-stage" class="tech-tree-stage">
+    <svg id="tech-edges" class="tech-edges" aria-hidden="true"></svg>
+    <div id="tech-list" class="tech-tiers"></div>
+   </div>
   </section>
   <section id="ledger-panel" class="popover plate ledger-panel" aria-label="Colony ledger" hidden>
    <div class="popover-head"><div><span class="kicker">SETTLEMENT</span><h2>Colony ledger</h2></div><button class="square small" data-close="ledger" aria-label="Close colony ledger">${icon('close')}</button></div><p id="notice"></p>
@@ -181,6 +186,32 @@ function setCategory(next:Category|null){
   el.setAttribute('aria-expanded',String(el.dataset.category===next));el.dataset.active=String(el.dataset.category===categoryOf(tool)?.id);
  });
 }
+function drawTechEdges(){
+ const stageEl=$('tech-tree-stage'),svg=$('tech-edges') as unknown as SVGSVGElement;
+ if(!stageEl||!svg||$('research-panel').hidden)return;
+ const sr=stageEl.getBoundingClientRect();
+ if(!sr.width||!sr.height)return;
+ svg.setAttribute('viewBox',`0 0 ${Math.round(sr.width)} ${Math.round(sr.height)}`);
+ const paths:string[]=[];
+ for(const tech of TECHS){
+  const toEl=stageEl.querySelector<HTMLElement>(`[data-tech-id="${tech.id}"]`);
+  if(!toEl)continue;
+  const tr=toEl.getBoundingClientRect();
+  const x2=tr.left-sr.left, y2=tr.top-sr.top+tr.height/2;
+  for(const req of tech.requires){
+   const fromEl=stageEl.querySelector<HTMLElement>(`[data-tech-id="${req}"]`);
+   if(!fromEl)continue;
+   const fr=fromEl.getBoundingClientRect();
+   const x1=fr.right-sr.left, y1=fr.top-sr.top+fr.height/2;
+   const mx=(x1+x2)/2;
+   const cls=hasTech(world,tech.id)?'done':hasTech(world,req)?'ready':'locked';
+   paths.push(`<path class="tech-edge ${cls}" d="M${x1.toFixed(1)},${y1.toFixed(1)} C${mx.toFixed(1)},${y1.toFixed(1)} ${mx.toFixed(1)},${y2.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}"/>`);
+  }
+ }
+ const markup=paths.join('');
+ if(svg.dataset.edges!==markup){svg.innerHTML=markup;svg.dataset.edges=markup;}
+}
+window.addEventListener('resize',()=>requestAnimationFrame(drawTechEdges));
 function setPopup(next:Popover|null,returnFocus=false){
  const previous=popup;popup=next;
  for(const id of ['research','ledger','menu','sun'] as const){$(id+'-panel').hidden=id!==next;$(popupIds[id]).setAttribute('aria-expanded',String(id===next));}
@@ -343,15 +374,21 @@ function updateHUD(){
  $('hud-knowledge').textContent=String(spendableKnowledge);
  $('research-toggle').dataset.ready=String(canAffordTech);
  $('research-toggle').title=`Research (${spendableKnowledge} spendable knowledge${canAffordTech?' · technology ready to unlock!':''})`;
- const techMarkup=TECHS.map(tech=>{
-  const owned=hasTech(world,tech.id),why=canUnlockTech(world,tech.id);
-  const reqNames=tech.requires.map(id=>TECHS.find(t=>t.id===id)?.name??id);
-  const reqText=reqNames.length?`Requires ${reqNames.join(', ')}`:'No prerequisite';
-  const unlockNote=tech.unlocks?.length?` · Adds ${tech.unlocks.map(k=>names[k]).join(', ')} to build dock`:'';
-  const action=owned?'<span class="tech-badge" data-state="done">Unlocked</span>':`<button type="button" class="soft-button tech-buy" data-tech="${tech.id}" ${why?'disabled':''}>${why?`${tech.cost} kn`:`Unlock · ${tech.cost} kn`}</button>`;
-  return `<li class="tech-card" data-state="${owned?'done':why?'locked':'ready'}"><div class="tech-head"><strong>${tech.name}</strong>${action}</div><p>${tech.summary}</p><small>${reqText}${unlockNote}${!owned&&why?` · ${why}`:''}</small></li>`;
+ const tierLabels:Record<1|2|3,string>={1:'Tier I · Foundations',2:'Tier II · Industry & Water',3:'Tier III · Desert Mastery'};
+ const techMarkup=([1,2,3] as const).map(tier=>{
+  const nodes=TECHS.filter(t=>t.tier===tier).map(tech=>{
+   const owned=hasTech(world,tech.id),why=canUnlockTech(world,tech.id);
+   const prereqsMet=tech.requires.every(id=>hasTech(world,id));
+   const state=owned?'done':!why?'ready':prereqsMet?'afford':'locked';
+   const reqNames=tech.requires.map(id=>TECHS.find(t=>t.id===id)?.name??id);
+   const unlocksHtml=tech.unlocks?.length?`<div class="tech-unlocks">${tech.unlocks.map(k=>`<span class="tech-chip">${icon(k)} ${names[k]}</span>`).join('')}</div>`:'';
+   const action=owned?'<span class="tech-badge" data-state="done">Unlocked</span>'
+    :`<button type="button" class="soft-button tech-buy" data-tech="${tech.id}" ${why?'disabled':''} title="${why||`Unlock ${tech.name} for ${tech.cost} knowledge`}">${why?(prereqsMet?`Need ${tech.cost}`:`Needs ${reqNames.join(' + ')}`):`Unlock · ${tech.cost}`}</button>`;
+   return `<article class="tech-node" data-tech-id="${tech.id}" data-state="${state}"><div class="tech-node-head"><strong>${tech.name}</strong><span class="tech-cost">${tech.cost}</span></div><p>${tech.summary}</p>${unlocksHtml}<div class="tech-node-foot">${action}</div></article>`;
+  }).join('');
+  return `<div class="tech-tier-col"><h3 class="tech-tier-head">${tierLabels[tier]}</h3><div class="tech-tier-nodes">${nodes}</div></div>`;
  }).join('');
- const tList=$('tech-list');if(tList.dataset.content!==techMarkup){tList.innerHTML=techMarkup;tList.dataset.content=techMarkup;}
+ const tList=$('tech-list');if(tList.dataset.content!==techMarkup){tList.innerHTML=techMarkup;tList.dataset.content=techMarkup;requestAnimationFrame(drawTechEdges);}else if(popup==='research')requestAnimationFrame(drawTechEdges);
  document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(el=>{
   const t=el.dataset.tool as Tool,unlocked=isToolUnlocked(world,t);
   el.hidden=!unlocked;
