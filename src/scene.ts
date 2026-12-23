@@ -4,7 +4,7 @@ import { MAX_POP,AQUEDUCT_CAPACITY,CISTERN_CAPACITY,INTAKE_CAPACITY,activeWeathe
 import { canyonStream, canyonSurface, channel, groundHeight, pebbleMesh, sandstone, terraceMesh } from './terrain';
 import { getMapDef,inBounds,isRiverTile,isStreamBank,landCells,MAX_TERRAIN,WATER_LEVEL } from './land';
 import { trailCheck,type TrailMap } from './trails';
-import { W,H,MIN,MAX,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductConnections,AQUEDUCT_IRRIGATION_RANGE,aqueductDownstream,previewAqueductFlow,GATHER_RANGE,gatherPostTargets,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, SUN_SENSITIVE_KINDS, solarSensorFor, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
+import { W,H,MIN,MAX,MAX_CANTILEVER,maxBuildLevel,SURFACE,baseCells,blockBounds,blockSize,occupiedCells,roofCells,isVisibleAtCutaway,cutawayPickable,elevation,ground,aqueductConnections,AQUEDUCT_IRRIGATION_RANGE,aqueductDownstream,previewAqueductFlow,GATHER_RANGE,gatherPostTargets,IRRIGATION_RANGE,isIrrigatedTile,COOLING_RANGE,isCooledTile,PHASES, SUN_SENSITIVE_KINDS, solarSensorFor, META, lookup, lit, type Block,type Pos,type Tool, key, FACINGS, TREADS, landings, sampleWalk, walkPoint, hasDirectionalEntrance, entranceTile, walkable, orientation, isBuild, validation, type Facing } from './sim';
 const CX=(W-1)/2,CZ=(H-1)/2;
 // Cover the complete building envelope from every sun direction and orbit.
 const mapRadius=Math.hypot(W,H)/2,shadowRadius=Math.ceil(Math.hypot(mapRadius,(MAX+1-MIN)/2))+2;
@@ -1763,18 +1763,34 @@ export class Scene{
  // Picking can precede the first placement-grid redraw after a tool change.
  private surfaces(bs:Block[]){
   if(this.surfaceCache?.blocks===bs)return this.surfaceCache;
-  const tops=landCells.map(c=>c.y),ledges=tops.slice(),spans=new Map<number,Pos>();
+  const tops=landCells.map(c=>c.y),roofTops=tops.slice(),ledges=tops.slice(),spans=new Map<number,Pos>();
   for(const b of bs)for(const c of occupiedCells(b)){
    const i=c.z*W+c.x;
    tops[i]=Math.max(tops[i],c.y+1);
+   if(META[b.kind].roof&&!b.site)roofTops[i]=Math.max(roofTops[i],c.y+1);
    if(META[b.kind].roof&&(!b.site||b.kind==='bridge'))ledges[i]=Math.max(ledges[i],c.y+1);
   }
-  // A bridge's bearing surface sits one level above its placement cell.
+  // Propagate bridge bearing ledges up to MAX_CANTILEVER (2 tiles) so full-view picking
+  // offers elevated bridge spans across open gaps AND above low non-roof buildings like cisterns.
+  let reach=ledges.slice();
+  for(let step=0;step<MAX_CANTILEVER;step++){
+   const next=reach.slice();
+   for(const {x,z} of landCells){
+    const i=z*W+x;
+    let best=reach[i];
+    for(const {dx,dz} of FACINGS){
+     if(!inBounds(x+dx,z+dz))continue;
+     const cand=reach[(z+dz)*W+x+dx]-1;
+     if(cand>=tops[i]&&cand<=maxBuildLevel(x,z))best=Math.max(best,cand+1);
+    }
+    next[i]=best;
+   }
+   reach=next;
+  }
   for(const {x,z} of landCells){
    const i=z*W+x;
-   let y=tops[i];
-   for(const {dx,dz} of FACINGS)if(inBounds(x+dx,z+dz))y=Math.max(y,ledges[(z+dz)*W+x+dx]-1);
-   if(y>tops[i]&&y<=maxBuildLevel(x,z))spans.set(i,{x,y,z});
+   const y=reach[i]-1;
+   if(y>=tops[i]&&y>roofTops[i]&&y<=maxBuildLevel(x,z))spans.set(i,{x,y,z});
   }
   return this.surfaceCache={blocks:bs,tops,spans};
  }
@@ -1818,10 +1834,10 @@ export class Scene{
    }
   }
   if(!cutting&&tool==='bridge'){
-   // Hit floating span guides before the terrain below, but not through roofs.
+   // Hit floating span guides at their visible deck elevation (y+0.78..y+1.0), flush with adjacent roofs.
    for(const span of this.surfaces(bs).spans.values()){
     const {x,y,z}=span;
-    lo.set(x-.47,y,z-.47);hi.set(x+.47,y,z+.47);
+    lo.set(x-.48,y+.78,z-.48);hi.set(x+.48,y+1,z+.48);
     const hit=ray.intersectBox(box,out);if(!hit)continue;
     const distance=ray.origin.distanceToSquared(hit);
     if(distance<dist){dist=distance;selected=span;}
@@ -2046,7 +2062,7 @@ export class Scene{
    }
    const why=validation(bs,p,tool,bricks,facing);
    if(bridge&&y>base&&!ground(bs,p)){
-    (why?unsupported:supported).push(p);continue;
+    (why?unsupported:supported).push({x,y:y+.96,z});continue;
    }
    if(why)continue; // Only the active footprint needs a rejection color.
    if(isCrop(tool)&&isIrrigatedTile(bs,p))irrigated.push(p);

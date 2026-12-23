@@ -3,7 +3,7 @@ import { Scene,height } from './scene';
 import { isPanKey,keyboardPan } from './camera';
 import { DesertAudio } from './audio';
 import { tracePathLine,trailCheck } from './trails';
-import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,blockBounds,blockSize,centeredAnchor,elevation,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,AQUEDUCT_IRRIGATION_RANGE,isIrrigatedTile,isRiverFertile,COOLING_RANGE,isCooledTile,GATHER_RANGE,gatherPostTargets,SUN_SENSITIVE_KINDS,solarSensorFor,solarProfile,autoOrientTool, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
+import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,blockBounds,blockSize,blockSolarProfile,centeredAnchor,elevation,key,up,isBuild,lookup,turn,landings,lit,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,AQUEDUCT_IRRIGATION_RANGE,isIrrigatedTile,isRiverFertile,COOLING_RANGE,isCooledTile,GATHER_RANGE,gatherPostTargets,SUN_SENSITIVE_KINDS,solarSensorFor,autoOrientTool, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
 import { newWorld,restartColony,isColonyLost,addSite,addSiteRow,aqueductFacingsForPath,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,effectiveStreamFlow,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,pathConnected,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
 const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
@@ -433,33 +433,40 @@ function updateHUD(){
 }
 function solarHintFor(kind:Kind,p:Pos){
  if(!SUN_SENSITIVE_KINDS.has(kind))return '';
- const prof=solarProfile(world.blocks,p,solarSensorFor(kind));
- const strip=`${prof.dawn?'☀':'◐'}AM ${prof.noon?'☀':'◐'}Noon ${prof.afternoon?'☀':'◐'}PM`;
+ const prof=blockSolarProfile(world.blocks,{...p,kind,facing},solarSensorFor(kind));
+ const mark=(f:number)=>f>=.99?'☀':f<=.01?'◐':`${Math.round(f*100)}%☀`;
+ const strip=`${mark(prof.dawnFrac)}AM ${mark(prof.noonFrac)}Noon ${mark(prof.afternoonFrac)}PM`;
  if(kind==='nursery')return ` · ${strip} · ${prof.afternoon?'Overheated at PM — shade from West!':'PM shade — ideal for hatching!'}`;
- if(kind==='cistern')return ` · ${strip} · ${prof.sunlitPhases===0?'Full shade (4× less evap!)':prof.sunlitPhases===3?'Full sun (4× evap — add shade!)':`${3-prof.sunlitPhases}/3 shaded (lower evap)`}`;
- if(kind==='rack')return ` · ${strip} · ${prof.sunlitPhases>=2?'Fast sun drying (2.2×)':'Mostly shaded (slower drying)'}`;
- if(kind==='farm'||kind==='orchard')return ` · ${strip} · ${prof.sunlitPhases>=2?'Sunny growth (100%)':'Shaded (55% growth)'}`;
- if(kind==='heat')return ` · ${strip} · ${prof.sunlitPhases>=2?'Charges strong overnight warmth':'Shaded — weak thermal charge'}`;
- if(kind==='mirror')return ` · ${strip} · ${prof.sunlitPhases>=2?'Strong solar kiln heat (0 fuel)':'Blocked — needs open sky'}`;
+ if(kind==='cistern'){
+  const shadePct=Math.round((1-prof.avgSun)*100);
+  return ` · ${strip} · ${shadePct===100?'Full shade (4× less evap!)':shadePct===0?'Full sun (4× evap — add East/West walls or bridge roof!)':`${shadePct}% day-shaded (lower evap)`}`;
+ }
+ if(kind==='rack')return ` · ${strip} · ${prof.avgSun>=.65?'Fast sun drying (2.2×)':'Mostly shaded (slower drying)'}`;
+ if(kind==='farm'||kind==='orchard')return ` · ${strip} · ${prof.avgSun>=.65?'Sunny growth (100%)':'Shaded (55% growth)'}`;
+ if(kind==='heat')return ` · ${strip} · ${prof.avgSun>=.65?'Charges strong overnight warmth':'Shaded — weak thermal charge'}`;
+ if(kind==='mirror')return ` · ${strip} · ${prof.avgSun>=.65?'Strong solar kiln heat (0 fuel)':'Blocked — needs open sky'}`;
  if(kind==='awning')return ` · Overhead canopy for paths & geckos beneath (use walls/buildings for sideways shade)`;
  return '';
 }
 function solarStripHtml(b:Block){
  if(b.site||!SUN_SENSITIVE_KINDS.has(b.kind))return '';
- const prof=solarProfile(world.blocks,b,solarSensorFor(b.kind));
+ const prof=blockSolarProfile(world.blocks,b,solarSensorFor(b.kind));
  const wantShade=b.kind==='nursery'||b.kind==='cistern';
- const pill=(label:string,isSun:boolean,focus=false)=>{
-  const good=wantShade?!isSun:isSun;
-  return `<span class="solar-pill ${good?'good':'warn'}${focus?' focus':''}">${isSun?'☀':'◐'} ${label}</span>`;
+ const pill=(label:string,frac:number,focus=false)=>{
+  const isSun=frac>.5, partial=frac>0&&frac<1;
+  const good=wantShade?frac<=.25:frac>=.75;
+  const iconText=partial?`${Math.round(frac*100)}%☀`:isSun?'☀':'◐';
+  return `<span class="solar-pill ${good?'good':'warn'}${focus?' focus':''}">${iconText} ${label}</span>`;
  };
+ const shadePct=Math.round((1-prof.avgSun)*100);
  const note=b.kind==='nursery'?(prof.afternoon?'Afternoon sun overheats eggs — shade from the West with a wall or taller building.':'Afternoon shade protects eggs for hatching.')
-  :b.kind==='cistern'?(prof.sunlitPhases===0?'Full shade cuts evaporation by 4×.':'Exposed cisterns lose 4× more water in sun — shade from East/West with walls or taller buildings.')
+  :b.kind==='cistern'?(shadePct===100?'Full 4-cell shade cuts evaporation by 4×.':`${shadePct}% shaded across all 4 tiles — combine an overhead bridge deck with East/West walls or cliffs to block low morning & afternoon sun.`)
   :b.kind==='rack'?'Direct sun dries raw clay into kiln-ready dry clay 2.2× faster than shade.'
   :b.kind==='farm'||b.kind==='orchard'?'Direct sun grows crops at 100% vs 55% in shade.'
   :b.kind==='heat'?'Direct sun charges thermal stone for overnight warmth within 2 tiles.'
   :b.kind==='mirror'?'Direct sun fires kilns within 2 tiles using zero fuel.'
   :'Overhead shade cover for paths and geckos directly beneath during heatwaves (does not cast sideways wall shadows).';
- return `<div class="solar-strip"><div class="solar-pills">${pill('Dawn',prof.dawn)}${pill('Noon',prof.noon)}${pill('Afternoon',prof.afternoon,b.kind==='nursery')}</div><small>${note}</small></div>`;
+ return `<div class="solar-strip"><div class="solar-pills">${pill('Dawn',prof.dawnFrac)}${pill('Noon',prof.noonFrac)}${pill('Afternoon',prof.afternoonFrac,b.kind==='nursery')}</div><small>${note}</small></div>`;
 }
 function placement(){
  $('tool-advice').hidden=tool==='inspect';$('active-key').textContent=keys[tool]??'';
@@ -715,7 +722,7 @@ if(scene){
    return;
   }
   if(drag.row&&rowStart){
-   cursor={x,y};const p=scene!.pick(x,y,world.blocks,tool,floor);
+   cursor={x,y};const p=scene!.pick(x,y,world.blocks,tool,tool==='bridge'?rowStart.y:floor);
    if(p&&p.y===rowStart.y){
     let line:Pos[];
     if(tool==='aqueduct'){
