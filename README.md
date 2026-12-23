@@ -24,6 +24,7 @@ Requires Node 20+. The WebGL build at `packages/game/dist/index.html` is self-co
 - Workers gather clay from the clay bank and fuel from the brushwood grove. They bring clay to drying racks, mold batches, and move dried batches to kilns. Direct sun dries faster; shade and night are slower, not hard blocks.
 - A gecko loads four dried bricks and one brushwood into a kiln. Firing takes time and works at night. Fired bricks are hauled to storage or directly to construction plans. No stock is created by the clock.
 - Food plots feed the stored pantry. Geckos consume food at dawn. Reachable housing, food and warmth support population growth. Cold spells reduce stored heat; sun walls beside homes help those homes stay warmer through the night.
+- Nurseries cost 4 clay and 2 brushwood from day one. With spare beds and a healthy, supplied colony, hatching progresses 25% per dawn. Each reachable, afternoon-shaded nursery adds 35 percentage points (17.5 in cold snaps or heatwaves). Having one doubles maturation speed. Hatchery Craft upgrades all shaded nurseries to add 55 points each, even in extreme temperatures.
 - Building creates a plan, not an instant structure. Plans wait for deliveries, then a builder. Inspect a plan to prioritize it. Reclaim returns delivered bricks from plans and some bricks from completed buildings. The original storehouse and gathering sites remain as anchors.
 
 ## Paths

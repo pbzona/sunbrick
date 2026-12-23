@@ -106,6 +106,15 @@ import {
 } from './weather';
 
 export const HOME_HATCH_PER_DAY=.25, NURSERY_HATCH_PER_DAY=.35;
+export function nurseryBonus(w:World){
+ if(hasTech(w,'nursery_craft'))return .55;
+ const weather=activeWeather(w)?.kind;
+ return NURSERY_HATCH_PER_DAY*(weather==='cold'||weather==='heatwave' ? .5 : 1);
+}
+export const activeNursery=(w:World,b:Block)=>b.kind==='nursery'&&!b.site&&reach(w,b)&&!lit(w.blocks,b,2);
+export function hatchRate(w:World,nurseries=w.blocks.filter(b=>activeNursery(w,b))){
+ return HOME_HATCH_PER_DAY+nurseries.length*nurseryBonus(w);
+}
 
 export function setDepotFilter(w:World,id:string,good:DepotGood,allowed:boolean){
  const f=w.facilities[id];if(!f)return;
@@ -390,7 +399,7 @@ function resumeInterruptedJob(w:World,a:Agent,n:Nav){
  if(!prev||prev.type!=='haul'||!prev.picked||!a.cargo)return;
  const target=n.byKey.get(prev.to);
  if(!target)return;
- const valid=target.site?a.cargo.good==='brick'&&!!w.sites[prev.to]&&w.sites[prev.to].delivered<META[target.kind].cost:!!w.facilities[prev.to]&&(target.kind!=='cistern'||w.facilities[prev.to].stock.water<CISTERN_CAPACITY);
+ const valid=target.site?!!w.sites[prev.to]&&buildMaterials(target.kind).some(([g,need])=>g===prev.good&&(w.sites[prev.to].deliveredByGood[g]??0)<need):!!w.facilities[prev.to]&&(target.kind!=='cistern'||w.facilities[prev.to].stock.water<CISTERN_CAPACITY);
  if(valid&&assignPath(w,a,n,prev.to))a.job={...prev,amount:a.cargo.amount};
 }
 
@@ -517,7 +526,7 @@ function updateGeckoNeeds(w:World,dt:number,n:Nav,sun:boolean,p:number,coldLevel
  let warmCount=0,hungryCount=0;
  const survivors:Agent[]=[];
  const fallen:{name:string,cause:ShortageCause}[]=[];
- const hasShadedNursery=bs.some(b=>b.kind==='nursery'&&reach(w,b)&&!lit(w.blocks,b,2));
+ const hasShadedNursery=bs.some(b=>activeNursery(w,b));
  for(const a of w.agents){
   // Age progression: hatchlings mature into working adults (2× faster with a shaded nursery), adults age into elders and eventually pass of old age.
   const wasStage=a.stage;
@@ -614,11 +623,11 @@ function dawn(w:World){
  w.cold=coldCount;
  const homes=complete(w).filter(b=>isHousing(b.kind)&&reach(w,b));
  const beds=homes.reduce((n,b)=>n+bedsForBlock(b),0);
- const nurseries=complete(w).filter(b=>b.kind==='nursery'&&reach(w,b)&&!lit(w.blocks,b,2));
+ const nurseries=w.blocks.filter(b=>activeNursery(w,b));
  const adults=w.agents.filter(a=>a.stage!=='hatchling').length;
- // Steady population growth: ~1 hatchling every 4 healthy days naturally, accelerated by shaded nurseries (+0.35/day each).
+ // Steady population growth: ~1 hatchling every 4 healthy days naturally, accelerated by shaded nurseries.
  if(!w.hungry&&thirstyCount===0&&w.cold===0&&avgHappy>=62&&adults>=2&&beds>w.agents.length&&w.agents.length<MAX_POP&&stored(w,'food')>=w.agents.length&&waterStored(w,true)>=w.agents.length){
-  w.hatchProgress=(w.hatchProgress??0)+HOME_HATCH_PER_DAY+nurseries.length*NURSERY_HATCH_PER_DAY;
+  w.hatchProgress=(w.hatchProgress??0)+hatchRate(w,nurseries);
   if(w.hatchProgress>=1-1e-9){
    const due=Math.floor(w.hatchProgress+1e-9);
    const count=Math.min(due,beds-w.agents.length,MAX_POP-w.agents.length);
