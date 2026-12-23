@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MAX_POP,AQUEDUCT_CAPACITY,CISTERN_CAPACITY,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isHousing,isPowerNode,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
+import { MAX_POP,AQUEDUCT_CAPACITY,CISTERN_CAPACITY,INTAKE_CAPACITY,activeWeather,day,effectiveStreamFlow,isCrop,isHousing,isPowerNode,isSleepingIndoors,sleepingOccupants,powerNetworks,type SupplyRoute,type WeatherEvent,type Agent,type Good,type World } from './economy';
 import { canyonStream, canyonSurface, channel, groundHeight, pebbleMesh, sandstone, terraceMesh } from './terrain';
 import { getMapDef,inBounds,isRiverTile,isStreamBank,landCells,MAX_TERRAIN,WATER_LEVEL } from './land';
 import { trailCheck,type TrailMap } from './trails';
@@ -1024,6 +1024,7 @@ function model(kind:ModelKind){
  slab(g,0,.48,0,.779,.82,.779,palette.adobe);bricks(g);
  for(const x of [-.42,.42])for(const z of [-.42,.42])slab(g,x,.503,z,.075,.82,.075,palette.roof);
  arch(g);coping(g,palette.grout);
+ for(const side of [1,2,3])shutters(facade(g,side,1),0,.415,palette.teal);
  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)slab(g,i*.298,.989,j*.298,.288,.022,.288,(i+j)%2?0xcfaa81:palette.roof);
  for(const x of [-.31,0,.31])slab(g,x,.78,0,.052,.052,.952,mesquite);
  return g;
@@ -1536,6 +1537,8 @@ export class Scene{
  routeOverlay=new T.Group();
  private surfaceCache?:{blocks:Block[];tops:number[];spans:Map<number,Pos>};
  private zoneBlocks?:Block[];
+ private hearthLight=new T.MeshBasicMaterial({color:0xffb54f,toneMapped:false});
+ private hearths=new Map<string,{dark:T.Mesh,glow:T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>}>();
  private sectionMaterials=new Map<T.Material,T.Material>();
  private machines=new Map<string,{kind:Block['kind'];rotors:T.Object3D[]}>();
  private lastSpinTime=0;
@@ -1741,8 +1744,13 @@ export class Scene{
  agentPosition(world:World,agentId:number):Pos|null{
   const i=world.agents.findIndex(a=>a.id===agentId);
   if(i<0)return null;
+  const worker=world.agents[i];
+  if(isSleepingIndoors(world,worker)){
+   const home=world.blocks.find(b=>key(b)===worker.homeKey);
+   if(home)return {x:home.x,y:home.y+.5,z:home.z};
+  }
   const g=this.agents[i]?.g;
-  const {x,y,z}=g?.visible?g.position:world.agents[i].pos;
+  const {x,y,z}=g?.visible?g.position:worker.pos;
   return {x,y,z};
  }
  pickAgent(cx:number,cy:number,world:World):number|null{
@@ -1880,12 +1888,21 @@ export class Scene{
   const section=new T.Plane(new T.Vector3(0,-1,0),floor+1);
   const previous=this.machines;this.machines=new Map();
   for(const work of this.industry.values())work.vents?.dispose();
-  this.sailPools.clear();
+  this.sailPools.clear();this.hearths.clear();
   this.blocks=bs;this.objects.clear();this.industry.clear();freeOverlay(this.highlights);freeOverlay(this.grid);this.setPhase(phase);this.level=floor;this.overlay=overlay;
   if(this.firstView){this.firstView=false;this.home();}
   for(const b of bs){
    const {group:m,plot,channel}=this.piece(b);
    if(!b.site){
+    // Housing batches the recessed arch and shutter backs in one dark mesh.
+    // Swap its visible surface, sharing geometry and the normal cutaway pass.
+    if(isHousing(b.kind)&&isVisibleAtCutaway(b.y,floor)){
+     const dark=m.children.find((o):o is T.Mesh=>o instanceof T.Mesh&&o.material===mat(palette.dark));
+     if(dark){
+      const glow=new T.Mesh(dark.geometry,this.hearthLight);
+      glow.visible=false;m.add(glow);this.hearths.set(key(b),{dark,glow});
+     }
+    }
     if(isPowerNode(b.kind)){
      const id=key(b),old=previous.get(id),rotors=m.children.filter(o=>o.userData.spin);
      if(old?.kind===b.kind)rotors.forEach((o,i)=>o.rotation.z=old.rotors[i].rotation.z);
@@ -2372,6 +2389,12 @@ export class Scene{
    }
   }
   const workers=world.agents;
+  const warmth=.93+.055*Math.sin(this.animationTime*1.9)+.015*Math.sin(this.animationTime*4.7);
+  for(const [id,{dark,glow}] of this.hearths){
+   glow.visible=this.phase===3&&sleepingOccupants(world,id)>0;
+   dark.visible=!glow.visible;
+   if(glow.visible)glow.material.color.setRGB(1,.52*warmth,.08*warmth);
+  }
   const collecting=new Set<string>();
   for(const {job} of workers)if(job?.type==='work')collecting.add(job.at);
   const pulse=.5+.5*Math.sin(this.animationTime*4.8);
@@ -2483,7 +2506,7 @@ export class Scene{
    const next=route[crossed?2:1];
    if(step>.8&&next)roundCorner(pt,walkPoint(this.blocks,p),walkPoint(this.blocks,q),walkPoint(this.blocks,next),1-step);
    if(step<.2&&a.previous)roundCorner(pt,walkPoint(this.blocks,a.previous),walkPoint(this.blocks,p),walkPoint(this.blocks,q),step);
-   a.g.visible=this.level===SURFACE||pt.y<=this.level+.05;
+   a.g.visible=!isSleepingIndoors(world,worker)&&(this.level===SURFACE||pt.y<=this.level+.05);
    a.g.position.set(pt.x,pt.y,pt.z);
    poseGecko(a,worker,this.animationTime,moving?dt:0);
    // The soles meet sand or the raised path cap; keep the tracking anchor on
