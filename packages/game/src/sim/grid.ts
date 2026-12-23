@@ -339,7 +339,7 @@ export function validation(bs:Block[],p:Pos,t:Tool,bricks:number,facing:Facing=0
  if(t==='brush'&&p.y!==elevation(p.x,p.z))return 'Plant desert scrub on natural canyon ground, not a rooftop.';
  if(t==='intake'){
   const {dx,dz}=FACINGS[facing];
-  if(base.some(c=>!isStreamBank(c.x,c.y,c.z)))return 'Place the 2-tile stream intake along a level riverbank directly beside the river.';
+  if(base.some(c=>!isStreamBank(c.x,c.y,c.z)))return 'Choose a level riverbank for the intake.';
   if(base.some(c=>!isRiverTile(c.x+dx,c.z+dz)))return 'Rotate the stream intake so both suction lifts face the river.';
  }
  if(t==='stairs'&&Object.values(landings(p,facing)).some(n=>n.x<0||n.x>=W||n.z<0||n.z>=H))return 'Turn the stairs: a landing would be off the grid.';

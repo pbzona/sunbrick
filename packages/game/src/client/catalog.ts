@@ -1,5 +1,5 @@
-import { blockSize, COOLING_RANGE, GATHER_RANGE, H, isBuild, MAX_CANTILEVER, MIN, W, type Kind, type MapDef, type Tool } from '../sim';
-import { formatMaterialCost, type Good } from '../economy';
+import { buildMaterials, COOLING_RANGE, GATHER_RANGE, H, isBuild, MAX_CANTILEVER, MIN, W, type Kind, type MapDef, type Tool } from '../sim';
+import { formatMaterialCost, fmtQty, type Good } from '../economy';
 
 export const icons:Record<string,string>={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',room:'<path d="m3 9 9-5 9 5v9l-9 5-9-5zM3 9l9 5 9-5m-9 5v9"/>',stairs:'<path d="M3 20v-4h5v-4h5V8h5V4h3v16Z"/>',awning:'<path d="M4 9 7 4h10l3 5v3H4zm3 3v8m10-8v8M9 12l1-8m4 0 1 8"/>',inspect:'<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',remove:'<path d="M5 7h14m-12 0 1 13h8l1-13M9 7V4h6v3m-4 3v7m2-7v7"/>',rotate:'<path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/>',reset:'<path d="M4 10a8 8 0 1 1 1 7m-1-7V4m0 6h6"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',home:'<path d="M3 11 12 4l9 7M6 10v10h12V10m-8 10v-6h4v6"/>',brick:'<path d="m2 10 12-6 8 4v6l-12 6-8-4zm0 0 8 4 12-6m-12 6v6"/>',play:'<path d="m9 5 11 7-11 7z"/>',eye:'<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',layers:'<path d="m3 9 9-5 9 5-9 5zm0 4 9 5 9-5m-18 4 9 5 9-5"/>',chevron:'<path d="m9 5 7 7-7 7"/>',kiln:'<path d="M5 20V9l7-5 7 5v11Zm4 0v-5a3 3 0 0 1 6 0v5"/>',nursery:'<path d="M4 20h16v-7L12 5 4 13Zm3-9 5-6 5 6m-5 1v5"/>',rack:'<path d="M3 7h18v10H3zm0 4h18M3 14h18M6 17v4m12-4v4"/>',depot:'<path d="M3 9l9-5 9 5v11H3zm4 11v-8h10v8m-10-4h10"/>',farm:'<path d="M5 20h14M12 20v-9M12 12C5 12 4 8 4 5c5 0 8 3 8 7Zm0 3c0-5 4-7 8-7 0 4-3 7-8 7Z"/>',heat:'<path d="M3 19h18M5 16h14M8 13c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8m4 8c-3-3 3-4 0-8"/>',deck:'<path d="M3 8h18v4H3zm3 4v8m12-8v8M3 20h18"/>',intake:'<path d="M3 14h18l-2 6H5zM6 14V6m-3 1 16-4m-3 1v5m-3 0h6l-1 5h-4z"/>',cistern:'<path d="M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0Zm1 1.5V18c0 4 16 4 16 0V7.5M4 12q8 4 16 0m-8 2v4"/>',water:'<path d="M12 2C10 6 5 10 5 14a7 7 0 0 0 14 0c0-4-5-8-7-12ZM9 14a3 3 0 0 0 3 3"/>',pause:'<path d="M9 5v14m6-14v14"/>'};
 export const icon=(k:string)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]}</svg>`;
@@ -8,14 +8,28 @@ export const tools:Tool[]=['path','room','hall','courtyard','windcatcher','stair
 export const names:Record<Tool,string>={path:'Path',room:'Room',hall:'Terrace hall',courtyard:'Courtyard villa',windcatcher:'Windcatcher',stairs:'Stairs',deck:'Deck',pillar:'Pillar',bridge:'Bridge deck',rack:'Drying yard',kiln:'Kiln',glazer:'Glaze kiln',charburner:'Charcoal clamp',mirror:'Solar concentrator',windmill:'Windmill',shaft:'Drive shaft',mill:'Brick press',pump:'Water pump',depot:'Storehouse',study:'Survey study',farm:'Food plot',orchard:'Orchard',woodpost:'Brushwood post',brush:'Plant scrub',intake:'Stream intake',cistern:'Cistern',aqueduct:'Aqueduct',heat:'Sun wall',awning:'Shade sail',nursery:'Nursery',inspect:'Inspect',remove:'Reclaim',pit:'Clay bank'};
 export const keys:Partial<Record<Tool,string>>={path:'P',room:'1',hall:'B',stairs:'2',deck:'3',pillar:'L',bridge:'K',rack:'4',kiln:'5',glazer:'G',charburner:'M',mirror:'O',windmill:'N',shaft:'J',mill:'F',pump:'Y',depot:'6',study:'T',farm:'7',orchard:'Z',intake:'I',cistern:'C',aqueduct:'U',heat:'8',awning:'9',nursery:'0',inspect:'V',remove:'X'};
 export const nameGood:Record<Good,string>={brick:'Sunbricks',glazed:'Glazed',clay:'Clay',fuel:'Brushwood',charcoal:'Charcoal',food:'Food',water:'Water',green:'Dry clay'};
-export const tip:Partial<Record<Tool,string>>={path:'Click or drag a straight line or 90° bend (R flips corner, Esc/Right-click cancels). Geckos walk 1.5× faster on paved paths.',room:'Six beds when reachable (built from raw clay).',hall:'Two-tile, two-story housing hall with 14 beds and a high flat roof.',courtyard:'3×3 passively cooled courtyard villa with 18 beds and a stackable flat roof.',windcatcher:`Soaring 3-story passive cooling tower. Cools homes within ${COOLING_RANGE} tiles (±2 levels) during heatwaves.`,stairs:'Connect a lower tile to an upper terrace, roof, or door.',deck:'A walkable support for the next floor.',pillar:'Load-bearing stone column supporting elevated bridges and decks.',bridge:`Cantilevers up to ${MAX_CANTILEVER} tiles from a pillar, cliff, or roof. Accepts paths and stairs above while staying open underneath.`,rack:'Free sunlit 2-tile yard that sun-dries raw clay into kiln-ready dry clay (2.2× faster in direct sun).',kiln:'2×2 two-story brick kiln (built from raw clay). Fires 4 dry clay into Sunbricks using solar heat (0 fuel), charcoal, or brushwood.',glazer:'2×2 two-story ceramic kiln. Fires glazed tiles from Sunbricks, clay, and heat.',charburner:'Converts 2 brushwood into 2 hotter-burning charcoal (fires kilns in 4.5s vs 7.0s).',mirror:'Researched solar array. Focuses direct sunlight into kilns within 2 tiles for zero-fuel daytime firing.',windmill:'Towering 2×2 three-story wind tower generating 6+ mechanical torque (more on higher cliffs/roofs).',shaft:'Transmits mechanical torque horizontally or vertically between windmills and machines.',mill:'Powered 2×1 press (4 torque). Rapidly presses 4 raw clay into kiln-ready dry clay without sun drying.',pump:'Tall 2-story water pump (3 torque). Lifts finite water up to +3 levels from a lower intake or cistern into a higher aqueduct.',depot:'2×2 storehouse (160 capacity) storing goods and supplying construction.',study:'2×2 two-story observatory and drafting house. Staff earn knowledge to unlock technologies.',farm:'Sow desert crops directly into soil for free (grows naturally along fertile riverbanks), or build a rooftop garden (2 clay).',orchard:'Researched 2×2 terraced orchard. Needs canyon soil (not roofs), grows slower, and yields 12 food.',intake:'Draws finite water from the canyon stream along the lowest south bank.',cistern:'Stores up to 24 drinking water when reachable from the gate.',aqueduct:'Moves water by gravity along supports from higher cisterns to lower tanks or food plots.',heat:'Stores solar warmth for homes next to it.',awning:'Casts shade without blocking the path below.',nursery:'Afternoon shade doubles maturation and adds 35% hatch progress per healthy dawn. Cold snaps and heatwaves halve this bonus until Hatchery Craft.',inspect:'Pick a building or construction plan to see its status.',remove:'Cancel a plan or salvage part of a building.'};
- tip.brush='Plant sustainable desert scrub for brushwood fuel on natural canyon ground (grows faster near water).';
- tip.woodpost=`Free collector flag. Harvests all desert scrub within ${GATHER_RANGE} tiles (+50% faster brushwood) and stacks bundles for haulers.`;
+export const tip:Partial<Record<Tool,string>>={
+ path:'Drag to pave · R flips bends · X removes',
+ room:'6 beds',hall:'14 beds · build on the roof',courtyard:'18 beds · passive cooling',
+ windcatcher:`Cools homes within ${COOLING_RANGE} tiles during heatwaves`,
+ stairs:'Point uphill toward a ledge or roof',deck:'Supports paths and buildings',pillar:'Supports bridges and decks',
+ bridge:`Extends up to ${MAX_CANTILEVER} tiles from a support`,
+ rack:'Dries clay 2.2× faster in sunlight',kiln:'Fires dry clay into sunbricks',glazer:'Fires sunbricks and clay into glazed tiles',
+ charburner:'Turns brushwood into faster-burning charcoal',mirror:'Powers kilns within 2 tiles in sunlight',
+ windmill:'6+ torque · stronger on high ground',shaft:'Connects windmills to machines',mill:'Dries clay without sunlight · 4 torque',
+ pump:'Lifts water up to 3 levels · 3 torque',depot:'Stores 160 goods',study:'Employs researchers to earn knowledge',
+ farm:'Plant near water or irrigate',orchard:'12 food per harvest · soil only',intake:'Face the river from a level bank',
+ cistern:'Stores 24 water · shade reduces evaporation',aqueduct:'Carries water downhill · R flips bends',
+ heat:'Stores sunlight to warm nearby homes',awning:'Shades the path below',nursery:'Afternoon shade boosts hatching and doubles maturation',
+ brush:'Grows faster near water',woodpost:`Harvests scrub within ${GATHER_RANGE} tiles`,
+ inspect:'Select a building or plan',remove:'Cancel a plan or salvage a building',
+};
  icons.woodpost='<path d="M6 20V4m0 2h10l-2 3 2 3H6"/><path d="M10 20h10M12 16h6M13 13h4"/>';
 export const categories=[{id:'routes',name:'Routes',icon:'path',tools:['path','stairs','deck','pillar','bridge']},{id:'homes',name:'Homes',icon:'room',tools:['room','hall','courtyard','windcatcher','heat','awning','nursery']},{id:'works',name:'Works',icon:'kiln',tools:['rack','kiln','glazer','charburner','mirror','windmill','shaft','mill','depot','study']},{id:'food',name:'Supply',icon:'farm',tools:['farm','orchard','woodpost','brush','intake','cistern','aqueduct','pump']}] as const;
 export type Category=typeof categories[number]['id'];
 export const categoryOf=(tool:Tool)=>categories.find(c=>(c.tools as readonly Tool[]).includes(tool));
-export const goodIcons={green:'rack',brick:'brick',glazed:'glazed',food:'farm',water:'water',clay:'clay',fuel:'wood'} as const;
+export const goodIcons:Record<Good,string>={charcoal:'charcoal',green:'rack',brick:'brick',glazed:'glazed',food:'farm',water:'water',clay:'clay',fuel:'wood'} as const;
+icons.charcoal='<path d="m2 17 2-7 6-5 5 2 2 5 4 1 1 6H4zM4 10l6 2 5-5m-5 5-1 7m8-7-3 7"/>';
 icons.clay='<path d="m3 18 2-7 5-6 7 3 4 10z"/><path d="m7 15 3-4 3 3"/>';
 icons.wood='<path d="M5 21 18 4M9 16l-5-5m9 0 1-8m-3 11 9-3"/>';
 icons.people='<circle cx="12" cy="7" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/>';
@@ -54,6 +68,18 @@ export const mapPreviewSvg=(def:MapDef)=>{
  cells.push(`<rect x="${Math.floor(def.hub.x/step)*3}" y="${Math.floor(def.hub.z/step)*3}" width="4" height="4" fill="#f5efe6" stroke="#2c2926" stroke-width=".8"/>`);
  return `<svg class="map-thumb" viewBox="0 0 ${gw*3} ${gh*3}" aria-hidden="true">${cells.join('')}</svg>`;
 };
-export const sizeTag=(t:Kind)=>{const [w,h,d]=blockSize(t);return w===1&&h===1&&d===1?'':h>1?`${w}×${d} · ${h}F`:`${w}×${d}`;};
-export const trayCost=(t:Kind)=>{const c=t==='brush'||t==='rack'||t==='woodpost'?'Free':t==='farm'?'Free / 2 clay':formatMaterialCost(t),s=sizeTag(t);return s?`${s} · ${c}`:c;};
-export const toolButton=(t:Tool)=>`<button class="tool" type="button" data-tool="${t}" title="${names[t]} (${keys[t]})"><span class="tool-icon">${icon(t)}</span><span>${names[t]}</span>${isBuild(t)?`<small title="${trayCost(t)}">${trayCost(t)}</small>`:''}</button>`;
+export function resourceAmount(g:Good,amount:number){
+ const label=g==='brick'&&amount===1?'Sunbrick':g==='glazed'?(amount===1?'Glazed tile':'Glazed tiles'):nameGood[g];
+ return `<span class="amount ${g}" title="${label}">${icon(goodIcons[g])}${fmtQty(amount)}<span class="sr-only"> ${label}</span></span>`;
+}
+export function costHtml(t:Kind,soil?:boolean){
+ if(t==='farm'&&soil)return 'Free';
+ const amounts=buildMaterials(t).map(([g,n])=>resourceAmount(g,n)).join('');
+ if(t==='farm'&&soil===undefined)return `Free on soil · ${amounts} on roofs`;
+ return amounts||'Free';
+}
+export function toolButton(t:Tool){
+ const shortcut=keys[t]?` (${keys[t]})`:'';
+ const cost=isBuild(t)?` · ${t==='farm'?`Free on soil, ${formatMaterialCost(t)} on roofs`:formatMaterialCost(t)}`:'';
+ return `<button class="tool" type="button" data-tool="${t}" title="${names[t]}${shortcut}${cost}"><span class="tool-icon">${icon(t)}</span><span>${names[t]}</span>${isBuild(t)?`<small>${costHtml(t)}</small>`:''}</button>`;
+}

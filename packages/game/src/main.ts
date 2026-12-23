@@ -2,11 +2,11 @@ import './style.css';
 import { Scene, height } from './render';
 import { isPanKey, keyboardPan } from './client/camera';
 import { DesertAudio } from './client/audio';
-import { categories, categoryOf, icon, keys, names, nameGood, tip, tools, trayCost, type Category } from './client/catalog';
+import { categories, categoryOf, icon, keys, names, nameGood, tip, tools, costHtml, resourceAmount, type Category } from './client/catalog';
 import { renderAppShell } from './client/template';
 import { tracePathLine, trailCheck } from './sim/trails';
 import { W,H,MIN,MAX,MAPS,getMapDef,SURFACE,PHASES,META,FACINGS,address,blockBounds,blockSize,blockSolarProfile,centeredAnchor,elevation,key,up,isBuild,lookup,turn,landings,walkable,hasDirectionalEntrance,entranceTile,bridgeSpanSupport,MAX_CANTILEVER,previewAqueductFlow,IRRIGATION_RANGE,AQUEDUCT_IRRIGATION_RANGE,isIrrigatedTile,isRiverFertile,COOLING_RANGE,isCooledTile,GATHER_RANGE,gatherPostTargets,SUN_SENSITIVE_KINDS,solarSensorFor,autoOrientTool, type Block,type Kind,type Facing,type MapDef,type MapId,type Pos,type Tool } from './sim';
-import { hatchRate,newWorld,restartColony,isColonyLost,addSite,addSiteRow,aqueductFacingsForPath,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,effectiveStreamFlow,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,formatMaterialCost,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,pathConnected,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
+import { hatchRate,newWorld,restartColony,isColonyLost,addSite,addSiteRow,aqueductFacingsForPath,traceRow,DRAGGABLE_BUILD_KINDS,applyUndo,applyRedo,remove,unsupported,tick,simRateForSpeed,day,phase,clock,stock,stored,waterStored,waterCapacity,waterDays,weatherForecast,weatherKindLabel,weatherSeverityLabel,activeWeatherEffects,effectiveStreamFlow,ambientTemp,tempBand,weatherTempRange,formatTemp,formatTempRange,droughtReserveWarning,drinkingWaterWarning,colonyShortageWarning,shortageCauseLabel,geckoShortage,geckoWorkFactor,geckoNeedSummary,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,buildingStatus,intakeSummary,cisternSummary,fmtQty,INTAKE_CAPACITY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,ROLES,MAX_POP,TECHS,DEPOT_GOODS,isHousing,bedsForBlock,depotAccepts,depotTarget,setDepotFilter,setDepotTarget,setDedicatedHaulers,hasTech,requiredTechFor,isToolUnlocked,canUnlockTech,unlockTech,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,isControllableWorkplace,pathConnected,reach,foodDays,paintTrail,trailsOf,serializeWorld,deserializeWorld,type World,type Good,type DepotGood,type Role,type TechId,type TempUnit,type EditRecord } from './economy';
 const $=<E extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id)! as E;
 $('app').innerHTML = renderAppShell();
 const test=new URLSearchParams(location.search).has('test'),STORE='sunbrick-economy-v20',TEMP_UNIT_STORE='sunbrick-temp-unit',MILESTONE_STORE='sunbrick-milestones-hidden';
@@ -284,7 +284,6 @@ function updateHUD(){
   el.hidden=!unlocked;
   el.dataset.locked=String(!unlocked);
   el.disabled=!unlocked;
-  el.title=`${names[t]}${keys[t]?` (${keys[t]})`:''}`;
  });
  const avgHappy=world.agents.length?Math.round(world.agents.reduce((n,a)=>n+a.needs.happiness,0)/world.agents.length):0;
  $('morale-avg').textContent=`${avgHappy}% avg mood`;
@@ -324,15 +323,15 @@ function updateHUD(){
     scene?.renderSupplyRoutes(diag.routes,floor);
     const progress=site?site.delivered/META[chosen.kind].cost:f?.firing?1-f.firing/7:f?.drying?f.drying/11:chosen.kind==='intake'&&f?(f.supply??0)/INTAKE_CAPACITY:chosen.kind==='cistern'&&f?f.stock.water/CISTERN_CAPACITY:null;
     const titleIcon=chosen.kind==='pit'?'clay':chosen.kind==='brush'?'wood':chosen.kind;
-    const entries=f?Object.entries(f.stock).filter(([,n])=>n>0).map(([g,n])=>`${fmtQty(n)} ${nameGood[g as Good].toLowerCase()}`).join(' · '):'';
-    const accessNote=!chosen.site&&hasDirectionalEntrance(chosen.kind)&&reach(world,chosen)?(pathConnected(world,chosen)?'Fast paved street':'Dirt approach · pave for faster hauling'):'';
+    const entries=f?Object.entries(f.stock).filter(([,n])=>n>0).map(([g,n])=>resourceAmount(g as Good,n)).join(''):'';
+    const accessNote=!chosen.site&&hasDirectionalEntrance(chosen.kind)&&reach(world,chosen)?(pathConnected(world,chosen)?'Paved access':'Dirt access'):'';
     const extra=chosen.kind==='intake'&&f&&!reach(world,chosen)?intakeSummary(world,f):chosen.kind==='cistern'&&f?(!reach(world,chosen)?`${cisternSummary(world,f)} (isolated)`:world.waterReserve>0?`Drinking reserve: ${world.waterReserve} water protected from irrigation`:''):accessNote;
     const stallHtml=diag.stall!=='none'?`<div class="stall-badge" data-stall="${diag.stall}">${diag.explanation}</div>`:'';
     const routeHtml=diag.routes.length?`<div class="route-summary">${diag.routes.map(r=>`<span class="route-chip ${r.kind}">${r.kind==='gate'?'Hub':r.kind==='input'?'In':'Out'}: ${r.label} (${r.cost.toFixed(1)})</span>`).join('')}</div>`:'';
     const depotFilter=chosen.kind==='depot'&&!chosen.site&&f?`<div class="depot-filters">${DEPOT_GOODS.map(g=>{const on=depotAccepts(f,g),tgt=depotTarget(f,g);return `<div class="filter-row"><label><input type="checkbox" data-depot-filter="${g}" ${on?'checked':''}/> ${nameGood[g]}</label><div class="filter-stepper"><button type="button" class="square small" data-depot-target="${g}" data-delta="-4" aria-label="Decrease ${nameGood[g]} target">−</button><b>${tgt}</b><button type="button" class="square small" data-depot-target="${g}" data-delta="4" aria-label="Increase ${nameGood[g]} target">+</button></div></div>`;}).join('')}</div>`:'';
     const titleName=chosen.kind==='depot'&&chosen.fixed?'Colony Center':META[chosen.kind].name;
     content=`<div class="inspect-title">${icon(titleIcon)}<h2>${titleName}${chosen.site?' plan':''}</h2></div><p>${buildingStatus(world,chosen)}</p>${solarStripHtml(chosen)}${stallHtml}${progress!==null?`<progress aria-label="Progress" max="1" value="${Math.min(1,progress)}"></progress>`:''}${routeHtml}${depotFilter}${extra||entries||jobs.length?`<small>${[extra,entries,jobs.length?`${jobs.length} assigned`:null].filter(Boolean).join(' · ')}</small>`:''}`;
-   }else if(trail){scene?.renderSupplyRoutes([],floor);content=`<div class="inspect-title">${icon('path')}<h2>Settlement path</h2></div><p>Geckos travel faster along connected path tiles.</p>`;}
+   }else if(trail){scene?.renderSupplyRoutes([],floor);content=`<div class="inspect-title">${icon('path')}<h2>Settlement path</h2></div><p>1.5× travel speed.</p>`;}
   }
   const inspector=$('inspector');if(inspector.dataset.content!==content){inspector.innerHTML=content;inspector.dataset.content=content;}
  }else scene?.renderSupplyRoutes([],floor);
@@ -361,18 +360,14 @@ function updateHUD(){
 function solarHintFor(kind:Kind,p:Pos){
  if(!SUN_SENSITIVE_KINDS.has(kind))return '';
  const prof=blockSolarProfile(world.blocks,{...p,kind,facing},solarSensorFor(kind));
- const mark=(f:number)=>f>=.99?'☀':f<=.01?'◐':`${Math.round(f*100)}%☀`;
- const strip=`${mark(prof.dawnFrac)}AM ${mark(prof.noonFrac)}Noon ${mark(prof.afternoonFrac)}PM`;
- if(kind==='nursery')return ` · ${strip} · ${prof.afternoon?'Overheated at PM — shade from West!':'PM shade — ideal for hatching!'}`;
- if(kind==='cistern'){
-  const shadePct=Math.round((1-prof.avgSun)*100);
-  return ` · ${strip} · ${shadePct===100?'Full shade (4× less evap!)':shadePct===0?'Full sun (4× evap — add East/West walls or bridge roof!)':`${shadePct}% day-shaded (lower evap)`}`;
- }
- if(kind==='rack')return ` · ${strip} · ${prof.avgSun>=.65?'Fast sun drying (2.2×)':'Mostly shaded (slower drying)'}`;
- if(kind==='farm'||kind==='orchard')return ` · ${strip} · ${prof.avgSun>=.65?'Sunny growth (100%)':'Shaded (55% growth)'}`;
- if(kind==='heat')return ` · ${strip} · ${prof.avgSun>=.65?'Charges strong overnight warmth':'Shaded — weak thermal charge'}`;
- if(kind==='mirror')return ` · ${strip} · ${prof.avgSun>=.65?'Strong solar kiln heat (0 fuel)':'Blocked — needs open sky'}`;
- if(kind==='awning')return ` · Overhead canopy for paths & geckos beneath (use walls/buildings for sideways shade)`;
+ const sunny=prof.avgSun>=.65;
+ if(kind==='nursery')return prof.afternoon?' · Needs shade from the west':' · Afternoon shade ✓';
+ if(kind==='cistern')return prof.avgSun===1?' · Exposed: high evaporation':` · ${Math.round((1-prof.avgSun)*100)}% shade`;
+ if(kind==='rack')return sunny?' · Fast drying':' · Slow drying';
+ if(kind==='farm'||kind==='orchard')return sunny?' · Sunny':' · Shade slows growth';
+ if(kind==='heat')return sunny?' · Strong charge':' · Weak charge';
+ if(kind==='mirror')return sunny?' · Direct sun':' · Needs open sky';
+ if(kind==='awning')return ' · Shades tiles below';
  return '';
 }
 function solarStripHtml(b:Block){
@@ -386,17 +381,16 @@ function solarStripHtml(b:Block){
   return `<span class="solar-pill ${good?'good':'warn'}${focus?' focus':''}">${iconText} ${label}</span>`;
  };
  const shadePct=Math.round((1-prof.avgSun)*100);
- const note=b.kind==='nursery'?(prof.afternoon?'Afternoon sun overheats eggs — shade from the West with a wall or taller building.':'Afternoon shade protects eggs for hatching.')
-  :b.kind==='cistern'?(shadePct===100?'Full 4-cell shade cuts evaporation by 4×.':`${shadePct}% shaded across all 4 tiles — combine an overhead bridge deck with East/West walls or cliffs to block low morning & afternoon sun.`)
-  :b.kind==='rack'?'Direct sun dries raw clay into kiln-ready dry clay 2.2× faster than shade.'
-  :b.kind==='farm'||b.kind==='orchard'?'Direct sun grows crops at 100% vs 55% in shade.'
-  :b.kind==='heat'?'Direct sun charges thermal stone for overnight warmth within 2 tiles.'
-  :b.kind==='mirror'?'Direct sun fires kilns within 2 tiles using zero fuel.'
-  :'Overhead shade cover for paths and geckos directly beneath during heatwaves (does not cast sideways wall shadows).';
+ const note=b.kind==='nursery'?(prof.afternoon?'Add shade to the west.':'Afternoon shade boosts hatching.')
+  :b.kind==='cistern'?`${shadePct}% shaded · Full shade cuts evaporation by 75%.`
+  :b.kind==='rack'?'Clay dries 2.2× faster in sunlight.'
+  :b.kind==='farm'||b.kind==='orchard'?'Crops grow at 55% speed in shade.'
+  :b.kind==='heat'?'Sunlight warms homes within 2 tiles overnight.'
+  :b.kind==='mirror'?'Sunlight powers kilns within 2 tiles.'
+  :'Shades only the path below.';
  return `<div class="solar-strip"><div class="solar-pills">${pill('Dawn',prof.dawnFrac)}${pill('Noon',prof.noonFrac)}${pill('Afternoon',prof.afternoonFrac,b.kind==='nursery')}</div><small>${note}</small></div>`;
 }
 function placement(){
- $('tool-advice').hidden=tool==='inspect';$('active-key').textContent=keys[tool]??'';
  const trailMap=trailsOf(world);
  const anchor=hover&&isBuild(tool)?centeredAnchor(hover,tool,facing):hover;
  const bHover=hover&&lookup(world.blocks,hover);
@@ -412,20 +406,39 @@ function placement(){
  if(!pin.hidden&&hover){pin.textContent=`${address(hover)} · L${hover.y} · ${why?'Blocked':removePathHover?'Remove path':tool==='path'?'Path':'Plan'}`;pin.dataset.invalid=String(!!why);labels();}
  $('tile-legend').hidden=!isBuild(tool);
  if(why&&tool!=='inspect')$('hint').textContent=why;
- else if(tool==='path')$('hint').textContent=pathStart?`Laying ${pathCells.length} ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`:'Click or drag a straight line or 90° bend (R flips corner, Reclaim X removes paths).';
+ else if(tool==='path')$('hint').textContent=pathStart?`Laying ${pathCells.length} ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`:tip.path!;
  else if(tool==='remove'&&pathStart)$('hint').textContent=`Removing ${pathCells.length} path ${pathCells.length===1?'tile':'tiles'} · R flips corner · Esc cancels`;
- else if(removePathHover)$('hint').textContent='Remove path tile (click or drag a straight line / 90° bend).';
+ else if(removePathHover)$('hint').textContent='Drag to remove paths';
  else if(tool==='remove'&&target&&b)$('hint').textContent=`Reclaim ${b.site?`${META[b.kind].name} plan (full refund)`:META[b.kind].name}.`;
- else if(tool==='inspect'&&target&&trailMap[key(target)]&&!b)$('hint').textContent='Settlement path · 1.5× faster hauling and walking.';
+ else if(tool==='inspect'&&target&&trailMap[key(target)]&&!b)$('hint').textContent='Path · 1.5× travel speed';
  else if(tool==='inspect'&&b){const nm=b.site?`${META[b.kind].name} plan`:b.fixed&&b.kind==='depot'?'Colony Center':META[b.kind].name;$('hint').textContent=`${nm} · ${buildingStatus(world,b)}`;}
  else if(anchor&&isBuild(tool)){
   const shade=solarHintFor(tool,anchor);
-  const irrig=tool==='farm'||tool==='orchard'?` · ${isIrrigatedTile(world.blocks,anchor,false)?'Irrigated (near cistern or aqueduct)':isRiverFertile(anchor)&&effectiveStreamFlow(world)>0?'Naturally fertile riverbank':`Dry (place on fertile riverbank, within ${IRRIGATION_RANGE} tiles of a cistern, or within ${AQUEDUCT_IRRIGATION_RANGE} tiles of an aqueduct)`}`:tool==='woodpost'?(()=>{const n=gatherPostTargets(world.blocks,anchor).length;return n?` · ${n} desert scrub ${n===1?'grove':'groves'} within ${GATHER_RANGE} tiles (+50% faster brushwood)`:` · No desert scrub within ${GATHER_RANGE} tiles`;})():tool==='cistern'?` · Irrigates plots within ${IRRIGATION_RANGE} tiles · connects to aqueducts on any side`:tool==='windcatcher'?` · Passively cools homes within ${COOLING_RANGE} tiles`:tool==='room'||tool==='hall'||tool==='courtyard'?` · ${isCooledTile(world.blocks,anchor)?'Passively cooled (Windcatcher)':tool==='courtyard'?'Shaded courtyard cooling':'Uncooled (pair with Windcatcher for heatwaves)'}`:'';
-  const doorway=hasDirectionalEntrance(tool)?(()=>{const d=entranceTile({...anchor,kind:tool,facing});return !walkable(world.blocks,d)?' · Doorway blocked':trailMap[key(d)]?' · Fast paved street':' · Dirt approach (works; pave for 1.5× speed)';})():'';
-  const spanInfo=tool==='bridge'?(()=>{const s=bridgeSpanSupport(world.blocks,anchor);return s.ok?(s.span===0?' · Directly anchored':` · Cantilever span ${s.span} / ${MAX_CANTILEVER}`):' · Unsupported span';})():tool==='aqueduct'?(()=>{const flow=previewAqueductFlow(world.blocks,anchor,facing);return ` · Gravity ${FACINGS[facing].label.toLowerCase()}${flow.length>1?` (${flow.length-1} downstream)`:''} · Irrigates ${AQUEDUCT_IRRIGATION_RANGE} tiles alongside/below · Drag L-bends (R flips corner)`;})():'';
-  const costLabel=tool==='brush'?'Free to plant':tool==='rack'||tool==='woodpost'?'Free to set up':tool==='farm'&&anchor.y===elevation(anchor.x,anchor.z)?'Free on soil':`${formatMaterialCost(tool)} to deliver`;
-  $('hint').textContent=`${names[tool]} · ${costLabel}${shade}${irrig}${doorway}${spanInfo}${ends?` · ${ends.high?'Upper end lines up':'No upper landing yet'}`:''}`;
- }else $('hint').textContent=isBuild(tool)?`${names[tool]} · ${trayCost(tool)} · ${tip[tool]}`:tip[tool]??'';
+  let detail='';
+  if(tool==='farm'||tool==='orchard'){
+   detail=isIrrigatedTile(world.blocks,anchor,false)?'Irrigated':isRiverFertile(anchor)&&effectiveStreamFlow(world)>0?'Fertile riverbank':`Dry · Add a cistern within ${IRRIGATION_RANGE} tiles or aqueduct within ${AQUEDUCT_IRRIGATION_RANGE}`;
+  }else if(tool==='woodpost'){
+   const n=gatherPostTargets(world.blocks,anchor).length;
+   detail=n?`${n} ${n===1?'grove':'groves'} in reach`:`No scrub within ${GATHER_RANGE} tiles`;
+  }else if(tool==='cistern')detail=`Irrigates within ${IRRIGATION_RANGE} tiles`;
+  else if(tool==='windcatcher')detail=`Cools homes within ${COOLING_RANGE} tiles`;
+  else if(isHousing(tool))detail=isCooledTile(world.blocks,anchor)||tool==='courtyard'?'Cooled':'Uncooled';
+  else if(tool==='bridge'){
+   const span=bridgeSpanSupport(world.blocks,anchor);
+   detail=span.ok?(span.span===0?'Anchored':`Span ${span.span}/${MAX_CANTILEVER}`):'Unsupported';
+  }else if(tool==='aqueduct'){
+   const flow=previewAqueductFlow(world.blocks,anchor,facing);
+   detail=`Flows ${FACINGS[facing].label.toLowerCase()}${flow.length>1?` · ${flow.length-1} downstream`:''} · R flips bends`;
+  }else if(ends)detail=ends.high?'Upper landing connected':'No upper landing';
+  if(hasDirectionalEntrance(tool)){
+   const door=entranceTile({...anchor,kind:tool,facing});
+   const access=!walkable(world.blocks,door)?'Door blocked':trailMap[key(door)]?'Paved access':'Dirt access';
+   detail=[detail,access].filter(Boolean).join(' · ');
+  }
+  const cost=costHtml(tool,anchor.y===elevation(anchor.x,anchor.z));
+  $('hint').innerHTML=`${names[tool]} · ${cost}${shade}${detail?` · ${detail}`:''}`;
+ }else if(isBuild(tool))$('hint').innerHTML=`${names[tool]} · ${costHtml(tool)} · ${tip[tool]}`;
+ else $('hint').textContent=tip[tool]??'';
  const turnBtn=$('facing');turnBtn.hidden=!isBuild(tool);
  turnBtn.querySelector('span')!.textContent=`${tool==='stairs'?'Uphill':'Face'} ${FACINGS[facing].mark}`;
  scene?.placementGrid(world.blocks,tool,Infinity,floor,facing);
@@ -485,7 +498,7 @@ function apply(p:Pos){
  const error=tool==='remove'?remove(world,at):addSite(world,at,tool,facing);
  if(error){flash(error,true);return;}
  if(tool==='remove')audio.playRemove();else{audio.playPlace();recordEdit({kind:'sites',tool,facing,cells:[{...at}]});}
- flash(tool==='remove'?'Plan cancelled or materials salvaged.':tool==='brush'?'Desert scrub planted.':tool==='rack'||tool==='woodpost'?`${META[tool].name} planned · free to set up.`:tool==='farm'&&at.y===elevation(at.x,at.z)?'Crops sown directly in natural soil.':`${META[tool].name} planned · workers will deliver ${formatMaterialCost(tool)}.`);
+ flash(tool==='remove'?(removedOwner?.site?'Plan cancelled':'Reclaimed'):tool==='brush'?'Scrub planted':tool==='farm'&&at.y===elevation(at.x,at.z)?'Crops planted':`${names[tool]} planned`);
  if(tool==='remove'&&selected&&(key(selected)===key(at)||(removedOwner&&key(selected)===key(removedOwner))))selected=null;
  hover=null;save();redraw();updateHUD();placement();
 }
