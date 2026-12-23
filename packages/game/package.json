@@ -1,0 +1,30 @@
+{
+  "name": "@sunbrick/game",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./sim": "./src/sim/index.ts",
+    "./land": "./src/sim/land.ts",
+    "./trails": "./src/sim/trails.ts",
+    "./economy": "./src/economy/index.ts",
+    "./terrain": "./src/render/terrain.ts",
+    "./camera": "./src/client/camera.ts",
+    "./audio": "./src/client/audio.ts"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "typescript": "5.9.3",
+    "vite": "6.3.6",
+    "vite-plugin-singlefile": "2.3.0"
+  }
+}

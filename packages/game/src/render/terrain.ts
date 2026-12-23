@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { isRiverFertile } from './sim';
-import { elevation, inBounds, isRiverTile, landCells, MIN, getMapId, MAPS, W, H, WATER_LEVEL } from './land';
+import { isRiverFertile } from '../sim/grid';
+import { elevation, inBounds, isRiverTile, landCells, MIN, getMapId, MAPS, W, H, WATER_LEVEL } from '../sim/land';
 
 const clamp=(n:number)=>Math.min(1,Math.max(0,n));
 const ease=(a:number,b:number,n:number)=>{const t=clamp((n-a)/(b-a));return t*t*(3-2*t);};

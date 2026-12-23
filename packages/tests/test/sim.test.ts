@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {accessible,allBridgesSupported,aqueductDownstream,autoOrientTool,baseCells,blockBounds,bridgeSpanSupport,centeredAnchor,entranceTile,ground,lit,lookup,MAX_CANTILEVER,occupiedCells,paths,previewAqueductFlow,report,roofCells,solarProfile,start,validation,links,landings,sampleWalk,turn,orientation,colony,walkable,type Block,type Facing} from '../src/sim';
+import {accessible,allBridgesSupported,aqueductDownstream,autoOrientTool,baseCells,blockBounds,bridgeSpanSupport,centeredAnchor,entranceTile,ground,lit,lookup,MAX_CANTILEVER,occupiedCells,paths,previewAqueductFlow,report,roofCells,solarProfile,start,validation,links,landings,sampleWalk,turn,orientation,colony,walkable,type Block,type Facing} from '@sunbrick/game/sim';
 const west:Block={x:2,y:1,z:3,kind:'room'};
 const stairs:Block={x:2,y:0,z:4,kind:'stairs'};
 const initial=start();

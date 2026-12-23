@@ -1,4 +1,4 @@
-import { elevation,ground,inside,isRiverTile,key,lookup,type Block,type Pos } from './sim';
+import { elevation,ground,inside,isRiverTile,key,lookup,type Block,type Pos } from './grid';
 
 export type TrailMap=Record<string,Pos>;
 export const PATH_FACTOR=.64;

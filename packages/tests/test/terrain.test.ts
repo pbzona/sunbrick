@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { H, W } from '../src/sim';
-import { canyonStream, channel, groundHeight, terraceMesh } from '../src/terrain';
+import { H, W } from '@sunbrick/game/sim';
+import { canyonStream, channel, groundHeight, terraceMesh } from '@sunbrick/game/terrain';
 
-import { isRiverTile, isStreamBank, landCells, MAPS, setActiveMap, START_H, START_W, WATER_LEVEL } from '../src/land';
-import { addSite, deserializeWorld, newEstablishedWorld as newWorld, newWorld as newBlankWorld, paintTrail, reach, serializeWorld, tick, trailsOf } from '../src/economy';
-import { MAX, MAX_TERRAIN, MIN, SURFACE, elevation, ground, key, lit, maxBuildLevel, paths, validation, isVisibleAtCutaway, visibleBlocksAtCutaway, cutawayPickable, type Block } from '../src/sim';
-import { trailCheck } from '../src/trails';
+import { isRiverTile, isStreamBank, landCells, MAPS, setActiveMap, START_H, START_W, WATER_LEVEL } from '@sunbrick/game/land';
+import { addSite, deserializeWorld, newEstablishedWorld as newWorld, newWorld as newBlankWorld, paintTrail, reach, serializeWorld, tick, trailsOf } from '@sunbrick/game/economy';
+import { MAX, MAX_TERRAIN, MIN, SURFACE, elevation, ground, key, lit, maxBuildLevel, paths, validation, isVisibleAtCutaway, visibleBlocksAtCutaway, cutawayPickable, type Block } from '@sunbrick/game/sim';
+import { trailCheck } from '@sunbrick/game/trails';
 
 test('terrace caps and wall edges use exact tile corners at their measured terrain level',()=>{
  const mesh=terraceMesh();
