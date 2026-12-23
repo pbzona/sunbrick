@@ -26,10 +26,9 @@ import {
  travelCost,
  walkable,
  type Block,
- type BuildMaterial,
  type Pos,
 } from '../sim';
-import { isSleepingIndoors, roomOccupants } from './agents';
+import { nurseryBonus, isSleepingIndoors, roomOccupants } from './agents';
 import { nav, reach, reserves, route, trailsOf } from './nav';
 import {
  blockPowerInfo,
@@ -51,6 +50,8 @@ import {
  depotSpace,
  depotUsed,
  fmtQty,
+ hasTech,
+ materialLabels,
  geckoWorkFactor,
  isCrop,
  isHousing,
@@ -125,8 +126,7 @@ export const buildingStatus=(w:World,b:Block)=>{
   return 'No walking route from the Colony Center · add stairs or clear access';
  }
  if(b.site){
-  const labels:Record<BuildMaterial,string>={clay:'clay',brick:'sunbrick',glazed:'glazed'};
-  const parts=buildMaterials(b.kind).map(([g,need])=>`${s.deliveredByGood?.[g]??0}/${need} ${labels[g]}`);
+  const parts=buildMaterials(b.kind).map(([g,need])=>`${s.deliveredByGood?.[g]??0}/${need} ${materialLabels[g]}`);
   const ready=siteMaterialsReady(b.kind,s);
   const capNote=ready?(w.roleCaps.builder===0?' · idle: builders capped at 0':' · waiting for a builder'):(w.roleCaps.hauler===0?' · idle: haulers capped at 0':'');
   return `${parts.join(' · ')} delivered${capNote}`;
@@ -213,7 +213,7 @@ export const buildingStatus=(w:World,b:Block)=>{
   const coolDesc=cool>=2?'Passively cooled (strong heatwave comfort)':cool===1?(hasTower?'Cooled by Windcatcher':'Shaded courtyard cooling'):'Uncooled (warm in heatwaves)';
   return `${Math.round(f.heat)} warmth · ${occ.length} / ${cap} beds · ${coolDesc}${occ.length?` (${occ.map(a=>a.name).join(', ')})`:''}`;
  }
- if(b.kind==='nursery')return lit(complete(w),b,2)?'Afternoon sun · no growth bonus':'Afternoon shade · supports one extra newcomer per day';
+ if(b.kind==='nursery')return lit(w.blocks,b,2)?'Afternoon sun · no growth bonus':`${hasTech(w,'nursery_craft')?'Insulated hatchery':'Afternoon shade'} · +${Math.round(nurseryBonus(w)*1000)/10}% per healthy dawn · 2× maturation`;
  if(isCrop(b.kind)){
   const tag=b.kind==='orchard'?'Terraced orchard (8 food) · ':b.y>elevation(b.x,b.z)?'Rooftop garden · ':'';
   if(f.stock.food>0)return `${tag}${f.stock.food} food ready to haul${pri}`;
@@ -380,7 +380,7 @@ export function diagnoseWorkplace(w:World,b:Block):WorkplaceDiagnosis{
   if(!siteMaterialsReady(b.kind,s)){
    if(w.roleCaps.hauler===0||!w.agents.length)return {stall:'no_labor',explanation:'No labor · haulers unavailable or capped at 0',routes};
    const missingGood=buildMaterials(b.kind).find(([g,need])=>(s.deliveredByGood?.[g]??0)<need&&stock(w)[g]<=0&&!w.agents.some(a=>a.cargo?.good===g));
-   if(missingGood)return {stall:'no_input',explanation:`No input · no ${missingGood[0]==='brick'?'sunbrick':missingGood[0]} available to deliver`,routes};
+   if(missingGood)return {stall:'no_input',explanation:`No input · no ${materialLabels[missingGood[0]]} available to deliver`,routes};
    return {stall:'none',explanation:'Awaiting material delivery',routes};
   }
   if(!reserves(w).busy.has(id)&&(w.roleCaps.builder===0||!w.agents.length||!isWorkHour(w))){

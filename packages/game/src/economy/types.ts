@@ -56,8 +56,8 @@ export const TECHS:readonly TechDef[]=[
  {id:'masonry',name:'Kiln Masonry',tier:1,cost:25,requires:[],summary:'Fires kiln batches 20% faster and opens advanced masonry crafts.'},
  {id:'hydrology',name:'Canal Hydrology',tier:1,cost:30,requires:[],summary:'Cuts daytime cistern evaporation by 25% and opens terrace waterworks.'},
  {id:'ceramics',name:'Glazed Ceramics',tier:2,cost:50,requires:['masonry'],summary:'Unlocks the Glaze kiln to fire glazed tiles from Sunbricks and clay.',unlocks:['glazer']},
- {id:'nursery_craft',name:'Hatchery Craft',tier:2,cost:55,requires:['masonry'],summary:'Unlocks the shaded Nursery to hatch bonus geckos and double maturation speed.',unlocks:['nursery']},
- {id:'mechanics',name:'Wind Mechanics',tier:2,cost:70,requires:['masonry','hydrology'],summary:'Unlocks Windmills, Drive shafts, Brick presses, and Water pumps (+12% walking speed).',unlocks:['windmill','shaft','mill','pump']},
+ {id:'nursery_craft',name:'Hatchery Craft',tier:2,cost:55,requires:['masonry'],summary:'Upgrades every shaded nursery to an insulated hatchery: +55% hatch progress per healthy dawn, even in heatwaves and cold snaps.'},
+ {id:'mechanics',name:'Wind Mechanics',tier:3,cost:70,requires:['ceramics','hydrology'],summary:'Unlocks Windmills, Drive shafts, Brick presses, and Water pumps (+12% walking speed).',unlocks:['windmill','shaft','mill','pump']},
  {id:'orchards',name:'Terrace Arboriculture',tier:2,cost:45,requires:['hydrology'],summary:'Unlocks 2×2 Terraced orchards on canyon soil: slower growing, 12-food yield.',unlocks:['orchard']},
  {id:'solar_heat',name:'Solar Optics',tier:3,cost:85,requires:['ceramics'],summary:'Unlocks the Solar concentrator for zero-fuel daytime kiln firing.',unlocks:['mirror']},
  {id:'passive_cooling',name:'Courtyard Architecture',tier:3,cost:90,requires:['ceramics'],summary:'Unlocks 3×3 Courtyard villas (18 beds) and 3-story Windcatchers for heatwave comfort.',unlocks:['courtyard','windcatcher']},
@@ -204,9 +204,9 @@ export function siteMaterialsReady(kind:Kind,site:Site){
  return buildMaterials(kind).every(([g,need])=>(site.deliveredByGood?.[g]??0)>=need);
 }
 
+export const materialLabels:Record<BuildMaterial,string>={clay:'clay',fuel:'brushwood',brick:'sunbrick',glazed:'glazed'};
 export function formatMaterialCost(kind:Kind){
- const labels:Record<BuildMaterial,string>={clay:'clay',brick:'sunbrick',glazed:'glazed'};
- const parts=buildMaterials(kind).map(([g,n])=>`${n} ${labels[g]}`);
+ const parts=buildMaterials(kind).map(([g,n])=>`${n} ${materialLabels[g]}`);
  return parts.length?parts.join(' + '):'Free';
 }
 

@@ -1,7 +1,7 @@
 import { elevation, getMapDef, getMapId, inBounds, isRiverTile, isStreamBank, landCells, MAPS, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, setActiveMap, SURFACE, WATER_LEVEL, W, H, type MapDef, type MapId } from './land';
 export { elevation, getMapDef, getMapId, isRiverTile, isStreamBank, MAPS, MAX, MAX_CLEARANCE, MAX_TERRAIN, maxBuildLevel, MIN, setActiveMap, SURFACE, WATER_LEVEL, W, H, type MapDef, type MapId } from './land';
 export type Kind='room'|'hall'|'courtyard'|'windcatcher'|'stairs'|'awning'|'kiln'|'glazer'|'charburner'|'mirror'|'windmill'|'shaft'|'mill'|'pump'|'nursery'|'rack'|'depot'|'farm'|'orchard'|'pit'|'brush'|'woodpost'|'heat'|'deck'|'pillar'|'bridge'|'intake'|'cistern'|'aqueduct'|'study';
-export type BuildMaterial='clay'|'brick'|'glazed';
+export type BuildMaterial='fuel'|'clay'|'brick'|'glazed';
 export type Tool=Kind|'inspect'|'remove'|'path';
 export const isBuild=(tool:Tool):tool is Kind=>tool!=='inspect'&&tool!=='remove'&&tool!=='path';
 export type Pos={x:number,y:number,z:number};
@@ -42,7 +42,7 @@ export const META:Record<Kind,MetaEntry>={
  shaft:{name:'Drive shaft',cost:1,roof:false,materials:{brick:1}},
  mill:{name:'Brick press',cost:5,roof:false,size:[2,1],materials:{brick:4,glazed:1}},
  pump:{name:'Water pump',cost:6,roof:false,levels:2,materials:{brick:4,glazed:2}},
- nursery:{name:'Nursery',cost:6,roof:true,size:[2,1],materials:{brick:4,glazed:2}},
+ nursery:{name:'Nursery',cost:6,roof:true,size:[2,1],materials:{clay:4,fuel:2}},
  rack:{name:'Drying yard',cost:0,roof:false,size:[2,1],materials:{}},
  depot:{name:'Storehouse',cost:4,roof:true,size:[2,2],materials:{clay:4}},
  farm:{name:'Food plot',cost:2,roof:false,materials:{clay:2}},
