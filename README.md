@@ -8,10 +8,16 @@ An open-ended 3D settlement builder about geckos building a terracotta town on a
 npm ci
 npm run dev
 npm test
+npm run typecheck
 npm run build
 ```
 
-Requires Node 20+. The WebGL build at `dist/index.html` is self-contained and runs locally or on a static host. The redesigned simulation starts a fresh save; previous builds' saves remain untouched.
+This repository is a Turborepo workspace with two packages:
+
+- `packages/game` (`@sunbrick/game`) — the Sunbrick game app, organized into `src/sim/` (terrain, trails, grid rules), `src/economy/` (simulation modules), `src/render/` (Three.js scene, procedural buildings, flora, geckos, terrain), and `src/client/` (camera, audio, HUD catalog & shell).
+- `packages/tests` (`@sunbrick/tests`) — the simulation, terrain, trail, economy, survival, and camera test suite.
+
+Requires Node 20+. The WebGL build at `packages/game/dist/index.html` is self-contained and runs locally or on a static host. The redesigned simulation starts a fresh save; previous builds' saves remain untouched.
 
 ## Economy
 

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {isPanKey,keyboardPan,PAN_SPEED,PAN_BOOST} from '../src/camera';
+import {isPanKey,keyboardPan,PAN_SPEED,PAN_BOOST} from '@sunbrick/game/camera';
 const close=(a:number,b:number)=>assert.ok(Math.abs(a-b)<1e-8,`${a} ≈ ${b}`);
 const move=(keys:string[],az=0,zoom=1)=>keyboardPan(new Set(keys),az,zoom,1)!;
 

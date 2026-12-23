@@ -6,13 +6,14 @@ Backward compatibility is not a concern for now. Prefer the simplest current des
 
 ## Follow the change through
 
-- Keep simulation rules in `src/sim.ts`, `src/economy.ts`, `src/land.ts` and `src/trails.ts` independent of Three.js, the DOM and rendering. Use type-only imports for types. Check initialization, persistence, inspection and the simulation loop together for new world state. Keep derived caches out of saves.
-- `src/scene.ts` and `src/terrain.ts` render the world. Keep footprints, entrances, supports, shadows, picking and previews consistent with placement and walking rules. Check both placement orders, stairs, terraces and flat roofs.
-- `src/main.ts` wires input, the HUD, persistence and frame loop; `src/style.css` styles the UI. Check camera controls in `src/camera.ts`. Validate edits before mutation, return useful rejection reasons and keep plans, hauling, routes, rendering and saving in sync. Test cancellation, reclaim and invalid placement when changing tools.
+- The repository is a Turborepo workspace with two packages: `packages/game` (`@sunbrick/game`) and `packages/tests` (`@sunbrick/tests`).
+- Keep simulation rules in `packages/game/src/sim/` (`land.ts`, `trails.ts`, `grid.ts`) and `packages/game/src/economy/` (`types.ts`, `nav.ts`, `weather.ts`, `power.ts`, `water.ts`, `agents.ts`, `construction.ts`, `world.ts`, `inspect.ts`) independent of Three.js, the DOM and rendering. Use type-only imports for types. Check initialization, persistence, inspection and the simulation loop together for new world state. Keep derived caches out of saves.
+- `packages/game/src/render/` (`terrain.ts`, `materials.ts`, `flora.ts`, `buildings.ts`, `overlays.ts`, `geckos.ts`, `scene.ts`) renders the world. Keep footprints, entrances, supports, shadows, picking and previews consistent with placement and walking rules. Check both placement orders, stairs, terraces and flat roofs.
+- `packages/game/src/main.ts` and `packages/game/src/client/` (`camera.ts`, `audio.ts`, `catalog.ts`, `template.ts`) wire input, the HUD, persistence and frame loop; `packages/game/src/style.css` styles the UI. Validate edits before mutation, return useful rejection reasons and keep plans, hauling, routes, rendering and saving in sync. Test cancellation, reclaim and invalid placement when changing tools.
 
 ## Verify
 
-Run `npm test` and `npm run build` after code changes. Add rule tests under `test/*.test.ts`. For input, UI, geometry, saves or rendering, also exercise the affected flows in a browser with `npm run dev`. Check reload and paused behavior where relevant. Prefer invariant checks to brittle generated IDs.
+Run `npm test`, `npm run typecheck`, and `npm run build` (powered by Turborepo) after code changes. Add rule tests under `packages/tests/test/*.test.ts`. For input, UI, geometry, saves or rendering, also exercise the affected flows in a browser with `npm run dev`. Check reload and paused behavior where relevant. Prefer invariant checks to brittle generated IDs.
 
 ## Vercel Board
 

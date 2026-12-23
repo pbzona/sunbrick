@@ -1,4 +1,4 @@
-import type { WeatherKind } from './economy';
+import type { WeatherKind } from '../economy';
 
 const MUTE_STORE = 'sunbrick-audio-muted';
 

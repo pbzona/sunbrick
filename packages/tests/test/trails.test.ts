@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fastestRoute,traceCells,tracePathLine,trailCheck,travelCost,type TrailMap} from '../src/trails';
-import {key,links,paths,entranceTile,type Block,type Pos} from '../src/sim';
-import {addSite,buildingStatus,newEstablishedWorld as newWorld,paintTrail,pathConnected,reach,remove,stock,tick,trailsOf,blank} from '../src/economy';
+import {fastestRoute,traceCells,tracePathLine,trailCheck,travelCost,type TrailMap} from '@sunbrick/game/trails';
+import {key,links,paths,entranceTile,type Block,type Pos} from '@sunbrick/game/sim';
+import {addSite,buildingStatus,newEstablishedWorld as newWorld,paintTrail,pathConnected,reach,remove,stock,tick,trailsOf,blank} from '@sunbrick/game/economy';
 const pt=(x:number,z:number,y=0):Pos=>({x,y,z});
 
 test('a drag fills orthogonal gaps without jumping floors',()=>{

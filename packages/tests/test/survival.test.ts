@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import {
  newEstablishedWorld as newWorld, addSite, tick, day, stored, waterStored, waterCapacity,
  weatherSchedule, activeWeather, isColonyLost, HOUR, type World,
-} from '../src/economy';
-import { key, type Facing, type Kind, type Pos } from '../src/sim';
+} from '@sunbrick/game/economy';
+import { key, type Facing, type Kind, type Pos } from '@sunbrick/game/sim';
 
 type BuildOrder = { atDay: number; kind: Kind; pos: Pos; facing: Facing; note: string };
 type CycleSummary = { cycle: number; kind: string; severity: number; minWater: number; minFood: number; minWarmth: number; survivors: number };

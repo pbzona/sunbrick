@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,aqueductFacingsForPath,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,isSleepingIndoors,sleepingOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,visibleTools,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '../src/economy';
-import {homeCoolingLevel,isCooledTile,isNaturalPatch,isRiverFertile,key,lit,isIrrigatedTile,walkable,type Block} from '../src/sim';
-import {DesertAudio} from '../src/audio';
+import {newWorld as newBlankWorld,newEstablishedWorld as newWorld,restartColony,isColonyLost,tick,simRateForSpeed,realSecondsPerDay,addSite,addSiteRow,aqueductFacingsForPath,traceRow,applyUndo,applyRedo,remove,stock,stored,waterStored,waterCapacity,waterDays,foodDays,withdrawWater,irrigatePlot,stepAqueducts,AQUEDUCT_CAPACITY,HATCHLING_MATURE_DAYS,MAX_LIFESPAN_DAYS,hasSolarHeat,kilnFuelPlan,powerNetworks,blockPowerInfo,windmillOutput,cisternEvapRate,cisternDailyEvap,assignHomes,roomOccupants,isSleepingIndoors,sleepingOccupants,routinePhase,isWorkHour,isOvertime,roleCounts,setRoleCap,setFacilityPaused,setFacilityPriority,setFacilityStaffCap,colonyWellBeing,blankCanvasMilestones,inspectGecko,diagnoseWorkplace,TECHS,hasTech,isToolUnlocked,visibleTools,canUnlockTech,unlockTech,depotUsed,depotSpace,depotCapacity,depotAccepts,setDepotFilter,setDepotTarget,setDedicatedHaulers,isDedicatedHauler,paintTrail,phase,phaseAt,day,nextCold,isCold,isDrought,isHeatwave,isSandstorm,effectiveStreamFlow,droughtReserveWarning,drinkingWaterWarning,canAnyGeckoDrink,colonyShortageWarning,geckoShortage,activeWeather,activeWeatherEffects,weatherForecast,weatherSchedule,weatherKindLabel,weatherSeverityLabel,ambientTemp,tempBand,weatherTempRange,toDisplayTemp,formatTemp,formatTempRange,TEMPERATE_RECOVERY_DAYS,geckoWorkFactor,geckoNeedSummary,buildingStatus,intakeSummary,intakeRefillPerHour,cisternSummary,INTAKE_CAPACITY,INTAKE_START_SUPPLY,CISTERN_CAPACITY,CISTERN_SUN_SENSOR,DRINK_RATION,FATAL_THIRST_SECONDS,FATAL_HUNGER_SECONDS,FATAL_EXPOSURE_SECONDS,IRRIGATION_COST,reach,HOUR,serializeWorld,deserializeWorld,blank,type World} from '@sunbrick/game/economy';
+import {homeCoolingLevel,isCooledTile,isNaturalPatch,isRiverFertile,key,lit,isIrrigatedTile,walkable,type Block} from '@sunbrick/game/sim';
+import {DesertAudio} from '@sunbrick/game/audio';
 const run=(w:World,seconds:number)=>{for(let i=0;i<seconds*8;i++)tick(w,.125);};
 const building=(w:World,kind:Block['kind'])=>w.blocks.find(b=>b.kind===kind)!;
 
@@ -1025,7 +1025,8 @@ test('storehouse filters, capacity limits, mid-delivery filter redirects, nearby
  setDepotFilter(w,idA,'brick',false);setDepotFilter(w,idB,'brick',false);
  w.facilities[pitId].stock.clay=0;
  run(w,5);
- assert.notEqual(hauler.job?.type,'work','dedicated hauler stays reserved for hauling');
+ const updatedHauler=w.agents.find(a=>a.id===hauler.id)!;
+ assert.notEqual(updatedHauler.job?.type,'work','dedicated hauler stays reserved for hauling');
 });
 
 test('diagnoseWorkplace highlights gate/supply/delivery routes, distinguishes all stall causes, and reflects shorter paved routes improving timed deliveries',()=>{
@@ -1650,15 +1651,15 @@ test('builder QoL: drag-row skips invalid tiles cleanly and undo/redo conserves 
  const res=addSiteRow(w,cells,'deck',2);
  assert.equal(res.placed.length,2,'places valid cells and skips occupied 2×2 Colony Center');
  assert.equal(res.skipped,2);
- // Simulate partial mudbrick delivery into one planned site, then undo: all materials conserved!
+ // Simulate partial clay delivery into one planned site, then undo: all materials conserved!
  const siteKey=key(res.placed[0]);
- const greenBefore=stock(w).green;
- w.facilities[key(hub)].stock.green-=1;
+ const clayBefore=stock(w).clay;
+ w.facilities[key(hub)].stock.clay-=1;
  w.sites[siteKey].delivered=1;
- w.sites[siteKey].deliveredByGood={green:1};
+ w.sites[siteKey].deliveredByGood={clay:1};
  const rec={kind:'sites' as const,tool:'deck' as const,facing:2 as const,cells:res.placed};
  assert.equal(applyUndo(w,rec),2,'undo cancels both planned sites');
- assert.equal(stock(w).green,greenBefore,'undo refunds delivered mudbricks with zero loss or duplication');
+ assert.equal(stock(w).clay,clayBefore,'undo refunds delivered clay with zero loss or duplication');
  assert.equal(applyRedo(w,rec),2,'redo cleanly restores the row');
  // Path undo/redo round-trip.
  const pathRec={kind:'paths' as const,cells:[{x:hub.x+2,y:hub.y,z:hub.z+1},{x:hub.x+3,y:hub.y,z:hub.z+1}],erase:false};
